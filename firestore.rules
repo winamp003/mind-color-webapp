@@ -1,0 +1,136 @@
+rules_version = '2';
+service cloud.firestore {
+ match /databases/{database}/documents {
+  function signed() { return request.auth != null; }
+  function role(r) { return signed() && request.auth.token.role == r; }
+  function student() { return role('student'); }
+  function admin() { return role('admin'); }
+  function member(cid, r) {
+   let m = get(/databases/$(database)/documents/classes/$(cid)/members/$(request.auth.uid)).data;
+   return role(r) && m.role == r && m.status == 'active';
+  }
+  function sm(cid) { return signed() && member(cid, 'student'); }
+  function tm(cid) { return signed() && member(cid, 'teacher'); }
+  function cm(cid) { return sm(cid) || tm(cid); }
+  // Trusted historical enrollment permits discovery for withdrawing old consent.
+  // It never grants creation, peer-record, roster, or teacher permissions.
+  function retainedStudent(cid) {
+   let e = get(/databases/$(database)/documents/users/$(request.auth.uid)/enrollments/$(cid)).data;
+   return student() && e.role == 'student' && e.status in ['active','inactive'];
+  }
+  function emotion(v) { return v is string && v.size() > 0 && v.size() <= 30; }
+  function emotions(v) {
+   return v is list && v.size() > 0 && v.size() <= 7 && emotion(v[0])
+    && (v.size() < 2 || emotion(v[1])) && (v.size() < 3 || emotion(v[2]))
+    && (v.size() < 4 || emotion(v[3])) && (v.size() < 5 || emotion(v[4]))
+    && (v.size() < 6 || emotion(v[5])) && (v.size() < 7 || emotion(v[6]));
+  }
+  function content(d) {
+   return d.authorUid is string
+    && d.title is string && d.title.size() > 0 && d.title.size() <= 80
+    && d.body is string && d.body.size() > 0 && d.body.size() <= 2000
+    && d.color is string && d.color.matches('^#[0-9a-fA-F]{6}$')
+    && d.colorName is string && d.colorName.size() > 0 && d.colorName.size() <= 30
+    && d.date is string && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+    && emotions(d.emotions) && d.createdAt is timestamp && d.updatedAt is timestamp;
+  }
+  function privateShape(d) {
+   return d.keys().hasAll(['authorUid','title','body','color','colorName','emotions','date','createdAt','updatedAt'])
+    && d.keys().hasOnly(['authorUid','title','body','color','colorName','emotions','date','createdAt','updatedAt']) && content(d);
+  }
+  function sharedShape(d) {
+   return d.keys().hasAll(['authorUid','recordId','title','body','color','colorName','emotions','date','createdAt','updatedAt'])
+    && d.keys().hasOnly(['authorUid','recordId','title','body','color','colorName','emotions','date','createdAt','updatedAt'])
+    && d.recordId is string && content(d);
+  }
+  function submissionShape(d) {
+   return d.keys().hasAll(['authorUid','recordId','title','body','color','colorName','emotions','date','createdAt','updatedAt','active'])
+    && d.keys().hasOnly(['authorUid','recordId','title','body','color','colorName','emotions','date','createdAt','updatedAt','active'])
+    && d.recordId is string && d.active is bool && content(d);
+  }
+  function source(d, rid) {
+   let p = getAfter(/databases/$(database)/documents/privateRecords/$(request.auth.uid)/records/$(rid)).data;
+   return d.authorUid == request.auth.uid && d.recordId == rid && p.authorUid == request.auth.uid
+    && d.title == p.title && d.body == p.body && d.color == p.color && d.colorName == p.colorName
+    && d.emotions == p.emotions && d.date == p.date;
+  }
+  function feedbackShape(d) {
+   return d.keys().hasAll(['authorUid','studentUid','targetType','recordId','activityId','text','createdAt','updatedAt'])
+    && d.keys().hasOnly(['authorUid','studentUid','targetType','recordId','activityId','text','createdAt','updatedAt'])
+    && d.authorUid is string && d.studentUid is string && d.targetType in ['shared','submission']
+    && d.recordId is string && d.recordId.size() > 0 && d.recordId.size() <= 128
+    && d.activityId is string && d.activityId.size() <= 128
+    && d.text is string && d.text.size() > 0 && d.text.size() <= 1000
+    && d.createdAt is timestamp && d.updatedAt is timestamp;
+  }
+  function consent(cid, d) {
+   return (d.targetType == 'shared' && d.activityId == ''
+      && get(/databases/$(database)/documents/classes/$(cid)/sharedRecords/$(d.recordId)).data.authorUid == d.studentUid)
+    || (d.targetType == 'submission' && d.activityId != ''
+      && get(/databases/$(database)/documents/classes/$(cid)/activities/$(d.activityId)/submissions/$(d.recordId)).data.authorUid == d.studentUid
+      && get(/databases/$(database)/documents/classes/$(cid)/activities/$(d.activityId)/submissions/$(d.recordId)).data.active == true);
+  }
+  function escapeFeedbackId(value) { return value.replace('%', '%25').replace('[|]', '%7C'); }
+  function feedbackId(fid, d) {
+   return (d.targetType == 'shared' && fid == 'shared_' + d.recordId)
+    || (d.targetType == 'submission' && (fid == 'submission_' + d.activityId + '_' + d.recordId || fid == 'submission-v2_' + escapeFeedbackId(d.activityId) + '|' + escapeFeedbackId(d.recordId)));
+  }
+  match /users/{uid} {
+   allow get: if signed() && (request.auth.uid == uid || admin());
+   allow list: if admin();
+   allow write: if false;
+   match /enrollments/{cid} { allow read: if signed() && request.auth.uid == uid; allow write: if false; }
+  }
+  match /privateRecords/{uid}/records/{rid} {
+   allow get, list: if student() && request.auth.uid == uid;
+   allow create: if student() && request.auth.uid == uid && privateShape(request.resource.data)
+    && request.resource.data.authorUid == uid && request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time;
+   allow update: if student() && request.auth.uid == uid && privateShape(request.resource.data)
+    && resource.data.authorUid == uid && request.resource.data.authorUid == resource.data.authorUid
+    && request.resource.data.createdAt == resource.data.createdAt && request.resource.data.updatedAt == request.time;
+   allow delete: if false;
+  }
+  match /classes/{cid} {
+   allow get: if cm(cid) || retainedStudent(cid) || admin(); allow list: if admin(); allow write: if false;
+   match /members/{uid} {
+    allow get: if signed() && (request.auth.uid == uid || tm(cid) || admin());
+    allow list: if tm(cid) || admin(); allow write: if false;
+   }
+   match /sharedRecords/{rid} {
+    allow get, list: if tm(cid) || (student() && resource.data.authorUid == request.auth.uid);
+    allow create: if sm(cid) && sharedShape(request.resource.data) && source(request.resource.data, rid)
+     && request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time;
+    allow update: if sm(cid) && resource.data.authorUid == request.auth.uid && sharedShape(request.resource.data)
+     && source(request.resource.data, rid) && request.resource.data.createdAt == resource.data.createdAt && request.resource.data.updatedAt == request.time;
+    allow delete: if student() && resource.data.authorUid == request.auth.uid;
+   }
+   match /activities/{aid} {
+    allow read: if cm(cid) || retainedStudent(cid) || admin(); allow write: if false;
+    match /submissions/{rid} {
+     allow get, list: if (tm(cid) && resource.data.active == true) || (student() && resource.data.authorUid == request.auth.uid);
+     allow create: if sm(cid) && exists(/databases/$(database)/documents/classes/$(cid)/activities/$(aid))
+      && submissionShape(request.resource.data) && source(request.resource.data, rid) && request.resource.data.active == true
+      && request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time;
+     allow update: if student() && resource.data.authorUid == request.auth.uid
+      && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active','updatedAt'])
+      && request.resource.data.active is bool && request.resource.data.updatedAt == request.time
+      && (request.resource.data.active == false || sm(cid));
+     allow delete: if false;
+    }
+   }
+   match /feedback/{fid} {
+    allow get: if (cm(cid) && !exists(/databases/$(database)/documents/classes/$(cid)/feedback/$(fid)))
+     || (consent(cid, resource.data) && (tm(cid) || (student() && request.auth.uid == resource.data.studentUid)));
+    allow list: if false;
+    allow create: if tm(cid) && feedbackShape(request.resource.data) && request.resource.data.authorUid == request.auth.uid
+     && feedbackId(fid, request.resource.data) && consent(cid, request.resource.data)
+     && request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time;
+    allow update: if tm(cid) && resource.data.authorUid == request.auth.uid && feedbackShape(request.resource.data)
+     && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text','updatedAt'])
+     && request.resource.data.updatedAt == request.time && consent(cid, resource.data);
+    allow delete: if false;
+   }
+  }
+  match /{document=**} { allow read, write: if false; }
+ }
+}

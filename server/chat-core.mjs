@@ -1,0 +1,87 @@
+import {createHash,createCipheriv,createDecipheriv,randomBytes} from 'node:crypto';
+import {AGENT_POLICY} from './agent-policy.mjs';
+export class ChatError extends Error {constructor(status,code){super(code);this.status=status;this.code=code;}}
+const TTL=30*60*1000,MAX_TURNS=8,MAX_BODY=32768;
+const keyFor=secret=>createHash('sha256').update('mind-color-chat:v1\0').update(secret).digest();
+export function sealSession(state,uid,secret){
+ const iv=randomBytes(12),cipher=createCipheriv('aes-256-gcm',keyFor(secret),iv);cipher.setAAD(Buffer.from(`mind-color-chat:v1:${uid}`));
+ const bytes=Buffer.concat([cipher.update(JSON.stringify(state),'utf8'),cipher.final()]);
+ return ['v1',iv.toString('base64url'),bytes.toString('base64url'),cipher.getAuthTag().toString('base64url')].join('.');
+}
+export function openSession(token,uid,secret,now=Date.now()){
+ try{
+  if(typeof token!=='string'||token.length>30000)throw Error();
+  const parts=token.split('.');if(parts.length!==4||parts[0]!=='v1'||parts.slice(1).some(v=>!v||!/^[A-Za-z0-9_-]+$/.test(v)))throw Error();
+  const iv=Buffer.from(parts[1],'base64url'),tag=Buffer.from(parts[3],'base64url');if(iv.length!==12||tag.length!==16)throw Error();
+  const decipher=createDecipheriv('aes-256-gcm',keyFor(secret),iv);decipher.setAAD(Buffer.from(`mind-color-chat:v1:${uid}`));decipher.setAuthTag(tag);
+  const state=JSON.parse(Buffer.concat([decipher.update(Buffer.from(parts[2],'base64url')),decipher.final()]).toString('utf8'));
+  if(state.v!==1||state.uid!==uid||!Number.isInteger(state.startedAt)||!Number.isInteger(state.expiresAt)||state.startedAt>now+60000||state.expiresAt>state.startedAt+TTL||state.expiresAt<=now||!Array.isArray(state.messages)||state.messages.length%2||state.messages.length>MAX_TURNS*2)throw Error();
+  state.messages.forEach((turn,i)=>{if(turn.role!==(i%2?'assistant':'user')||typeof turn.content!=='string'||!turn.content.trim()||turn.content.length>(i%2?180:600))throw Error();});
+  return state;
+ }catch{throw new ChatError(400,'INVALID_SESSION');}
+}
+export function minimizeText(value){
+ const text=value.normalize('NFC').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g,'')
+ .replace(/sk-[A-Za-z0-9_-]{12,}/g,'[비밀키 가림]')
+ .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi,'[이메일 가림]')
+ .replace(/(?:\+82[- .]?)?0?1[016789][- .]?\d{3,4}[- .]?\d{4}/g,'[전화번호 가림]')
+ .replace(/\b\d{6}[- ]?[1-4]\d{6}\b/g,'[식별번호 가림]')
+ .replace(/https?:\/\/\S+/gi,'[링크 가림]')
+ .replace(/(?:제|내)\s*이름은\s*[가-힣]{2,5}/g,'이름은 [이름 가림]')
+ .replace(/[가-힣A-Za-z]{2,20}(?:초등학교|중학교|고등학교|대학교)/g,'[학교 가림]')
+ .replace(/\d{1,2}\s*학년\s*\d{1,2}\s*반/g,'[학급 가림]').trim();
+ return {text,redacted:text!==value.trim()};
+}
+export function validateQuestion(value){
+ if(typeof value!=='string')throw new ChatError(502,'INVALID_AI_OUTPUT');
+ const text=value.trim().replace(/？/g,'?');
+ if(!text||text.length>180||!/^[^?\n\r]*\?$/.test(text)||/진단|우울증|불안장애|조현병|확실히|분명히|반드시|^[-*#]|https?:/i.test(text)||minimizeText(text).text!==text)throw new ChatError(502,'INVALID_AI_OUTPUT');
+ return text;
+}
+async function bodyJson(request){
+ if(Number(request.headers.get('content-length'))>MAX_BODY)throw new ChatError(413,'REQUEST_TOO_LARGE');
+ const reader=request.body?.getReader();if(!reader)throw new ChatError(400,'INVALID_REQUEST');
+ let size=0;const chunks=[];
+ while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>MAX_BODY){await reader.cancel();throw new ChatError(413,'REQUEST_TOO_LARGE');}chunks.push(value);}
+ try{return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)));}catch{throw new ChatError(400,'INVALID_REQUEST');}
+}
+export async function askOpenAI({env,messages,signal,fetchImpl=fetch}){
+ const timeout=AbortSignal.timeout(20000),combined=signal?AbortSignal.any([signal,timeout]):timeout;
+ let response;
+ try{response=await fetchImpl('https://api.openai.com/v1/responses',{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${env.OPENAI_API_KEY}`},body:JSON.stringify({model:env.OPENAI_MODEL?.trim()||'gpt-6-luna',instructions:AGENT_POLICY,input:messages,store:false,max_output_tokens:800,text:{format:{type:'json_schema',name:'mind_color_question',strict:true,schema:{type:'object',properties:{question:{type:'string'}},required:['question'],additionalProperties:false}}}}),signal:combined});}
+ catch{throw new ChatError(504,'AI_TIMEOUT');}
+ if(!response.ok){await response.body?.cancel();throw new ChatError(response.status===429?429:response.status===401||response.status===403||response.status===404?503:502,response.status===429?'AI_RATE_LIMIT':'AI_UNAVAILABLE');}
+ let result;try{result=await response.json();}catch{throw new ChatError(502,'INVALID_AI_OUTPUT');}
+ if(result.status!=='completed')throw new ChatError(502,'INVALID_AI_OUTPUT');
+ const output=(result.output||[]).filter(item=>item.type==='message').flatMap(item=>item.content||[]);
+ if(output.some(item=>item.type==='refusal'))throw new ChatError(502,'AI_UNAVAILABLE');
+ try{const parsed=JSON.parse(output.filter(item=>item.type==='output_text').map(item=>item.text).join(''));if(Object.keys(parsed).length!==1)throw Error();return validateQuestion(parsed.question);}catch{throw new ChatError(502,'INVALID_AI_OUTPUT');}
+}
+const notices={AUTH_REQUIRED:'로그인 후 이용해 주세요.',FORBIDDEN:'학생 계정만 대화를 이용할 수 있어요.',INVALID_REQUEST:'입력 내용을 확인해 주세요.',INVALID_SESSION:'대화가 만료되었거나 확인되지 않아요. 새 대화를 시작해 주세요.',CONSENT_REQUIRED:'직접 입력한 대화 전송에 동의해 주세요.',NOT_CONFIGURED:'AI 연결 설정이 준비되지 않았어요. 마음 기록 기능은 계속 이용할 수 있어요.',SESSION_LIMIT:'한 대화를 마쳤어요. 새 대화로 이어갈 수 있어요.',REQUEST_TOO_LARGE:'한 번에 보낼 수 있는 양을 넘었어요.',QUOTA_EXCEEDED:'이용 횟수에 도달했어요. 잠시 쉬었다가 다시 이용해 주세요.',AI_RATE_LIMIT:'AI 요청이 많아요. 잠시 후 다시 시도해 주세요.',AI_TIMEOUT:'응답을 기다리는 시간이 길어졌어요. 잠시 후 다시 시도해 주세요.',INVALID_AI_OUTPUT:'질문을 안전하게 확인하지 못했어요. 표현을 바꾸어 다시 시도해 주세요.',AI_UNAVAILABLE:'AI에 연결하지 못했어요. 잠시 후 다시 이용해 주세요.',SERVER_UNAVAILABLE:'인증 또는 이용 상태를 확인하지 못했어요. 잠시 후 다시 시도해 주세요.'};
+function reply(status,data){return new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store, private','Vary':'Origin','X-Content-Type-Options':'nosniff'}});}
+export function createChatHandler({verifyToken,consumeQuota,ask=askOpenAI,env=process.env,now=Date.now}){
+ return async request=>{
+  try{
+   if(request.method!=='POST')return new Response(null,{status:405,headers:{Allow:'POST','Cache-Control':'no-store'}});
+   if(request.headers.get('origin')!==new URL(request.url).origin||request.headers.get('sec-fetch-site')==='cross-site')throw new ChatError(403,'FORBIDDEN');
+   const bearer=request.headers.get('authorization')?.match(/^Bearer ([A-Za-z0-9._-]{1,5000})$/);if(!bearer)throw new ChatError(401,'AUTH_REQUIRED');
+   let identity;try{identity=await verifyToken(bearer[1]);}catch(error){if(error instanceof ChatError)throw error;throw new ChatError(401,'AUTH_REQUIRED');}
+   if(!identity?.uid||identity.role!=='student')throw new ChatError(403,'FORBIDDEN');
+   if(!env.OPENAI_API_KEY?.trim()||!env.CHAT_SESSION_SECRET||Buffer.byteLength(env.CHAT_SESSION_SECRET)<32)throw new ChatError(503,'NOT_CONFIGURED');
+   if(request.headers.get('content-type')?.split(';')[0].trim()!=='application/json')throw new ChatError(400,'INVALID_REQUEST');
+   const body=await bodyJson(request);
+   if(!body||Array.isArray(body)||typeof body!=='object'||Object.keys(body).some(key=>!['message','continuation','consent'].includes(key))||typeof body.message!=='string'||!body.message.trim()||body.message.length>600||(body.continuation!==undefined&&typeof body.continuation!=='string'))throw new ChatError(400,'INVALID_REQUEST');
+   if(body.consent!==true)throw new ChatError(400,'CONSENT_REQUIRED');
+   const {text,redacted}=minimizeText(body.message);if(!text)throw new ChatError(400,'INVALID_REQUEST');
+   const time=now(),state=body.continuation?openSession(body.continuation,identity.uid,env.CHAT_SESSION_SECRET,time):{v:1,uid:identity.uid,startedAt:time,expiresAt:time+TTL,messages:[]};
+   if(state.messages.length>=MAX_TURNS*2)throw new ChatError(409,'SESSION_LIMIT');
+   if(/^(그만|그만할래요|대화\s*(끝|종료)|여기까지)[.!\s]*$/.test(text))return reply(200,{ended:true,question:null,continuation:null,acceptedMessage:text,turns:state.messages.length/2,redacted});
+   await consumeQuota(identity.uid,time);
+   const messages=[...state.messages,{role:'user',content:text}];
+   const question=validateQuestion(await ask({env,messages,signal:request.signal}));
+   state.messages=[...messages,{role:'assistant',content:question}];
+   const continuation=sealSession(state,identity.uid,env.CHAT_SESSION_SECRET);
+   return reply(200,{question,continuation,acceptedMessage:text,redacted,turns:state.messages.length/2,remaining:MAX_TURNS-state.messages.length/2,expiresAt:state.expiresAt});
+  }catch(error){const known=error instanceof ChatError,status=known?error.status:503,code=known?error.code:'SERVER_UNAVAILABLE';return reply(status,{error:{code,message:notices[code]||notices.SERVER_UNAVAILABLE}});}
+ };
+}

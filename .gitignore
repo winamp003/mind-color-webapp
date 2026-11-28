@@ -1,0 +1,26 @@
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+playwright-report/
+test-results/
+.vite/
+.DS_Store
+Thumbs.db
+*.local
+*.log
+
+# Local Firebase tooling and emulator artifacts
+.tools/
+.firebase/
+.firebase-cache/
+*debug.log*
+.env.local
+service-account*.json
+*-adminsdk-*.json
+
+.netlify/
+
+# Local administrator target and inspected review (no credentials)
+.admin-*.local.json
