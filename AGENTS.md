@@ -69,3 +69,8 @@
 - 실제 변경 전 읽기 전용 조회로 프로젝트/UID/이메일/현재 role을 검증하고 사용자의 명시적 확인을 받아야 합니다. 승인받은 대상만 적용하며 Firestore/학급/다른 계정은 변경하지 않습니다.
 - 서버 getUser readback, 새 ID 토큰, 실제 운영자 UI 검증은 각각 구분합니다. 검사 실패/입력 부재를 admin 미등록이나 등록 완료로 단정하지 않습니다.
 - 절차와 검증 기록: docs/ADMIN_BOOTSTRAP.md. 테스트는 합성 계정/Emulator만 사용합니다.
+## 2026-11-29 권한 오류 회귀 방지
+- observeSession은 stop()/refresh()를 제공합니다. 최초/명시 갱신은 force=true, 중첩 이벤트는 합치며 이전 epoch 응답을 버립니다. 로그아웃 시작에 stop()을 호출합니다.
+- 인증 실패와 unapproved를 구분하고 acceptSession에서 상태/안전한 오류를 덮어쓰지 않습니다. 실패 시 개인 데이터 접근을 계속 차단합니다.
+- 기존 --inspect --include-profile만 users/{uid}의 제한된 역할 메타데이터 읽기를 허용합니다. --apply와 혼용하지 않으며 사용자 문서 역할은 권한 근거가 아닙니다.
+- 실제 인증 파일이 JavaScript 예제인지 서비스 계정 JSON인지 구분합니다. 예제의 require를 실행하거나 키/토큰/오류 원문을 출력하지 않습니다.

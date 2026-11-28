@@ -42,6 +42,8 @@ test('단일 계정 claim 등록 후 재로그인하면 프로필 문서 없이 
   }});
   expect(outcome.adminRegistered).toBe(true);
   expect((await auth.getUser(target.uid)).customClaims.role).toBe('admin');
+  await page.getByRole('button', {name: '권한 다시 확인', exact: true}).click();
+  await expect(page.locator('.account-role')).toHaveText('운영자');
   await page.getByRole('button', {name: '로그아웃', exact: true}).click();
   await signIn(page);
   await expect(page.locator('.account-role')).toHaveText('운영자');
@@ -50,4 +52,21 @@ test('단일 계정 claim 등록 후 재로그인하면 프로필 문서 없이 
   await page.reload();
   await expect(page.getByRole('heading', {name: '운영자 공간', exact: true})).toBeVisible();
   expect((await db.doc('users/' + target.uid).get()).exists).toBe(false);
+});
+
+test('토큰 갱신 실패는 미승인 역할과 구분하고 재시도할 수 있다',async({page})=>{
+  await auth.setCustomUserClaims(target.uid,{});
+  await page.route('https://**/*',route=>route.abort());
+  await signIn(page);
+  await expect(page.getByRole('heading',{name:'계정 권한을 확인해 주세요'})).toBeVisible();
+  const refreshEndpoint='http://127.0.0.1:9099/securetoken.googleapis.com/**';
+  let intercepted=0;
+  await page.route(refreshEndpoint,route=>{intercepted++;return route.fulfill({status:400,contentType:'application/json',body:JSON.stringify({error:{code:400,message:'TOO_MANY_ATTEMPTS_TRY_LATER'}})});});
+  await page.getByRole('button',{name:'권한 다시 확인',exact:true}).click();
+  await expect(page.getByRole('heading',{name:'계정 권한을 확인하지 못했어요'})).toBeVisible();
+  expect(intercepted).toBeGreaterThan(0);
+  await expect(page.locator('main')).not.toContainText('이 계정에 승인된 학생·교사·운영자 역할이 없습니다');
+  await page.unroute(refreshEndpoint);
+  await page.getByRole('button',{name:'권한 다시 확인',exact:true}).click();
+  await expect(page.getByRole('heading',{name:'계정 권한을 확인해 주세요'})).toBeVisible();
 });

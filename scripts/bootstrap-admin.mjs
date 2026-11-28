@@ -46,7 +46,8 @@ try {
   }
 
   const credentialPointer = path.join(root, '.admin-credential-path.local');
-  const localCredentialPath = fs.existsSync(credentialPointer) ? fs.readFileSync(credentialPointer, 'utf8').replace(/^\uFEFF/, '').trim() : '';
+  let localCredentialPath = fs.existsSync(credentialPointer) ? fs.readFileSync(credentialPointer, 'utf8').replace(/^\uFEFF/, '').trim() : '';
+  if(localCredentialPath.length>1&&((localCredentialPath.startsWith('\"')&&localCredentialPath.endsWith('\"'))||(localCredentialPath.startsWith("'")&&localCredentialPath.endsWith("'"))))localCredentialPath=localCredentialPath.slice(1,-1);
   if (localCredentialPath.includes('\n') || localCredentialPath.includes('\r')) fail('ONE_CREDENTIAL_FILE_PATH_REQUIRED');
   const explicitCredential = process.env.GOOGLE_APPLICATION_CREDENTIALS || localCredentialPath;
   if (explicitCredential && !path.isAbsolute(explicitCredential)) fail('ABSOLUTE_CREDENTIAL_FILE_PATH_REQUIRED');

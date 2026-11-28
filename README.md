@@ -78,3 +78,6 @@ scripts/                                       신뢰된 관리/에뮬레이터 
 ## 본인 계정 운영자 초기 설정
 
 `npm run admin:inspect`로 실제 프로젝트의 대상 계정·Custom Claims를 먼저 확인합니다. 사용자 확인 후에만 `npm run admin:apply -- --confirm-project ... --confirm-uid ... --review ...`로 해당 계정의 `role`을 변경할 수 있습니다. 기존 가상 계정용 `provision-user.mjs`는 본인 계정 초기 설정에 사용하지 않습니다. [로컬 파일 준비·관리자 인증·승인·재로그인 절차](docs/ADMIN_BOOTSTRAP.md)를 따르세요. 실제 관리자 등록 완료 여부는 이 도구의 조회/적용 결과로 구분합니다.
+## 관리자 권한 오류 수정 (2026-11-29)
+
+최초 복원·권한 재확인에서 ID 토큰을 강제 갱신하며, 인증 실패와 실제 역할 미승인을 구분합니다. `npm run admin:inspect -- --include-profile`로 Auth claim과 사용자 프로필 역할을 따로 읽을 수 있습니다. 이번 단위 44개/Rules 23개/통합 14개와 빌드가 통과했습니다. 실제 프로젝트·UID·인증 경로를 정정한 뒤 사용자 최종 승인을 받아 본인 계정 한 명의 admin claim 등록을 완료했습니다. 적용 직후 및 별도 프로세스의 서버 재조회가 성공했습니다. 기존 브라우저의 새 토큰/운영자 화면은 별도 확인합니다. [실제 진단 결과와 조치](docs/ADMIN_BOOTSTRAP.md)를 확인하세요.

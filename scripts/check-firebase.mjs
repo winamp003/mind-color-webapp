@@ -29,7 +29,7 @@ if(settings.status==='ready'){
    if(firebase.emulator){result.anonymousRestRead={status:'not-requested-for-emulator'};return;}
    try{
     const options=firebase.app.options;
-    const endpoint='https://firestore.googleapis.com/v1/projects/'+encodeURIComponent(options.projectId)+'/databases/(default)/documents/__firebase_connection_probe__/no-student-data';
+    const endpoint='https://firestore.googleapis.com/v1/projects/'+encodeURIComponent(options.projectId)+'/databases/(default)/documents/mindColorConnectionChecks/no-student-data';
     const response=await fetch(endpoint,{headers:{'X-Goog-Api-Key':options.apiKey},credentials:'omit',redirect:'error',signal:AbortSignal.timeout(10000)});
     const payload=response.ok?null:await response.json().catch(()=>null);
     const codes=['PERMISSION_DENIED','UNAUTHENTICATED','NOT_FOUND','INVALID_ARGUMENT','FAILED_PRECONDITION','UNAVAILABLE','RESOURCE_EXHAUSTED'];
@@ -42,7 +42,7 @@ if(settings.status==='ready'){
    }catch{result.anonymousRestRead={status:'network-error-or-timeout'};}
   })();
   result.authState=await Promise.race([new Promise(resolve=>{let unsubscribe=()=>{};unsubscribe=onAuthStateChanged(firebase.auth,user=>{unsubscribe();resolve(user?'signed-in':'signed-out');},()=>resolve('error'));}),new Promise(resolve=>setTimeout(()=>resolve('timeout'),6000))]);
-  try{result.anonymousRead=await Promise.race([getDocFromServer(doc(firebase.db,'__firebase_connection_probe__','no-student-data')).then(()=> 'allowed'),new Promise(resolve=>setTimeout(()=>resolve('timeout'),30000))]);}
+  try{result.anonymousRead=await Promise.race([getDocFromServer(doc(firebase.db,'mindColorConnectionChecks','no-student-data')).then(()=> 'allowed'),new Promise(resolve=>setTimeout(()=>resolve('timeout'),30000))]);}
   catch(error){const allowed=['permission-denied','unauthenticated','unavailable','not-found','failed-precondition','invalid-argument'];result.anonymousRead=allowed.includes(error.code)?error.code:'other-error';}
   await restProbe;
  }

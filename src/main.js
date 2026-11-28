@@ -4,7 +4,7 @@ import {renderChat} from './views/chat.js';
 import { dateKey } from './data.js';
 import { newDraft, validateDraft } from './domain.js';
 import { initializeFirebase } from './firebase/client.js';
-import { login, logout, observeSession, authErrorMessage } from './firebase/auth.js';
+import { login, logout, observeSession, authErrorMessage, loginWithGoogle, linkGoogleAccount, hasGoogleProvider } from './firebase/auth.js';
 import { createFirebaseRepository } from './firebase/repository.js';
 import { renderAuth, renderAdmin } from './views/auth.js';
 import { icon, flower, escapeHtml as esc, formatDate } from './ui.js';
@@ -17,6 +17,7 @@ let repository = null;
 let sessionVersion = 0;
 let loginBusy = false;
 let loginError = '';
+let providerBusy=false,providerError='',providerNotice='',providerRequest=0;
 let dataError = '';
 let dataLoading = false;
 let renderedClassId = '';
@@ -56,11 +57,12 @@ function toast(message) {
 function render(focusMain = false) {
   if(firebase.status !== 'ready' || !session.user || !session.role) {
     const status=firebase.status !== 'ready'?firebase.status:session.status==='restoring'?'restoring':session.status==='error'?'auth-error':session.user?'unassigned':'anonymous';
-    app.innerHTML=renderAuth({status,error:session.error || loginError,busy:loginBusy,user:session.user});
+    app.innerHTML=renderAuth({status,error:session.error || loginError,busy:loginBusy,user:session.user,providerBusy,providerError,providerNotice});
     return;
   }
   renderedClassId=repository?.classId || '';
   renderedCanShare=Boolean(repository?.canShare);
+  const providerFeedback=providerError?`<p class="access-note access-error" role="alert">${esc(providerError)}</p>`:providerNotice?`<p class="access-note" role="status">${esc(providerNotice)}</p>`:'';
   const records=visibleRecords();
   const students=repository?.students || [];
   const assignment=repository?.assignment?.id?repository.assignment:emptyAssignment;
@@ -73,7 +75,7 @@ function render(focusMain = false) {
   const nav=isAdmin?[]:isTeacher?[['overview','users','학급 현황'],['shared','share','공유한 기록'],['submissions','clipboard','수행평가 제출물'],['feedback','chat','피드백']]:[['home','home','홈'],['photo','pen','마음 기록하기'],['records','book','나의 기록'],['chat','chat','마음 대화']];
   const flow=['photo','color','emotion','write'].includes(page);
   const activePage=!isTeacher && flow?'photo':page==='record'?'records':page;
-  app.innerHTML=`<header class="topbar"><a class="brand" href="#/${role}/${isTeacher?'overview':'home'}"><span class="brand-symbol">${flower()}</span><span>오늘의 마음색<small>나를 알아가는 작은 기록</small></span></a><div class="header-right"><span class="account-role">${isAdmin?'운영자':isTeacher?'교사':'학생'}</span><span class="account-identity">${esc(session.user.email || '')}</span><button class="button secondary small" data-action="logout">로그아웃</button></div></header><div class="app-layout"><aside class="sidebar"><div class="class-label"><span class="class-icon">${icon(isTeacher?'users':'sun')}</span><div><strong>${esc(className)}</strong><span>${isAdmin?"운영자 공간":isTeacher?"교사 공간":esc(profileName)}</span></div></div><p class="nav-label">${isTeacher?'함께 살펴보기':'나의 마음 공간'}</p><nav class="main-nav" aria-label="${isTeacher?'교사':'학생'} 메뉴">${nav.map(([path,glyph,label])=>`<a href="#/${role}/${path}" class="nav-item ${activePage===path?'active':''}" ${activePage===path?'aria-current="page"':''}>${icon(glyph)}<span>${label}</span>${activePage===path?'<span class="nav-active-dot"></span>':''}</a>`).join('')}</nav><div class="sidebar-bottom"><div class="sidebar-message">${icon('leaf')}<p>${isTeacher?'판단보다 경청으로,<br>학생의 표현을 만나요.':'어떤 마음이든 괜찮아요.<br>있는 그대로의 나를 만나요.'}</p></div><button class="help-button" data-action="guide">${icon('info')}마음색 이용 안내</button><span class="sidebar-version">마음색 · 첫 번째 이야기</span></div></aside><div class="workspace"><div class="workspace-topline"><span>${isTeacher?'선생님의 교실':'나의 작은 마음 정원'}</span><span>${formatDate(dateKey(),true)}</span></div><main id="main-content" tabindex="-1">${classPicker}${dataError?`<p class="access-note access-error" role="alert">${esc(dataError)}</p>`:''}${dataLoading?'<p class="access-note" role="status">승인된 기록을 불러오고 있어요.</p>':''}${role==="student"&&page==="chat"?renderChat(chat.state):isAdmin?renderAdmin(session.user):dataLoading?'<section class="panel empty-state"><h1>기록을 준비하고 있어요</h1><p class="muted">인증된 사용자와 승인된 학급 정보를 확인하고 있어요.</p></section>':isTeacher&&!repository?.classId?'<section class="panel empty-state"><h1>승인된 학급이 없어요</h1><p class="muted">관리자에게 교사 배정을 요청해 주세요. 다른 학급의 기록에는 접근할 수 없습니다.</p></section>':isTeacher?renderTeacher({page,records,students,assignment,selectedId:teacherSelected,filter:teacherFilter,query:teacherQuery}):renderStudent({page,records,draft,recordId:id,recordFilter,recordQuery,studentId:session.user.uid,studentName:profileName,assignment,canShare:Boolean(repository?.canShare)})}</main><footer class="page-footer"><span>오늘의 마음색</span><p>사진과 색의 의미는 스스로 정해요. 모든 마음을 존중해요.</p><button class="footer-guide" data-action="guide">테스트 계정 전용 · 이용 안내</button></footer></div></div><dialog id="guide-dialog" aria-labelledby="guide-title"><form method="dialog"><button class="dialog-close button ghost small" aria-label="안내 닫기">${icon('close')}</button></form><span class="tiny-icon">${icon('leaf')}</span><h2 id="guide-title">내 마음의 주인은 나예요</h2><p>사진이나 색으로 감정을 단정하지 않아요. 나의 감정은 직접 선택하고 언제든 바꿀 수 있어요.</p><p>기록은 기본 비공개예요. 공유와 수행평가 제출은 각각 동의한 기록에만 적용되며, 두 항목을 모두 해제하면 현재 선택한 학급의 교사 화면에서 숨겨져요. 다른 학급의 동의는 학급을 바꿔 각각 확인해요.</p><p>감정의 종류나 긍정적인 정도로 점수를 매기지 않아요. 관찰하고 표현하며 돌아보는 과정을 함께 살펴봐요.</p><div class="principle-note"><strong>현재는 3단계 테스트 계정 전용입니다.</strong><p>인증된 계정과 승인된 학급에 따라 접근을 제한합니다. 실제 학생 정보는 입력하지 마세요. 글·색·감정은 Firestore에 저장하며 사진은 서버로 전송하지 않습니다. 사진 미리보기와 작성 중인 초안은 새로고침이나 로그아웃 시 사라집니다.</p></div></dialog>`;
+  app.innerHTML=`<header class="topbar"><a class="brand" href="#/${role}/${isTeacher?'overview':'home'}"><span class="brand-symbol">${flower()}</span><span>오늘의 마음색<small>나를 알아가는 작은 기록</small></span></a><div class="header-right"><span class="account-role">${isAdmin?'운영자':isTeacher?'교사':'학생'}</span><span class="account-identity">${esc(session.user.email || '')}</span><button class="button secondary small google-link-button" data-action="google-link" ${providerBusy||hasGoogleProvider(session.user)?'disabled':''}>${providerBusy?'Google 연결 중…':hasGoogleProvider(session.user)?'Google 연결됨':'Google 계정 연결'}</button><button class="button secondary small" data-action="logout" ${providerBusy?'disabled':''}>로그아웃</button></div></header><div class="app-layout"><aside class="sidebar"><div class="class-label"><span class="class-icon">${icon(isTeacher?'users':'sun')}</span><div><strong>${esc(className)}</strong><span>${isAdmin?"운영자 공간":isTeacher?"교사 공간":esc(profileName)}</span></div></div><p class="nav-label">${isTeacher?'함께 살펴보기':'나의 마음 공간'}</p><nav class="main-nav" aria-label="${isTeacher?'교사':'학생'} 메뉴">${nav.map(([path,glyph,label])=>`<a href="#/${role}/${path}" class="nav-item ${activePage===path?'active':''}" ${activePage===path?'aria-current="page"':''}>${icon(glyph)}<span>${label}</span>${activePage===path?'<span class="nav-active-dot"></span>':''}</a>`).join('')}</nav><div class="sidebar-bottom"><div class="sidebar-message">${icon('leaf')}<p>${isTeacher?'판단보다 경청으로,<br>학생의 표현을 만나요.':'어떤 마음이든 괜찮아요.<br>있는 그대로의 나를 만나요.'}</p></div><button class="help-button" data-action="guide">${icon('info')}마음색 이용 안내</button><span class="sidebar-version">마음색 · 첫 번째 이야기</span></div></aside><div class="workspace"><div class="workspace-topline"><span>${isTeacher?'선생님의 교실':'나의 작은 마음 정원'}</span><span>${formatDate(dateKey(),true)}</span></div><main id="main-content" tabindex="-1">${providerFeedback}${classPicker}${dataError?`<p class="access-note access-error" role="alert">${esc(dataError)}</p>`:''}${dataLoading?'<p class="access-note" role="status">승인된 기록을 불러오고 있어요.</p>':''}${role==="student"&&page==="chat"?renderChat(chat.state):isAdmin?renderAdmin(session.user):dataLoading?'<section class="panel empty-state"><h1>기록을 준비하고 있어요</h1><p class="muted">인증된 사용자와 승인된 학급 정보를 확인하고 있어요.</p></section>':isTeacher&&!repository?.classId?'<section class="panel empty-state"><h1>승인된 학급이 없어요</h1><p class="muted">관리자에게 교사 배정을 요청해 주세요. 다른 학급의 기록에는 접근할 수 없습니다.</p></section>':isTeacher?renderTeacher({page,records,students,assignment,selectedId:teacherSelected,filter:teacherFilter,query:teacherQuery}):renderStudent({page,records,draft,recordId:id,recordFilter,recordQuery,studentId:session.user.uid,studentName:profileName,assignment,canShare:Boolean(repository?.canShare)})}</main><footer class="page-footer"><span>오늘의 마음색</span><p>사진과 색의 의미는 스스로 정해요. 모든 마음을 존중해요.</p><button class="footer-guide" data-action="guide">테스트 계정 전용 · 이용 안내</button></footer></div></div><dialog id="guide-dialog" aria-labelledby="guide-title"><form method="dialog"><button class="dialog-close button ghost small" aria-label="안내 닫기">${icon('close')}</button></form><span class="tiny-icon">${icon('leaf')}</span><h2 id="guide-title">내 마음의 주인은 나예요</h2><p>사진이나 색으로 감정을 단정하지 않아요. 나의 감정은 직접 선택하고 언제든 바꿀 수 있어요.</p><p>기록은 기본 비공개예요. 공유와 수행평가 제출은 각각 동의한 기록에만 적용되며, 두 항목을 모두 해제하면 현재 선택한 학급의 교사 화면에서 숨겨져요. 다른 학급의 동의는 학급을 바꿔 각각 확인해요.</p><p>감정의 종류나 긍정적인 정도로 점수를 매기지 않아요. 관찰하고 표현하며 돌아보는 과정을 함께 살펴봐요.</p><div class="principle-note"><strong>현재는 3단계 테스트 계정 전용입니다.</strong><p>인증된 계정과 승인된 학급에 따라 접근을 제한합니다. 실제 학생 정보는 입력하지 마세요. 글·색·감정은 Firestore에 저장하며 사진은 서버로 전송하지 않습니다. 사진 미리보기와 작성 중인 초안은 새로고침이나 로그아웃 시 사라집니다.</p></div></dialog>`;
   if (focusMain) { document.querySelector('#main-content').focus({preventScroll:true}); window.scrollTo({top:0,behavior:'instant'}); }
 }
 function renderPreservingFocus() {
@@ -91,6 +93,8 @@ app.addEventListener('click',async event=>{
   if(!button)return;
   const action=button.dataset.action;
   if(action==='logout'){await endSession();return;}
+  if(action==='google-login'){await submitGoogleLogin();return;}
+  if(action==='google-link'){await connectGoogleAccount();return;}
   if(action==='refresh-role'){if(session.status!=='restoring')await authSession?.refresh();return;}
   if(!session.user || !session.role || mutationBusy)return;
   if(action==='chat-reset'){chat.reset();return;}
@@ -204,6 +208,7 @@ function clearSessionData() {
   dataError='';dataLoading=false;mutationBusy=false;
 }
 async function acceptSession(next) {
+  if(session.user?.uid!==next.user?.uid)resetProviderState();
   if(session.user?.uid===next.user?.uid && session.role===next.role && repository) {session={...next};renderPreservingFocus();return;}
   const version=++sessionVersion;
   clearSessionData();
@@ -235,10 +240,38 @@ async function submitLogin(form) {
   const email=form.elements.email.value.trim();
   const password=form.elements.password.value;
   loginBusy=true;loginError='';render();
-  try {await login(firebase.auth,email,password);}
+  try {await login(firebase.auth,email,password);if(!authSession)authSession=observeSession(firebase.auth,acceptSession);}
   catch(error){loginBusy=false;loginError=authErrorMessage(error);render();document.querySelector('#login-email')?.focus();}
 }
+async function submitGoogleLogin() {
+  if(firebase.status!=='ready'||loginBusy)return;
+  loginBusy=true;loginError='';render();
+  try {await loginWithGoogle(firebase.auth);if(!authSession)authSession=observeSession(firebase.auth,acceptSession);}
+  catch(error){loginError=authErrorMessage(error);}
+  finally{loginBusy=false;renderPreservingFocus();}
+}
+function resetProviderState() {
+  providerRequest++;providerBusy=false;providerError='';providerNotice='';
+}
+async function connectGoogleAccount() {
+  if(firebase.status!=='ready'||!session.user||providerBusy)return;
+  const uid=session.user.uid,request=++providerRequest;
+  providerBusy=true;providerError='';providerNotice='';renderPreservingFocus();
+  try {
+    await linkGoogleAccount(firebase.auth);
+    if(request!==providerRequest||session.user?.uid!==uid)return;
+    await authSession?.refresh({preserveData:true});
+    if(request===providerRequest&&session.user?.uid===uid)providerNotice='Google 계정이 연결되었어요. 다음부터 Google로 로그인할 수 있어요.';
+  } catch(error) {
+    if(request===providerRequest&&session.user?.uid===uid)providerError=authErrorMessage(error);
+  } finally {
+    if(request===providerRequest){providerBusy=false;renderPreservingFocus();}
+  }
+}
+
 async function endSession() {
+  resetProviderState();
+  authSession?.stop();authSession=null;
   ++sessionVersion;clearSessionData();
   session={user:null,role:null,status:'ready'};loginError='';render();
   try {await logout(firebase.auth);history.replaceState(null,'','#/login');window.location.reload();}

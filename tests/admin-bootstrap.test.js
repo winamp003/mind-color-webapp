@@ -47,6 +47,8 @@ test('an admin boolean alone is not the role used by this app', async () => {
   const review = await inspect(auth);
   assert.equal(review.adminRegistered, false);
   assert.equal(review.currentRole, null);
+  assert.equal(review.legacyAdminBoolean,true);
+  assert.equal(review.hasRoleClaim,false);
   assert.equal(state.writes.length, 0);
 });
 
