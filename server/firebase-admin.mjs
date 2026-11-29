@@ -13,17 +13,17 @@ export function validateAdminEnvironment(env){
  if(Boolean(env.FIREBASE_CLIENT_EMAIL)!==Boolean(env.FIREBASE_PRIVATE_KEY))throw new ChatError(503,'NOT_CONFIGURED');
  return {projectId,emulated};
 }
-function services(){
+export function getFirebaseAdminServices(){
  const env=process.env,{projectId,emulated}=validateAdminEnvironment(env);
  let app=getApps().find(item=>item.name==='mind-color-functions');
  if(app&&app.options.projectId!==projectId)throw new ChatError(503,'NOT_CONFIGURED');
  if(!app){const options={projectId};if(!emulated)options.credential=env.FIREBASE_CLIENT_EMAIL?cert({projectId,clientEmail:env.FIREBASE_CLIENT_EMAIL,privateKey:env.FIREBASE_PRIVATE_KEY.replace(/\\n/g,'\n')}):applicationDefault();app=initializeApp(options,'mind-color-functions');}
  return {auth:getAuth(app),db:getFirestore(app)};
 }
-export async function verifyFirebaseToken(token){return services().auth.verifyIdToken(token,true);}
+export async function verifyFirebaseToken(token){return getFirebaseAdminServices().auth.verifyIdToken(token,true);}
 export async function consumeFirestoreQuota(uid,now=Date.now()){
  const secret=process.env.CHAT_SESSION_SECRET;if(!secret)throw new ChatError(503,'NOT_CONFIGURED');
  const id=createHmac('sha256',secret).update('quota:v1:').update(uid).digest('hex');
- const db=services().db,ref=db.doc(`aiUsage/${id}`),minute=Math.floor(now/60000),day=Math.floor(now/86400000);
+ const db=getFirebaseAdminServices().db,ref=db.doc(`aiUsage/${id}`),minute=Math.floor(now/60000),day=Math.floor(now/86400000);
  await db.runTransaction(async tx=>{const snapshot=await tx.get(ref),old=snapshot.data()||{},minuteCount=old.minute===minute?Number(old.minuteCount)||0:0,dayCount=old.day===day?Number(old.dayCount)||0:0;if(minuteCount>=6||dayCount>=30)throw new ChatError(429,'QUOTA_EXCEEDED');tx.set(ref,{minute,day,minuteCount:minuteCount+1,dayCount:dayCount+1,updatedAt:Timestamp.fromMillis(now),expiresAt:Timestamp.fromMillis((day+2)*86400000)});});
 }

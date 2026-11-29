@@ -24,3 +24,12 @@ service-account*.json
 
 # Local administrator target and inspected review (no credentials)
 .admin-*.local.json
+
+# Explicit local administrator and Firebase credential protection
+.admin-credential-path.local
+*firebase-adminsdk*.json
+*service-account*.json
+*service_account*.json
+*serviceAccount*.json
+*serviceaccount*.json
+application_default_credentials.json

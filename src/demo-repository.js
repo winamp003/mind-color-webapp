@@ -1,0 +1,20 @@
+﻿import {dateKey} from './data.js';
+import {validateDraft} from './domain.js';
+export const DEMO_STUDENT_UID='demo-student-memory-only';
+export function createDemoRepository(){
+ let records=[],stopped=false;
+ return {
+  get records(){return stopped?[]:structuredClone(records);},
+  async save(draft){
+   if(stopped)throw Error('체험이 종료되었어요.');
+   const error=validateDraft(draft);if(error)throw Error(error);
+   if(draft.shared||draft.submitted)throw Error('체험 기록은 실제 교사에게 공유하거나 제출하지 않습니다.');
+   const previous=records.find(record=>record.id===draft.id);
+   if(draft.id&&!previous)throw Error('체험 기록을 찾을 수 없어요.');
+   const record={id:previous?.id||crypto.randomUUID(),studentId:DEMO_STUDENT_UID,date:dateKey(),title:draft.title.trim(),body:draft.body.trim(),color:draft.color,colorName:draft.colorName,emotions:[...draft.emotions],photo:'',photoName:'',shared:false,submitted:false,feedback:''};
+   records=previous?records.map(item=>item.id===record.id?record:item):[record,...records];
+   return {record:structuredClone(record),persisted:false};
+  },
+  stop(){stopped=true;records=[];}
+ };
+}

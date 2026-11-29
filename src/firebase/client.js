@@ -1,5 +1,5 @@
 import {getApps,initializeApp} from 'firebase/app';
-import {getAuth,initializeAuth,browserSessionPersistence,connectAuthEmulator} from 'firebase/auth';
+import {getAuth,initializeAuth,browserSessionPersistence,browserPopupRedirectResolver,connectAuthEmulator} from 'firebase/auth';
 import {initializeFirestore,memoryLocalCache,connectFirestoreEmulator} from 'firebase/firestore';
 const fields={apiKey:'VITE_FIREBASE_API_KEY',authDomain:'VITE_FIREBASE_AUTH_DOMAIN',projectId:'VITE_FIREBASE_PROJECT_ID',appId:'VITE_FIREBASE_APP_ID'};
 export function readFirebaseConfig(env={}){
@@ -25,7 +25,7 @@ export function initializeFirebase(env=import.meta.env||{}){
     if(existing&&existing.options.projectId!==settings.config.projectId)throw Error('Configuration changed');
     const app=existing||initializeApp(settings.config,'mind-color-webapp');
     // Initialize App Check here, before Auth/Firestore access, when configured.
-    const auth=existing?getAuth(app):initializeAuth(app,{persistence:browserSessionPersistence});auth.languageCode='ko';
+    const auth=existing?getAuth(app):initializeAuth(app,{persistence:browserSessionPersistence,popupRedirectResolver:browserPopupRedirectResolver});auth.languageCode='ko';
     const db=initializeFirestore(app,{localCache:memoryLocalCache()});
     if(settings.emulator&&!existing){connectAuthEmulator(auth,`http://${settings.authHost}:${settings.authPort}`,{disableWarnings:true});connectFirestoreEmulator(db,settings.firestoreHost,settings.firestorePort);}
     return {status:'ready',app,auth,db,emulator:settings.emulator};

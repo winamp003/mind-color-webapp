@@ -1,0 +1,29 @@
+import {defineConfig,loadEnv} from 'vite';
+import {configureLocalApprovalEnvironment} from './server/local-admin-environment.mjs';
+export default defineConfig(({command,mode})=>{
+ const root=process.cwd(),web=loadEnv(mode,root,'VITE_FIREBASE_');
+ let configured=false;
+ if(command==='serve'){try{configureLocalApprovalEnvironment(root,web);configured=true;}catch{}}
+ return {
+  server:{fs:{deny:['**/.env','**/.env.*','**/*.{crt,pem}','**/.git/**','**/.admin-*.local.json','**/.admin-credential-path.local','**/.tools/**','**/*firebase-adminsdk*.json','**/*service-account*.json','**/*service_account*.json','**/*serviceAccount*.json','**/*serviceaccount*.json','**/application_default_credentials.json']}},
+  plugins:command==='serve'?[{
+   name:'mind-color-local-admin-function',
+   configureServer(server){
+    server.middlewares.use(async(req,res,next)=>{
+     const endpoint=req.url?.split('?')[0];
+     if(!['/.netlify/functions/admin-users','/.netlify/functions/student-start'].includes(endpoint))return next();
+     const send=(status,body)=>{res.statusCode=status;res.setHeader('Content-Type','application/json; charset=utf-8');res.setHeader('Cache-Control','no-store');res.end(JSON.stringify(body));};
+     if(!configured)return send(503,{code:'ADMIN_NOT_CONFIGURED'});
+     try{
+      let size=0;const chunks=[];
+      for await(const chunk of req){size+=chunk.length;if(size>8192)return send(413,{code:'REQUEST_TOO_LARGE'});chunks.push(chunk);}
+      const handler=(endpoint==='/.netlify/functions/admin-users'?await import('./netlify/functions/admin-users.mjs'):await import('./netlify/functions/student-start.mjs')).default;
+      const headers=new Headers();for(const [key,value] of Object.entries(req.headers)){if(value!==undefined)headers.set(key,Array.isArray(value)?value.join(','):value);}
+      const request=new Request('http://'+req.headers.host+endpoint,{method:req.method,headers,...(!['GET','HEAD'].includes(req.method)?{body:Buffer.concat(chunks)}:{})});
+      const response=await handler(request);res.statusCode=response.status;for(const [key,value] of response.headers)res.setHeader(key,value);res.end(await response.text());
+     }catch{return send(503,{code:'ADMIN_SERVER_UNAVAILABLE'});}
+    });
+   }
+  }]:[]
+ };
+});

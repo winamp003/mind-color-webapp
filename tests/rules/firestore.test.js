@@ -50,4 +50,16 @@ test('피드백 v2 ID는 밑줄과 구분자가 포함된 서로 다른 제출 �
  const escape=value=>value.replace(/%/g,'%25').replace(/\|/g,'%7C');const ids=new Set();
  for(const [activity,recordId] of cases){const id=`submission-v2_${escape(activity)}|${escape(recordId)}`;ids.add(id);await assertSucceeds(setDoc(doc(teacher(),feedbackPath(id)),{authorUid:'teacher-approved',studentUid:'student-a',targetType:'submission',recordId,activityId:activity,text:'대상을 구분한 피드백',createdAt:serverTimestamp(),updatedAt:serverTimestamp()}));}assert.equal(ids.size,3);
 });
-test('학생·교사·운영자 클라이언트는 AI 이용 제한 문서를 읽거나 변경하지 못한다',async()=>{for(const db of [a(),teacher(),dbFor('admin','admin'),env.unauthenticatedContext().firestore()]){await assertFails(getDoc(doc(db,'aiUsage/test-counter')));await assertFails(setDoc(doc(db,'aiUsage/test-counter'),{dayCount:0}));}});
+test('학생·교사·운영자 클라이언트는 AI 이용 제한 문서를 읽거나 변경하지 못한다',async()=>{for(const db of [a(),teacher(),dbFor('admin','admin'),env.unauthenticatedContext().firestore()]){await assertFails(getDoc(doc(db,'aiUsage/test-counter')));await assertFails(setDoc(doc(db,'aiUsage/test-counter'),{dayCount:0}));}});test('all browser roles are denied access to approval reservations and audit data',async()=>{
+ await env.withSecurityRulesDisabled(async context=>setDoc(doc(context.firestore(),'roleApprovals/synthetic'),{uid:'student-a',role:'student',state:'approved'}));
+ for(const db of [a(),b(),teacher(),dbFor('teacher-unapproved','teacher'),dbFor('admin','admin'),env.unauthenticatedContext().firestore()]){
+  const ref=doc(db,'roleApprovals/synthetic');await assertFails(getDoc(ref));await assertFails(getDocs(collection(db,'roleApprovals')));
+  await assertFails(setDoc(doc(db,'roleApprovals/forged'),{uid:'student-a',role:'admin'}));await assertFails(updateDoc(ref,{role:'admin'}));await assertFails(deleteDoc(ref));
+ }
+});
+test('a student without a class can save only private records and cannot self-enroll or share',async()=>{
+ const uid='unassigned-student',db=dbFor(uid,'student'),value=fresh({authorUid:uid});
+ await assertSucceeds(setDoc(doc(db,privatePath(uid,'own-new')),value));await assertSucceeds(getDoc(doc(db,privatePath(uid,'own-new'))));
+ await assertFails(getDoc(doc(db,privatePath('student-a'))));await assertFails(setDoc(doc(db,`classes/${CID}/sharedRecords/own-new`),{...value,recordId:'own-new'}));
+ await assertFails(setDoc(doc(db,`users/${uid}/enrollments/${CID}`),{classId:CID,role:'student',status:'active'}));await assertFails(setDoc(doc(db,`classes/${CID}/members/${uid}`),{role:'student',status:'active',number:1}));
+});
