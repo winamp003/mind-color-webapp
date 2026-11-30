@@ -20,7 +20,19 @@ export function getFirebaseAdminServices(){
  if(!app){const options={projectId};if(!emulated)options.credential=env.FIREBASE_CLIENT_EMAIL?cert({projectId,clientEmail:env.FIREBASE_CLIENT_EMAIL,privateKey:env.FIREBASE_PRIVATE_KEY.replace(/\\n/g,'\n')}):applicationDefault();app=initializeApp(options,'mind-color-functions');}
  return {auth:getAuth(app),db:getFirestore(app)};
 }
-export async function verifyFirebaseToken(token){return getFirebaseAdminServices().auth.verifyIdToken(token,true);}
+const safeFirebaseCodes=new Set(['app/invalid-credential','app/invalid-app-options','app/network-error','auth/invalid-credential','auth/insufficient-permission','auth/internal-error','auth/project-not-found','auth/configuration-not-found','auth/argument-error','auth/invalid-argument','auth/invalid-id-token','auth/id-token-expired','auth/id-token-revoked','auth/user-disabled','auth/user-not-found']);
+export async function verifyFirebaseToken(token,{servicesFactory=getFirebaseAdminServices}={}){
+ let auth;
+ try{({auth}=servicesFactory());}
+ catch(error){const failure=error instanceof ChatError?error:new ChatError(503,'NOT_CONFIGURED');failure.authDiagnostic={stage:'admin-initialization',firebaseCode:safeFirebaseCodes.has(error?.code)?error.code:null,projectMatchesToken:null};throw failure;}
+ try{return await auth.verifyIdToken(token,true);}
+ catch(error){
+  const code=safeFirebaseCodes.has(error?.code)?error.code:null;
+  const backend=new Set(['app/invalid-credential','app/invalid-app-options','app/network-error','auth/invalid-credential','auth/insufficient-permission','auth/internal-error','auth/project-not-found','auth/configuration-not-found']).has(code);
+  let matches=null;try{const project=auth.app?.options?.projectId,claims=JSON.parse(Buffer.from(String(token).split('.')[1]||'','base64url').toString('utf8'));if(project&&typeof claims.aud==='string')matches=claims.aud===project;}catch{}
+  const failure=new ChatError(backend?503:401,backend?'SERVER_UNAVAILABLE':'AUTH_REQUIRED');failure.authDiagnostic={stage:'token-verification',firebaseCode:code,projectMatchesToken:matches};throw failure;
+ }
+}
 export async function consumeFirestoreQuota(uid,now=Date.now()){
  const secret=process.env.CHAT_SESSION_SECRET;if(!secret)throw new ChatError(503,'NOT_CONFIGURED');
  const id=createHmac('sha256',secret).update('quota:v1:').update(uid).digest('hex');

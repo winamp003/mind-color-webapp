@@ -45,13 +45,23 @@ async function bodyJson(request){
  while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>MAX_BODY){await reader.cancel();throw new ChatError(413,'REQUEST_TOO_LARGE');}chunks.push(value);}
  try{return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)));}catch{throw new ChatError(400,'INVALID_REQUEST');}
 }
-export async function askOpenAI({env,messages,signal,fetchImpl=fetch}){
+const providerErrorCodes=new Set(['invalid_api_key','model_not_found','insufficient_quota','rate_limit_exceeded','unsupported_parameter','unsupported_value','invalid_request_error','context_length_exceeded','permission_denied','model_not_available','billing_hard_limit_reached','organization_deactivated','account_deactivated','unclassified_provider_error']);
+const safeModel=value=>typeof value==='string'&&/^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$/.test(value)&&!value.startsWith('sk-')?value:null;
+const safeTokenCount=value=>Number.isSafeInteger(value)&&value>=0?value:null;
+function safeApiMetadata(value={}){
+ return {provider:'openai',requestedModel:safeModel(value.requestedModel),model:safeModel(value.model),httpStatus:Number.isInteger(value.httpStatus)&&value.httpStatus>=100&&value.httpStatus<=599?value.httpStatus:null,errorCode:providerErrorCodes.has(value.errorCode)?value.errorCode:null,usage:{inputTokens:safeTokenCount(value.usage?.inputTokens),outputTokens:safeTokenCount(value.usage?.outputTokens),totalTokens:safeTokenCount(value.usage?.totalTokens)}};
+}
+export async function askOpenAI({env,messages,signal,fetchImpl=fetch,onResult}){
+ const metadata=safeApiMetadata({requestedModel:env.OPENAI_MODEL?.trim()||'gpt-6-luna'});
+ const report=()=>{try{onResult?.(safeApiMetadata(metadata));}catch{}};
  const timeout=AbortSignal.timeout(20000),combined=signal?AbortSignal.any([signal,timeout]):timeout;
- let response;
+ let response;report();
  try{response=await fetchImpl('https://api.openai.com/v1/responses',{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${env.OPENAI_API_KEY}`},body:JSON.stringify({model:env.OPENAI_MODEL?.trim()||'gpt-6-luna',instructions:AGENT_POLICY,input:messages,store:false,max_output_tokens:800,text:{format:{type:'json_schema',name:'mind_color_question',strict:true,schema:{type:'object',properties:{question:{type:'string'}},required:['question'],additionalProperties:false}}}}),signal:combined});}
  catch{throw new ChatError(504,'AI_TIMEOUT');}
- if(!response.ok){await response.body?.cancel();throw new ChatError(response.status===429?429:response.status===401||response.status===403||response.status===404?503:502,response.status===429?'AI_RATE_LIMIT':'AI_UNAVAILABLE');}
+ metadata.httpStatus=response.status;report();
+ if(!response.ok){const failure=await response.json().catch(()=>null);const code=failure?.error?.code||failure?.error?.type;metadata.errorCode=providerErrorCodes.has(code)?code:'unclassified_provider_error';report();throw new ChatError(response.status===429?429:response.status===401||response.status===403||response.status===404?503:502,response.status===429?'AI_RATE_LIMIT':'AI_UNAVAILABLE');}
  let result;try{result=await response.json();}catch{throw new ChatError(502,'INVALID_AI_OUTPUT');}
+ metadata.model=safeModel(result.model);metadata.usage={inputTokens:safeTokenCount(result.usage?.input_tokens),outputTokens:safeTokenCount(result.usage?.output_tokens),totalTokens:safeTokenCount(result.usage?.total_tokens)};report();
  if(result.status!=='completed')throw new ChatError(502,'INVALID_AI_OUTPUT');
  const output=(result.output||[]).filter(item=>item.type==='message').flatMap(item=>item.content||[]);
  if(output.some(item=>item.type==='refusal'))throw new ChatError(502,'AI_UNAVAILABLE');
@@ -59,12 +69,15 @@ export async function askOpenAI({env,messages,signal,fetchImpl=fetch}){
 }
 const notices={AUTH_REQUIRED:'로그인 후 이용해 주세요.',FORBIDDEN:'학생 계정만 대화를 이용할 수 있어요.',INVALID_REQUEST:'입력 내용을 확인해 주세요.',INVALID_SESSION:'대화가 만료되었거나 확인되지 않아요. 새 대화를 시작해 주세요.',CONSENT_REQUIRED:'직접 입력한 대화 전송에 동의해 주세요.',NOT_CONFIGURED:'AI 연결 설정이 준비되지 않았어요. 마음 기록 기능은 계속 이용할 수 있어요.',SESSION_LIMIT:'한 대화를 마쳤어요. 새 대화로 이어갈 수 있어요.',REQUEST_TOO_LARGE:'한 번에 보낼 수 있는 양을 넘었어요.',QUOTA_EXCEEDED:'이용 횟수에 도달했어요. 잠시 쉬었다가 다시 이용해 주세요.',AI_RATE_LIMIT:'AI 요청이 많아요. 잠시 후 다시 시도해 주세요.',AI_TIMEOUT:'응답을 기다리는 시간이 길어졌어요. 잠시 후 다시 시도해 주세요.',INVALID_AI_OUTPUT:'질문을 안전하게 확인하지 못했어요. 표현을 바꾸어 다시 시도해 주세요.',AI_UNAVAILABLE:'AI에 연결하지 못했어요. 잠시 후 다시 이용해 주세요.',SERVER_UNAVAILABLE:'인증 또는 이용 상태를 확인하지 못했어요. 잠시 후 다시 시도해 주세요.'};
 function reply(status,data){return new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store, private','Vary':'Origin','X-Content-Type-Options':'nosniff'}});}
+const firebaseDiagnosticCodes=new Set(['app/invalid-credential','app/invalid-app-options','app/network-error','auth/invalid-credential','auth/insufficient-permission','auth/internal-error','auth/project-not-found','auth/configuration-not-found','auth/argument-error','auth/invalid-argument','auth/invalid-id-token','auth/id-token-expired','auth/id-token-revoked','auth/user-disabled','auth/user-not-found']);
+function safeAuthDiagnostic(value){if(!value||!['bearer-header','admin-initialization','token-verification'].includes(value.stage))return null;return {stage:value.stage,firebaseCode:firebaseDiagnosticCodes.has(value.firebaseCode)?value.firebaseCode:null,projectMatchesToken:typeof value.projectMatchesToken==='boolean'?value.projectMatchesToken:null};}
 export function createChatHandler({verifyToken,consumeQuota,ask=askOpenAI,env=process.env,now=Date.now}){
  return async request=>{
+  let api=null;
   try{
    if(request.method!=='POST')return new Response(null,{status:405,headers:{Allow:'POST','Cache-Control':'no-store'}});
    if(request.headers.get('origin')!==new URL(request.url).origin||request.headers.get('sec-fetch-site')==='cross-site')throw new ChatError(403,'FORBIDDEN');
-   const bearer=request.headers.get('authorization')?.match(/^Bearer ([A-Za-z0-9._-]{1,5000})$/);if(!bearer)throw new ChatError(401,'AUTH_REQUIRED');
+   const bearer=request.headers.get('authorization')?.match(/^Bearer ([A-Za-z0-9._-]{1,5000})$/);if(!bearer){const failure=new ChatError(401,'AUTH_REQUIRED');failure.authDiagnostic={stage:'bearer-header'};throw failure;}
    let identity;try{identity=await verifyToken(bearer[1]);}catch(error){if(error instanceof ChatError)throw error;throw new ChatError(401,'AUTH_REQUIRED');}
    if(!identity?.uid||identity.role!=='student')throw new ChatError(403,'FORBIDDEN');
    if(!env.OPENAI_API_KEY?.trim()||!env.CHAT_SESSION_SECRET||Buffer.byteLength(env.CHAT_SESSION_SECRET)<32)throw new ChatError(503,'NOT_CONFIGURED');
@@ -78,10 +91,10 @@ export function createChatHandler({verifyToken,consumeQuota,ask=askOpenAI,env=pr
    if(/^(그만|그만할래요|대화\s*(끝|종료)|여기까지)[.!\s]*$/.test(text))return reply(200,{ended:true,question:null,continuation:null,acceptedMessage:text,turns:state.messages.length/2,redacted});
    await consumeQuota(identity.uid,time);
    const messages=[...state.messages,{role:'user',content:text}];
-   const question=validateQuestion(await ask({env,messages,signal:request.signal}));
+   const question=validateQuestion(await ask({env,messages,signal:request.signal,onResult:value=>{api={...safeApiMetadata(value),contextMessageCount:messages.length,priorTurnCount:state.messages.length/2};}}));
    state.messages=[...messages,{role:'assistant',content:question}];
    const continuation=sealSession(state,identity.uid,env.CHAT_SESSION_SECRET);
-   return reply(200,{question,continuation,acceptedMessage:text,redacted,turns:state.messages.length/2,remaining:MAX_TURNS-state.messages.length/2,expiresAt:state.expiresAt});
-  }catch(error){const known=error instanceof ChatError,status=known?error.status:503,code=known?error.code:'SERVER_UNAVAILABLE';return reply(status,{error:{code,message:notices[code]||notices.SERVER_UNAVAILABLE}});}
+   return reply(200,{question,continuation,acceptedMessage:text,redacted,turns:state.messages.length/2,remaining:MAX_TURNS-state.messages.length/2,expiresAt:state.expiresAt,...(api?{api}:{})});
+  }catch(error){const known=error instanceof ChatError,status=known?error.status:503,code=known?error.code:'SERVER_UNAVAILABLE';return reply(status,{error:{code,message:notices[code]||notices.SERVER_UNAVAILABLE,...(safeAuthDiagnostic(error?.authDiagnostic)?{authDiagnostic:safeAuthDiagnostic(error.authDiagnostic)}:{})},...(api?{api}:{})});}
  };
 }

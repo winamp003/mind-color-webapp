@@ -13,7 +13,7 @@
     "test:firebase": "node scripts/run-emulators.mjs all",
     "emulators": "node scripts/run-emulators.mjs start",
     "seed:emulator": "node scripts/seed-emulator.mjs",
-    "test:unit": "node --test tests/domain.test.js tests/config.test.js tests/chat.test.js tests/admin-bootstrap.test.js tests/user-approval.test.js tests/student-start.test.js",
+    "test:unit": "node --test tests/domain.test.js tests/config.test.js tests/chat.test.js tests/admin-bootstrap.test.js tests/user-approval.test.js tests/student-start.test.js tests/live-chat-validator.test.js tests/api-metadata.test.js tests/runtime-interop.test.js tests/firebase-diagnostics.test.js",
     "firebase:check": "node scripts/check-firebase.mjs",
     "admin:inspect": "node scripts/bootstrap-admin.mjs --inspect",
     "admin:apply": "node scripts/bootstrap-admin.mjs --apply",
@@ -21,7 +21,9 @@
     "users:approve": "node scripts/manage-users.mjs --approve",
     "users:inspect": "node scripts/manage-users.mjs --inspect",
     "users:verify": "node scripts/manage-users.mjs --verify",
-    "test:production": "playwright test --config playwright.production.config.js"
+    "test:production": "playwright test --config playwright.production.config.js",
+    "test:ai:live": "node scripts/verify-live-chat.mjs",
+    "postinstall": "node scripts/patch-jwks-rsa-interop.mjs"
   },
   "engines": {
     "node": ">=22.12.0"

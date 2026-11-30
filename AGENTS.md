@@ -122,3 +122,70 @@
 - Firebase Auth allowed domain에 mindcolorwebapp.netlify.app을 추가·서버 재조회했고 기존 도메인은 보존했습니다.
 - 사용자에게 프로젝트/대상 UID/마스킹 이메일을 명시해 최종 승인을 받은 뒤 기존 로컬 users:approve로 동생 UID f6XOnNinnBPKQnG2sr7VytXwMGo2 한 명만 student로 실제 등록했습니다. 기존 claims 보존 및 별도 users:inspect/users:verify 성공을 확인했습니다. 역할 미변경이라는 이전 기록은 변경 전 이력이며 이 결과가 최신입니다. 다른 계정·학급·학생 기록·Firestore 규칙은 변경하지 않았습니다.
 - 학생 브라우저의 권한 다시 확인/재로그인 후 화면·클라우드 저장은 사용자 확인이 남아 있습니다. 검증 결과와 정확한 명령은 docs/STUDENT_START.md를 따릅니다.
+
+## 3단계 실제 API 연결 검증 (2026-11-29)
+- 현재 사용자 요청은 실제 OpenAI 호출과 멀티턴 검증입니다. RAG/멀티모달/UI/Firestore Rules를 변경하지 않습니다. 실제 성공 전에는 3단계를 완료로 표시하지 않습니다.
+- 최신 Netlify 조회에서 Functions 서버 변수 여섯 개가 없었고 사용자가 설정 중이라고 답했습니다. 값을 채팅에 요구하지 않으며 콘솔 설정 후 존재/범위/모델 일치 여부만 재확인합니다.
+- scripts/verify-live-chat.mjs는 명시적 --confirm-live 및 학생 UID가 있어야 브라우저를 열고 가상 입력 두 턴을 전송합니다. 실제 키·토큰·대화 원문·continuation·스크린샷·trace는 출력/저장하지 않습니다. 서버가 반환한 모델/사용량/오류와 맥락 개수만 수집합니다. test-results는 Git 제외입니다.
+- 운영 반영은 이전 사용자 배포 제한을 존중해 준비 후 확인합니다. 환경변수 저장은 현재 실행 중 함수 반영과 다르므로 새 배포가 필요합니다. Netlify 접근 보호를 해제/우회하지 않습니다.
+- 서버 logger 부재와 호스팅/관측 로그 검증은 구분합니다. 로그 원문은 출력하지 않으며 실제 점검이 없으면 미검증으로 남깁니다. 설정/검증 순서는 docs/OPENAI_LIVE_CHECK.md를 따릅니다.
+- 이번 최종 준비 검증은 단위95/Rules25/Emulator+Chrome통합29/빌드 통과입니다. 실제 OpenAI 호출은 미실행이며 오류 코드·실제 응답 모델·토큰 사용량은 미측정입니다. logger 부재 소스 확인과 운영 플랫폼 로그 검증을 구분합니다. 운영 배포와 원격 환경변수 변경은 하지 않았습니다.
+
+- 설정 완료 알림 후 최신 실제 조회: OPENAI_API_KEY/CHAT_SESSION_SECRET만 Production/Functions 비밀 변수로 등록됨. OPENAI_MODEL, FIREBASE_PROJECT_ID/CLIENT_EMAIL/PRIVATE_KEY와 필수 웹 Firebase 네 항목은 미등록. Secrets Controller is_secret=true의 Production 값은 외부 CLI/API에서 마스킹되므로 길이·형식·인증을 그 문자열로 판정하지 않습니다. 값을 노출하려고 secret flag를 해제하거나 dev로 복사하지 않습니다. 실제 원본의 적합성은 배포 후 기존 서버 처리로 확인하며 아직 배포/실제 호출하지 않았습니다.
+
+## 승인된 실제 3단계 배포와 대기 결과
+- 사용자가 공개 설정 6개 정상화 및 기존 사이트 운영 배포를 최종 승인했습니다. 같은 승인을 다시 요청하지 않습니다. 환경변수 생성은 Netlify API 403으로 실패했고 삭제/변경은 없었습니다.
+- 승인된 검증 dist와 Functions를 직접 운영 배포했고 6b0bcb8be03158e5203e0d94의 활성 ready·파일 해시·함수 업로드 확인을 완료했습니다. 공개 자동 빌드 설정 미완료와 실제 배포 성공을 구분합니다.
+- 서버 여섯 변수는 Production/Functions에 모두 등록됐고 is_secret=true로 마스킹됩니다. 모델/프로젝트 실제 값·실제 PEM 적합성은 런타임 확인이 필요합니다. 테스트용 LF/escaped\n/CRLF PEM 파싱·SDK 초기화는 성공했습니다.
+- 자동 브라우저 대기 시도는 실제 AI 요청 전에 종료됐습니다. 사용자가 기존 Chrome의 학생 홈/대화를 보고 있다고 답했으나 독립 검증 세션에는 탭이 없어 인증을 확인하지 못했습니다. 배포나 권한을 반복하지 않고 로그인된 원래 Chrome에서 안전한 콘솔 검증으로 전환했습니다.
+- .tools/browser-live-chat-check.local.js는 코드만 클립보드에 준비했고 대상 UID 원문도 해시로 치환했습니다. 현재 가상 두 턴 결과 JSON 다운로드를 기다립니다. 실제 API 성공·토큰 수는 파일 검증 전 미검증이며 단계 완료로 표시하지 않습니다.
+
+## 최신 운영 검증: Firebase Admin 자격증명 파싱 실패 (2026-11-29)
+
+이 항목이 아래 과거 준비·배포 이력보다 최신입니다. **3단계 실제 API 연결은 미완료**입니다.
+
+- 승인된 운영 배포 `6b0c21758eff14d6035bbcfe`: 활성 ready, 정적 파일 해시, chat/admin-users/student-start 함수 업로드 확인.
+- 기존 `ERR_REQUIRE_ESM` 시작 실패는 jwks-rsa의 jose 로딩을 동적 import로 보완해 해결했습니다. 정확한 의존성 버전/파일 해시를 검사하는 postinstall 스크립트를 사용하며 의존성 버전은 변경하지 않았습니다. require(ESM)을 비활성화한 런타임 및 실제 RSA/JWKS 검증을 통과했습니다.
+- 이미 생성한 대화 컨트롤러도 현재 fetch를 사용하게 수정했습니다. 정상 앱 경로의 요청을 검증 도구가 관찰하며 테스트 UID·가상 문구를 전송 전에 검사합니다.
+- 사용자 로그인 브라우저의 최신 다운로드 결과: 비로그인 요청은 앱 JSON `401 / AUTH_REQUIRED`로 차단 성공. 학생 요청은 `503 / NOT_CONFIGURED`, `stage: admin-initialization`, `firebaseCode: app/invalid-credential`로 실패했습니다. OpenAI 응답/모델/사용량 메타데이터는 없으며 실제 API 성공으로 보고하지 않습니다.
+- 환경변수의 존재와 이 초기화 경로를 SDK 소스에 대조하면 운영 FIREBASE_PRIVATE_KEY의 개인키 파싱 실패입니다. 로컬 서비스 계정 JSON은 스키마/키 파싱/웹 프로젝트 일치 검사를 통과했습니다. 로컬 키를 운영에 올리거나 값을 출력하지 않았습니다.
+- Netlify Production / Functions의 FIREBASE_PRIVATE_KEY에는 서비스 계정 JSON의 private_key 값만 등록합니다. 바깥 따옴표·쉼표·JSON 전체·Windows 경로는 제외합니다. 실제 줄바꿈과 문자열 \n을 지원합니다. FIREBASE_CLIENT_EMAIL은 같은 JSON의 client_email을 사용합니다. 키/JSON을 채팅으로 보내지 않습니다.
+- 현재 Netlify 환경변수 수정 API는 권한 거부 상태입니다. 소유자가 관리 화면에서 해당 값을 정정하고 저장 완료를 알린 뒤 기존 승인 범위에서 재배포하고 가상 두 턴 검증을 재개합니다. 공개 VITE_FIREBASE_* 자동 빌드 설정 문제도 별도로 남아 있으며 현재는 검증한 로컬 dist를 배포했습니다.
+- 이번 재검증: 단위 103개, 보안 규칙 25개, Auth/Firestore Emulator + Chrome 통합 29개 통과. npm run build 성공(약 663 kB 번들 경고). 에뮬레이터/모의 OpenAI 통과를 실제 API 성공으로 취급하지 않습니다.
+- 사용자 역할·학생 기록·학급·Firestore Rules는 이번 수정/배포로 변경하지 않았습니다. Rules SHA-256: 50c30334b4ce2db0da91df30f1a9c18ad9e0358c82667f79b73fc7b0b6ba9476.
+- 인증 진단은 단계·허용된 SDK 오류 코드·프로젝트 일치 여부만 반환합니다. 키·토큰·오류 원문은 응답과 로그에 포함하지 않습니다. 운영 전체 관측 로그의 개인정보 부재와 실제 두 턴 맥락 유지/토큰 수는 아직 미검증입니다.
+
+## Firebase 키 정정 후 재검증: 배포 생성 403 (2026-11-29)
+
+이 항목이 이전 개인키 파싱 실패 기록보다 최신입니다. 사용자가 Netlify의 FIREBASE_PROJECT_ID / FIREBASE_CLIENT_EMAIL / FIREBASE_PRIVATE_KEY 정정을 알렸으며 비밀값 자체는 조회·출력하지 않았습니다.
+
+- OPENAI_API_KEY / OPENAI_MODEL / CHAT_SESSION_SECRET / FIREBASE_PROJECT_ID / FIREBASE_CLIENT_EMAIL / FIREBASE_PRIVATE_KEY 여섯 변수 모두 Production 엔트리와 Functions 범위, 비밀 보호 설정을 확인했습니다. 등록 확인은 원본의 유효성 검증이 아닙니다.
+- npm run build 성공. 서버 소스 변경은 없으며 기존 JWKS 런타임 호환 패치 확인도 통과했습니다.
+- 기존 승인 범위에서 운영 재배포를 시도했으나 배포 생성 API POST가 HTTP 403 Forbidden으로 거부됐습니다. 안전한 HTTP 추적에서 사이트·환경변수 GET은 200, CREATE_DEPLOY POST는 403임을 확인했습니다. 헤더·본문·비밀값·오류 원문은 추적/저장하지 않았습니다.
+- 현재 CLI 사용자와 사이트 소유자·팀 소유자 일치, 운영 배포 잠금 false, prevent_non_git_prod_deploys false, 사이트 정상 상태를 읽기로 확인했습니다. NETLIFY_AUTH_TOKEN 환경변수의 로그인 덮어쓰기도 없습니다. 거부 원인을 토큰 범위·SSO·계정 정책 중 하나로 확정하지 않습니다.
+- 기존 활성 배포 6b0c21758eff14d6035bbcfe는 계속 ready입니다. 새 배포 완료 또는 정정한 키의 런타임 반영을 성공으로 보고하지 않습니다. Netlify CLI 재인증 후 재시도해야 합니다.
+- 승인된 테스트 계정 한 명의 Auth 서버 조회에서 student 역할·disabled=false를 확인했습니다. 읽기만 수행했고 역할·학급·학생 기록·Rules는 변경하지 않았습니다.
+- 이번 실제 AI 요청은 실행하지 않았습니다. 정정한 키의 운영 인증 성공, OpenAI 오류/응답 모델/토큰 수, 두 턴 맥락은 미검증이며 3단계 미완료입니다. 이전 개인키 파싱 실패를 정정 후에도 재현했다고 주장하지 않습니다.
+- 사용자가 Windows PowerShell에서 npx.cmd netlify-cli login --new로 사이트 배포 권한이 있는 계정의 CLI 접근을 다시 승인한 뒤 알리면, 기존 승인 범위에서 재배포와 브라우저의 가상 두 턴 검증을 재개합니다. 토큰·비밀번호를 채팅에 요구하지 않습니다.
+
+## CLI 재인증 후 검증: 배포 POST 403 유지 (2026-11-29)
+
+이 항목이 이전 재인증 안내보다 최신입니다. 재인증 후 CLI 로그인, 연결된 mindcolorwebapp 사이트, 현재 사용자와 사이트/팀 소유자 일치를 읽기로 재확인했습니다. 서버 여섯 변수도 Production/Functions 등록 상태입니다. 기존 환경변수와 Netlify 배포 설정은 변경하지 않았습니다.
+
+같은 승인 범위의 재배포에서 CREATE_DEPLOY POST가 다시 HTTP 403 Forbidden을 반환했습니다. 비밀값·헤더·본문 없이 작업명/메서드/상태만 수집했습니다. 배포 잠금 및 Git 외 운영 배포 차단은 false이며 별도 NETLIFY_AUTH_TOKEN 환경변수의 덮어쓰기도 없습니다. 설치된 캐시 CLI는 27.20.1 하나라서 다른 이전 CLI를 잘못 선택한 문제도 확인되지 않았습니다. 재인증이 쓰기 권한 문제를 해결했다고 보고하지 않습니다.
+
+기존 활성 배포 6b0c21758eff14d6035bbcfe와 현재 검증한 로컬 빌드는 유지됩니다. 사용자의 일반 Windows PowerShell에서 아래 안전한 기존 도구를 실행하도록 요청했으며, 수동 실행 결과와 실제 활성 배포를 확인한 후 가상 두 턴을 진행합니다.
+
+```powershell
+node .tools/deploy-approved-phase3.mjs --approved
+```
+
+이 도구는 기존 사이트의 현재 dist/Functions 배포만 수행하며 환경변수/Netlify 설정/계정 역할/학급/개인 기록/Rules를 수정하지 않습니다. 결과에는 허용된 상태만 출력하고 원문 CLI 오류는 숨깁니다. 실제 AI 요청, 정정한 키의 운영 유효성, 응답 모델/사용 토큰, 두 턴 맥락은 이번 재시도에서도 미검증입니다. 3단계는 미완료입니다. 새로운 RAG/멀티모달 기능은 구현하지 않습니다.
+
+## GitHub 배포 브랜치 반영 준비
+
+Netlify의 연결 저장소가 winamp003/mind-color-webapp이고 운영 배포 브랜치가 main임을 읽기로 확인했습니다. git fetch origin 재시도 성공 후 로컬 main과 origin/main의 기존 커밋 차이는 0/0이었으며, 미커밋 파일 16개가 이번 반영 대상입니다. 사용자가 비밀정보 검사와 빌드 통과 후 커밋·푸시를 명시적으로 승인했습니다.
+
+npm run build와 단위 테스트 103개가 통과했습니다. 실제 키처럼 보이는 두 테스트 입력은 실행 중 생성하는 가상 fixture로 바꿨고 외부 API를 호출하지 않습니다. .env.local, 관리자 로컬 JSON/인증 경로, 서비스 계정 JSON, .tools, dist, 테스트 결과는 기존 .gitignore로 제외합니다. git check-ignore와 git ls-files를 대조하고 커밋 직전 인덱스 내용도 검사합니다. 기존 파일이나 Netlify/Firebase 설정을 삭제하지 않습니다.
+
+사용자가 VITE_FIREBASE_PROJECT_ID 등록을 알렸으나 현재 사이트·팀 공유 변수 조회에서는 새 등록을 확인하지 못했습니다. 이 항목은 미확인 상태로 남기고 설정을 임의로 수정하지 않습니다. 소스 반영과 Netlify 배포·서버 자격증명 유효성·실제 OpenAI 두 턴 성공은 별도로 검증합니다. 3단계 실제 연결은 아직 미완료이며 RAG/멀티모달은 범위 밖입니다.

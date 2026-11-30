@@ -1,0 +1,26 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {LIVE_MESSAGES,summarizeResponse,isAllowedTarget,isExpectedStudentRequest,runLiveChat} from '../scripts/verify-live-chat.mjs';
+
+test('live validator allows only the known production origin or local Netlify dev root',()=>{
+ for(const value of ['https://mindcolorwebapp.netlify.app/','http://localhost:8888/'])assert.equal(isAllowedTarget(value),true);
+ for(const value of ['https://attacker.test/','https://user:secret@mindcolorwebapp.netlify.app/','https://mindcolorwebapp.netlify.app/?token=x','https://mindcolorwebapp.netlify.app/#/student/chat','https://mindcolorwebapp.netlify.app/path','http://127.0.0.1:8888/'])assert.equal(isAllowedTarget(value),false);
+});
+test('live report includes only bounded metadata and does not copy credentials or conversation text',()=>{
+ const body={question:'PRIVATE QUESTION?',acceptedMessage:'PRIVATE MESSAGE',continuation:'PRIVATE SESSION',uid:'PRIVATE UID',api:{provider:'openai',requestedModel:'gpt-6-luna',model:'gpt-6-luna',httpStatus:200,errorCode:null,usage:{inputTokens:100,outputTokens:20,totalTokens:120,raw:'PRIVATE USAGE'},contextMessageCount:3,priorTurnCount:1,apiKey:'PRIVATE KEY'}};
+ const summary=summarizeResponse(200,body);assert.equal(summary.success,true);assert.deepEqual(summary.api.usage,{inputTokens:100,outputTokens:20,totalTokens:120});assert.equal(summary.api.contextMessageCount,3);assert.ok(!JSON.stringify(summary).includes('PRIVATE'));
+ const bad=summarizeResponse(503,{error:{code:'private provider error'},api:{provider:'openai',requestedModel:'sk-private',model:'arbitrary model with text',errorCode:'arbitrary-error-text',usage:{inputTokens:-1,outputTokens:Infinity,totalTokens:'120'}}});
+ assert.equal(bad.appErrorCode,null);assert.equal(bad.api.model,null);assert.equal(bad.api.requestedModel,null);assert.equal(bad.api.errorCode,null);assert.deepEqual(bad.api.usage,{inputTokens:null,outputTokens:null,totalTokens:null});
+});
+test('live request gate requires expected student UID, project and fixed synthetic content',()=>{
+ const make=(claims,body={message:LIVE_MESSAGES[0],consent:true})=>({headers:()=>({authorization:'Bearer header.'+Buffer.from(JSON.stringify(claims)).toString('base64url')+'.signature'}),postDataJSON:()=>body});
+ const claims={sub:'test-student',role:'student',aud:'mind-color-webapp'};
+ assert.equal(isExpectedStudentRequest(make(claims),'test-student',0),true);
+ for(const patch of [{sub:'other-student'},{role:'admin'},{aud:'other-project'}])assert.equal(isExpectedStudentRequest(make({...claims,...patch}),'test-student',0),false);
+ for(const patch of [{message:'real personal record'},{consent:false},{uid:'test-student'},{continuation:'unexpected'}])assert.equal(isExpectedStudentRequest(make(claims,{message:LIVE_MESSAGES[0],consent:true,...patch}),'test-student',0),false);
+ assert.equal(isExpectedStudentRequest(make(claims,{message:LIVE_MESSAGES[1],consent:true,continuation:'encrypted'}),'test-student',1),true);
+ assert.equal(isExpectedStudentRequest(make(claims,{message:LIVE_MESSAGES[1],consent:true}),'test-student',1),false);
+});
+test('live validation never starts browser or paid calls without explicit flag and test UID',async()=>{
+ for(const args of [[],['--student-uid','test-student'],['--confirm-live'],['--confirm-live','--student-uid','test-student','--url','https://attacker.test/']])assert.equal((await runLiveChat(args)).status,'NOT_EXECUTED');
+});

@@ -1,4 +1,4 @@
-export function createChatController({getToken,onChange=()=>{},fetchImpl=fetch}){
+export function createChatController({getToken,onChange=()=>{},fetchImpl=(...args)=>fetch(...args)}){
  let generation=0,aborter=null;
  let state={messages:[],draft:'',consent:false,continuation:'',busy:false,error:'',turns:0,remaining:8,ended:false,redacted:false};
  const changed=()=>onChange();
