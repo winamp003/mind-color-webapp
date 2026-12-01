@@ -30,11 +30,13 @@ app.addEventListener('click',async event=>{
  if(action==='select-color'){draft.color=button.dataset.color;draft.colorName=button.dataset.name;error='';render();document.querySelector(`[data-color="${draft.color}"]`)?.focus({preventScroll:true});}
  if(action==='toggle-emotion'){const label=button.dataset.emotion;if(draft.emotions.includes(label))draft.emotions=draft.emotions.filter(value=>value!==label);else if(draft.emotions.length<7)draft.emotions.push(label);error='';render();}
  if(action==='add-emotion'){const value=document.querySelector('#custom-emotion').value.trim();if(value&&!draft.emotions.includes(value)&&draft.emotions.length<7)draft.emotions.push(value);render();}
- if(action==='next-color'){if(!draft.color){error='내 마음색을 먼저 골라 주세요.';render();return;}advance('emotion');}
- if(action==='next-emotion'){if(!draft.emotions.length){error='감정 카드를 선택하거나 직접 표현해 주세요.';render();return;}advance('photo');}
- if(action==='next-photo'){if(photoBusy){toast('사진을 준비하고 있어요.');return;}advance('write');}
+ if(action==='clear-color'){draft.color='';draft.colorName='';render();}
+ if(action==='next-color')advance('emotion');
+ if(action==='next-emotion')advance('photo');
+ if(action==='next-photo'){if(photoBusy){photoRequest++;photoBusy=false;}advance('write');}
  if(action==='remove-photo'){photoRequest++;photoBusy=false;draft.photo='';draft.photoName='';render();}
- if(action==='skip-assist'){error='';go('review');}
+ if(action==='skip-assist'){returningToReview=false;error='';go('review');}
+ if(action==='finish-without-record'){draft=newDraft();returningToReview=false;error='';photoRequest++;photoBusy=false;go('home');}
  if(action==='review-edit'&&STUDENT_FLOW_PAGES.includes(button.dataset.page)){returningToReview=true;error='';go(button.dataset.page);}
 });
 app.addEventListener('input',event=>{
@@ -46,7 +48,6 @@ app.addEventListener('change',async event=>{
  const target=event.target;
  if(target.id==='record-filter'){recordFilter=target.value;render();}
  if(target.id==='custom-color'){draft.color=target.value.toUpperCase();draft.colorName='나만의 색';render();}
- if(target.closest('#journal-save-form')&&['shared','submitted'].includes(target.name))draft[target.name]=target.checked;
  if(['photo-file','camera-file'].includes(target.id)&&target.files?.[0]){
   const current=draft,request=++photoRequest;photoBusy=true;
   try{const photo=await readPhoto(target.files[0]);if(current===draft&&request===photoRequest){Object.assign(draft,photo);render();}}
@@ -57,15 +58,15 @@ app.addEventListener('change',async event=>{
 app.addEventListener('submit',async event=>{
  const form=event.target;if(!['journal-form','journal-save-form','sharing-form'].includes(form.id))return;event.preventDefault();if(saving||!active)return;
  if(form.id==='sharing-form'){toast('체험에서는 실제 교사에게 공유하지 않아요.');return;}
- error=validateDraft(draft);if(error){render();return;}
  if(form.id==='journal-form'){advance('assist');return;}
+ error=validateDraft(draft);if(error){render();return;}
  if(photoBusy){toast('사진을 준비하고 있어요.');return;}
  saving=true;
  try{const result=await repository.save(draft);if(draft.photo)photos.set(result.record.id,draft.photo);else photos.delete(result.record.id);draft=newDraft();error='';returningToReview=false;go('record/'+result.record.id);toast('체험용 메모리에 저장했어요. 새로고침하면 사라져요.');}
  catch(failure){error=failure.message;render();}
  finally{saving=false;}
 });
-window.addEventListener('hashchange',()=>{render();document.querySelector('#main-content')?.focus({preventScroll:true});});
+window.addEventListener('hashchange',()=>{if(page().name!=='photo'&&photoBusy){photoRequest++;photoBusy=false;}render();document.querySelector('#main-content')?.focus({preventScroll:true});});
 window.addEventListener('pagehide',()=>{repository.stop();photos.clear();draft=newDraft();});
 document.querySelector('.skip-link').addEventListener('click',event=>{event.preventDefault();document.querySelector('#main-content')?.focus();});
 render();

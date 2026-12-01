@@ -1,3 +1,4 @@
+import {apiEndpoint} from './api.js';
 const messages={
  AUTH_REQUIRED:'로그인 상태를 다시 확인해 주세요.',ADMIN_REQUIRED:'현재 관리자 권한을 확인할 수 없습니다.',
  ADMIN_NOT_CONFIGURED:'관리자 승인 서버 설정이 필요합니다. 개발 서버를 다시 시작하고 설정 안내를 확인해 주세요.',
@@ -16,7 +17,7 @@ export function createAdminController({getToken,onChange=()=>{},fetchImpl=fetch}
  const changed=()=>onChange(state);
  async function request(body,stamp){
   const token=await getToken();if(stamp!==version)return null;
-  const response=await fetchImpl('/.netlify/functions/admin-users',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify(body),signal:controller?.signal});
+  const response=await fetchImpl(apiEndpoint('admin-users'),{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify(body),signal:controller?.signal});
   const data=await response.json().catch(()=>null);
   if(stamp!==version)return null;
   if(!response.ok||!data||typeof data!=='object'){const error=new Error(messages[data?.code]||messages.ADMIN_SERVER_UNAVAILABLE);error.code=data?.code;error.applied=data?.applied;throw error;}

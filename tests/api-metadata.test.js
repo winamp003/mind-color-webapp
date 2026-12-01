@@ -34,3 +34,31 @@ test('missing or invalid usage and unsafe model names remain null rather than fa
   const handler=setup(async()=>Response.json(completed(extra)));const body=await(await handler(request())).json();assert.deepEqual(body.api.usage,{inputTokens:null,outputTokens:null,totalTokens:null});if(extra.model)assert.equal(body.api.model,null);
  }
 });
+test('provider transport failure returns a safe connection error without a transcript',async()=>{
+ const handler=setup(async(_url,options)=>{
+  assert.equal(options.redirect,'error');
+  throw new TypeError('PRIVATE DNS detail');
+ });
+ const response=await handler(request()),body=await response.json();
+ assert.equal(response.status,502);
+ assert.equal(body.error.code,'AI_UNAVAILABLE');
+ assert.ok(body.error.message.includes("마음 기록"));
+ assert.equal(body.api.httpStatus,null);
+ assert.ok(!JSON.stringify(body).includes('PRIVATE'));
+});
+
+test('known 429 provider codes distinguish account limits from throttling without retaining raw errors',async()=>{
+ const cases=[
+  ['credit_balance_exhausted','AI_ACCOUNT_LIMIT'],
+  ['project_spend_limit_exceeded','AI_ACCOUNT_LIMIT'],
+  ['slow_down','AI_RATE_LIMIT'],
+ ];
+ for(const [providerCode,appCode] of cases){
+  const handler=setup(async()=>Response.json({error:{code:providerCode,message:'PRIVATE RAW PROVIDER ERROR'}},{status:429}));
+  const response=await handler(request()),body=await response.json();
+  assert.equal(response.status,429);
+  assert.equal(body.error.code,appCode);
+  assert.equal(body.api.errorCode,providerCode);
+  assert.ok(!JSON.stringify(body).includes('PRIVATE'));
+ }
+});

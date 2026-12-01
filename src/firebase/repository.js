@@ -1,8 +1,8 @@
 import {collection,doc,getDocFromServer,getDocsFromServer,onSnapshot,query,where,writeBatch,serverTimestamp,setDoc} from 'firebase/firestore';
-import {validateDraft} from '../domain.js';
+import {encodeRecordContent,decodeRecordContent} from '../domain.js';
 const blankAssignment=()=>({id:'',title:'등록된 수행평가가 없어요',description:'승인된 학급에 활동이 등록되면 제출할 수 있어요.',dueDate:''});
 const fields=['title','body','color','colorName','emotions','date'];
-const contentOf=value=>Object.fromEntries(fields.map(key=>[key,key==='emotions'?[...(value[key]||[])]:value[key]]));
+const contentOf=value=>Object.fromEntries(fields.map(key=>[key,value[key]]));
 export function createFirebaseRepository({db,uid,role,onChange=()=>{},onError=()=>{}}){
  if(!db||!uid||!['student','teacher','admin'].includes(role))throw Error('인증된 사용자 정보가 필요합니다.');
  let stopped=false,classVersion=0,selectedClass='',selectedClassName='',selectedClassActive=false,profile={displayName:''},classList=[],roster=[],currentAssignment=blankAssignment();
@@ -57,18 +57,19 @@ export function createFirebaseRepository({db,uid,role,onChange=()=>{},onError=()
   }
  }
  function changed(){syncFeedback();notify();}
- function studentViews(){
-  return [...originals.values()].map(record=>{
+ function studentView(record){
    const copies=[...submissions.values()].filter(item=>item.recordId===record.id&&item.active);
    const share=shared.get(record.id),messages=[];
    if(share){const feedback=feedbacks.get(sharedTarget(share).id);if(feedback?.text)messages.push(feedback.text);}
    for(const copy of copies){const feedback=feedbacks.get(submissionTarget(copy).id);if(feedback?.text)messages.push(`[수행평가] ${feedback.text}`);}
-   return {...record,studentId:uid,photo:'',photoName:'',shared:Boolean(share),submitted:copies.length>0,feedback:messages.join('\n\n'),submissionSnapshots:copies.map(copy=>({...copy}))};
-  }).sort((a,b)=>b.date.localeCompare(a.date));
+  return {...decodeRecordContent(record),studentId:uid,photo:'',photoName:'',shared:Boolean(share),submitted:copies.length>0,feedback:messages.join('\n\n'),submissionSnapshots:copies.map(decodeRecordContent)};
+ }
+ function studentViews(){
+  return [...originals.values()].map(studentView).sort((a,b)=>b.date.localeCompare(a.date));
  }
  function teacherViews(){
   if(globalThis.navigator?.onLine===false)return [];
-  const make=(record,type)=>{const target=type==='shared'?sharedTarget(record):submissionTarget(record);const feedback=feedbacks.get(target.id);return {...record,id:type==='shared'?`shared:${record.recordId}`:`submission:${encodeURIComponent(record.activityId)}:${encodeURIComponent(record.recordId)}`,sourceId:record.recordId,sourceType:type,activityId:record.activityId||'',studentId:record.authorUid,photo:'',photoName:'',shared:type==='shared',submitted:type==='submission',feedback:feedback?.text||'',feedbackAuthorUid:feedback?.authorUid||'',feedbackEditable:!feedback||feedback.authorUid===uid};};
+  const make=(record,type)=>{const target=type==='shared'?sharedTarget(record):submissionTarget(record);const feedback=feedbacks.get(target.id);return {...decodeRecordContent(record),id:type==='shared'?`shared:${record.recordId}`:`submission:${encodeURIComponent(record.activityId)}:${encodeURIComponent(record.recordId)}`,sourceId:record.recordId,sourceType:type,activityId:record.activityId||'',studentId:record.authorUid,photo:'',photoName:'',shared:type==='shared',submitted:type==='submission',feedback:feedback?.text||'',feedbackAuthorUid:feedback?.authorUid||'',feedbackEditable:!feedback||feedback.authorUid===uid};};
   return [...shared.values()].map(record=>make(record,'shared')).concat([...submissions.values()].filter(record=>record.active).map(record=>make(record,'submission'))).sort((a,b)=>b.date.localeCompare(a.date));
  }
  function views(){return role==='student'?studentViews():role==='teacher'?teacherViews():[];}
@@ -134,37 +135,69 @@ export function createFirebaseRepository({db,uid,role,onChange=()=>{},onError=()
  }
  async function save(draft){
   if(stopped||role!=='student')throw Error('학생 본인의 기록만 저장할 수 있습니다.');
-  const error=validateDraft(draft);if(error)throw Error(error);
+  const content=encodeRecordContent(draft);
   if(draft.id&&!originals.has(draft.id))throw Error('수정할 수 없는 기록입니다.');
-  if((draft.shared||draft.submitted)&&!selectedClass)throw Error('공유 또는 제출하려면 승인된 학급 배정이 필요합니다.');
-  if(draft.submitted&&!currentAssignment.id)throw Error('제출할 수행평가가 등록되지 않았습니다.');
-  const id=draft.id||globalThis.crypto.randomUUID(),classId=selectedClass,version=classVersion;
-  const privateReference=doc(db,'privateRecords',uid,'records',id);
-  const previous=draft.id?await getDocFromServer(privateReference):null;
-  if(previous&&!previous.exists())throw Error('수정할 기록을 찾을 수 없습니다.');
-  const content=contentOf(draft),now=serverTimestamp();
+  const id=draft.id||globalThis.crypto.randomUUID();
+  const reference=doc(db,'privateRecords',uid,'records',id);
+  const previous=draft.id?await getDocFromServer(reference):null;
+  if(stopped)throw Error('로그인 상태가 변경되었습니다.');
+  if(previous&&(!previous.exists()||previous.data().authorUid!==uid))throw Error('수정할 기록을 찾을 수 없습니다.');
+  const now=serverTimestamp();
   const canonical={authorUid:uid,...content,createdAt:previous?.data()?.createdAt||now,updatedAt:now};
-  const batch=writeBatch(db);batch.set(privateReference,canonical);
-  if(classId){
-   const reference=doc(db,'classes',classId,'sharedRecords',id),existingShare=shared.get(id);
-   if(draft.shared&&!selectedClassActive&&!existingShare)throw Error('이전 학급에는 새로 공유할 수 없어요. 기존 공유 철회만 가능합니다.');
-   if(draft.shared&&selectedClassActive)batch.set(reference,{authorUid:uid,recordId:id,...content,createdAt:existingShare?.createdAt||now,updatedAt:now});
-   else if(!draft.shared&&existingShare)batch.delete(reference);
-   const existingCopies=[...submissions.values()].filter(item=>item.recordId===id);
-   if(draft.submitted){
-    const activityId=currentAssignment.id,copy=existingCopies.find(item=>item.activityId===activityId);
-    const submissionReference=doc(db,'classes',classId,'activities',activityId,'submissions',id);
-    if(copy){if(!copy.active){if(!selectedClassActive)throw Error('이전 학급의 제출은 다시 활성화할 수 없어요.');batch.update(submissionReference,{active:true,updatedAt:now});}}
-    else if(existingCopies.some(item=>item.active)){/* Preserve previously consented activity snapshots. */}
-    else {if(!selectedClassActive)throw Error('이전 학급에 새로 제출할 수 없어요.');batch.set(submissionReference,{authorUid:uid,recordId:id,...content,active:true,createdAt:now,updatedAt:now});}
-   }else{
-    for(const copy of existingCopies.filter(item=>item.active))batch.update(doc(db,'classes',classId,'activities',copy.activityId,'submissions',id),{active:false,updatedAt:now});
+  await setDoc(reference,canonical);
+  if(stopped)throw Error('로그인 상태가 변경되었습니다.');
+  const record={...canonical,id};
+  originals.set(id,record);
+  notify();
+  return {record:studentView(record),persisted:true};
+ }
+ async function setVisibility(recordId,{shared:share,submitted:submit}={}){
+  if(stopped||role!=='student')throw Error('학생 본인의 기록만 공유할 수 있습니다.');
+  if(typeof recordId!=='string'||!originals.has(recordId)||typeof share!=='boolean'||typeof submit!=='boolean'){
+   throw Error('공유할 기록과 공개 여부를 확인해 주세요.');
+  }
+  const classId=selectedClass,version=classVersion;
+  if((share||submit)&&!classId)throw Error('공유 또는 제출하려면 승인된 학급 배정이 필요합니다.');
+  if(submit&&!currentAssignment.id)throw Error('제출할 수행평가가 등록되지 않았습니다.');
+
+  const privateReference=doc(db,'privateRecords',uid,'records',recordId);
+  const privateSnapshot=await getDocFromServer(privateReference);
+  if(stopped||version!==classVersion)throw Error('로그인 또는 학급 선택 상태가 변경되었습니다.');
+  if(!privateSnapshot.exists()||privateSnapshot.data().authorUid!==uid)throw Error('공유할 기록을 찾을 수 없습니다.');
+  const original={...privateSnapshot.data(),id:recordId};
+  if(!classId)return {record:studentView(original),persisted:true};
+
+  const content=contentOf(original),now=serverTimestamp(),batch=writeBatch(db);
+  const reference=doc(db,'classes',classId,'sharedRecords',recordId);
+  const existingShare=shared.get(recordId);
+  if(share){
+   if(!selectedClassActive&&!existingShare)throw Error('이전 학급에는 새로 공유할 수 없어요. 기존 공유 철회만 가능합니다.');
+   if(selectedClassActive)batch.set(reference,{authorUid:uid,recordId,...content,createdAt:existingShare?.createdAt||now,updatedAt:now});
+  }else if(existingShare){
+   batch.delete(reference);
+  }
+
+  const existingCopies=[...submissions.values()].filter(item=>item.recordId===recordId);
+  if(submit){
+   const activityId=currentAssignment.id,copy=existingCopies.find(item=>item.activityId===activityId);
+   const submission=doc(db,'classes',classId,'activities',activityId,'submissions',recordId);
+   if(copy&&!copy.active){
+    if(!selectedClassActive)throw Error('이전 학급의 제출은 다시 활성화할 수 없어요.');
+    batch.update(submission,{active:true,updatedAt:now});
+   }else if(!copy&&!existingCopies.some(item=>item.active)){
+    if(!selectedClassActive)throw Error('이전 학급에 새로 제출할 수 없어요.');
+    batch.set(submission,{authorUid:uid,recordId,...content,active:true,createdAt:now,updatedAt:now});
+   }
+  }else{
+   for(const copy of existingCopies.filter(item=>item.active)){
+    batch.update(doc(db,'classes',classId,'activities',copy.activityId,'submissions',recordId),{active:false,updatedAt:now});
    }
   }
-  await batch.commit();if(stopped)throw Error('로그인 상태가 변경되었습니다.');
+
+  await batch.commit();
+  if(stopped)throw Error('로그인 상태가 변경되었습니다.');
   if(version===classVersion)await refresh();
-  const result=views().find(record=>record.id===id)||{...canonical,id,studentId:uid,shared:Boolean(draft.shared),submitted:Boolean(draft.submitted),feedback:'',photo:'',photoName:''};
-  return {record:result,persisted:true};
+  return {record:studentView(originals.get(recordId)||original),persisted:true};
  }
  async function feedback(viewId,text){
   if(stopped||role!=='teacher'||!selectedClass)throw Error('승인된 학급의 교사만 피드백을 작성할 수 있습니다.');
@@ -195,7 +228,7 @@ export function createFirebaseRepository({db,uid,role,onChange=()=>{},onError=()
  return {
   get records(){return stopped?[]:views();},get students(){return stopped||role==='teacher'&&globalThis.navigator?.onLine===false?[]:roster.map(item=>({...item}));},get profile(){return {...profile};},
   get classes(){return stopped?[]:classList.map(item=>({...item}));},get classId(){return stopped?'':selectedClass;},get className(){return stopped?'':selectedClassName;},get canShare(){return !stopped&&selectedClassActive;},get assignment(){return {...currentAssignment};},
-  start,refresh,save,feedback,selectClass:loadClass,
+  start,refresh,save,setVisibility,feedback,selectClass:loadClass,
   suspend(){if(role==='teacher'){shared.clear();submissions.clear();feedbacks.clear();roster=[];notify();}},
   stop(){stopped=true;stopGroup(rootUnsubs);clearClass();originals.clear();classList=[];profile={displayName:''};},
  };

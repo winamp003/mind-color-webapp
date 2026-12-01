@@ -33,16 +33,20 @@ test('색·감정·선택 사진·글·AI 실패 건너뛰기·확인·저장 �
  await page.locator('#photo-file').setInputFiles({name:'local-only.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=','base64')});await expect(page.locator('.photo-upload img')).toBeVisible();await page.locator('[data-action="next-photo"]').click();
  await page.getByLabel('오늘 기록의 제목').fill('Firebase에 저장한 나만의 기록');await page.getByRole('textbox',{name:'나의 이야기',exact:true}).fill('<script>window.unwanted=true</script> 내 말로 쓴 이야기');await page.locator('#journal-form button[type="submit"]').click();await expect(page).toHaveURL(/student\/assist/);
  let requests=0;await page.route('**/.netlify/functions/chat',async route=>{requests++;const body=route.request().postDataJSON();expect(Object.keys(body).sort()).toEqual(['consent','message']);expect(body.message).toBe('대화에 직접 입력한 표현');await route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:{message:'AI 서버 설정이 필요해요. 기본 기록은 계속 사용할 수 있어요.'}})});});
- await page.locator('#chat-input').fill('대화에 직접 입력한 표현');await page.locator('#chat-consent').check();await page.getByRole('button',{name:'이야기 보내기'}).click();await expect(page.getByRole('alert')).toContainText('AI 서버 설정');expect(requests).toBe(1);await page.locator('[data-action="skip-assist"]').click();
- await expect(page.getByRole('checkbox',{name:/선생님께 공유할게요/})).not.toBeChecked();await expect(page.getByRole('checkbox',{name:/이 기록을 제출할게요/})).not.toBeChecked();await expect(page.locator('.record-body')).toContainText('<script>window.unwanted=true</script>');await page.locator('#journal-save-form button[type="submit"]').click();await expect(page.locator('main h1')).toHaveText('Firebase에 저장한 나만의 기록');await expect(page.locator('img.detail-image')).toBeVisible();
+ await page.locator('#chat-input').fill('대화에 직접 입력한 표현');await page.locator('#chat-consent').click();await page.getByRole('button',{name:'이야기 보내기'}).click();await expect(page.getByRole('alert')).toContainText('AI 서버 설정');expect(requests).toBe(1);await page.locator('[data-action="skip-assist"]').click();
+ await expect(page.locator('#journal-save-form input[type="checkbox"]')).toHaveCount(0);await expect(page.locator('.record-body')).toContainText('<script>window.unwanted=true</script>');await page.locator('#journal-save-form button[type="submit"]').click();await expect(page.locator('main h1')).toHaveText('Firebase에 저장한 나만의 기록');await expect(page.locator('img.detail-image')).toBeVisible();
  const id=new URL(page.url()).hash.split('/').at(-1),saved=(await db.doc(`privateRecords/${users.a.uid}/records/${id}`).get()).data();expect(saved.authorUid).toBe(users.a.uid);expect(saved.photo).toBeUndefined();expect(saved.photoName).toBeUndefined();expect(saved.shared).toBeUndefined();expect(saved.submitted).toBeUndefined();expect(saved.createdAt).toBeTruthy();expect(await page.evaluate(()=>window.unwanted)).toBeUndefined();
  await page.reload();await expect(page.locator('main h1')).toHaveText('Firebase에 저장한 나만의 기록');await expect(page.locator('img.detail-image')).toHaveCount(0);
 });
 test('공유·제출 사본, 교사 피드백, 제출 불변성, 실시간 동의 철회',async({page,context})=>{
-  await login(page,'a');await nav(page,'student/record/ui-private-a');await page.getByRole('checkbox',{name:/선생님께 공유/}).check();await page.getByRole('checkbox',{name:/수행평가로 제출/}).check();await page.getByRole('button',{name:'공유 범위 저장'}).click();await expect(page.locator('#toast')).toContainText('공유 범위를 저장');
+  await login(page,'a');await nav(page,'student/record/ui-private-a');await page.getByRole('link',{name:'공유·제출 관리'}).click();await page.getByRole('checkbox',{name:/선생님께 공유/}).check();await page.getByRole('checkbox',{name:/수행평가로 제출/}).check();await page.getByRole('button',{name:'공유 범위 저장'}).click();await expect(page.locator('#toast')).toContainText('공유 범위를 저장');
+  await page.getByRole('link',{name:'기록으로 돌아가기'}).click();
   const teacher=await context.newPage();await login(teacher,'teacher');await nav(teacher,'teacher/shared');await teacher.getByLabel('기록 검색',{exact:true}).fill('A만 보는 비공개 하늘');await expect(teacher.locator('.detail-panel h2')).toHaveText('A만 보는 비공개 하늘');await expect(teacher.locator('main')).not.toContainText('B만 보는 비공개 바람');await expect(teacher.locator('main')).not.toContainText('Firebase에 남기는 비공개 기록');
   await teacher.getByLabel('학생에게 전할 피드백').fill('장면을 자신의 말로 표현해 주었네요.');await teacher.getByRole('button',{name:'피드백 전하기'}).click();await expect(page.locator('.feedback-note')).toContainText('장면을 자신의 말로');
   await page.getByRole('button',{name:'기록 수정'}).click();await page.getByLabel('오늘 기록의 제목').fill('수정한 개인 하늘');await page.getByRole('textbox',{name:'나의 이야기',exact:true}).fill('제출 후 바뀐 개인 기록');await page.locator('#journal-form button[type="submit"]').click();await expect(page).toHaveURL(/student\/review/);await page.getByRole('button',{name:'수정한 마음 저장하기'}).click();await expect(page.locator('main h1')).toHaveText('수정한 개인 하늘');
+  await expect(teacher.locator('.detail-panel .record-body')).toHaveText('처음 제출한 나의 이야기');
+  await page.getByRole('link',{name:'공유·제출 관리'}).click();
+  await page.getByRole('button',{name:'공유 범위 저장'}).click();
   await teacher.getByLabel('기록 검색',{exact:true}).fill('수정한 개인 하늘');await expect(teacher.locator('.detail-panel .record-body')).toHaveText('제출 후 바뀐 개인 기록');await nav(teacher,'teacher/submissions');await teacher.getByLabel('기록 검색',{exact:true}).fill('A만 보는 비공개 하늘');await expect(teacher.locator('.detail-panel .record-body')).toHaveText('처음 제출한 나의 이야기');
   await page.getByRole('checkbox',{name:/선생님께 공유/}).uncheck();await page.getByRole('checkbox',{name:/수행평가로 제출/}).uncheck();await page.getByRole('button',{name:'공유 범위 저장'}).click();await expect(teacher.locator('#feedback-form')).toHaveCount(0);await expect(teacher.locator('.detail-panel')).not.toContainText('처음 제출한 나의 이야기');
   const submission=(await db.doc(`classes/${classId}/activities/color-day/submissions/ui-private-a`).get()).data();expect(submission.active).toBe(false);expect(submission.body).toBe('처음 제출한 나의 이야기');await teacher.close();
@@ -73,7 +77,7 @@ test('학급을 이동한 뒤에도 이전 학급 동의를 찾아 철회할 수
  batch.update(db.doc(`classes/${classId}/members/${users.a.uid}`),{status:'inactive'});batch.update(db.doc(`users/${users.a.uid}/enrollments/${classId}`),{status:'inactive'});
  batch.set(db.doc(`classes/${nextClass}`),{name:'새 테스트 학급'});batch.set(db.doc(`classes/${nextClass}/members/${users.a.uid}`),{role:'student',status:'active',displayName:users.a.name});batch.set(db.doc(`users/${users.a.uid}/enrollments/${nextClass}`),{classId:nextClass,className:'새 테스트 학급',role:'student',status:'active'});await batch.commit();
  try{
-  await login(page,'a');await nav(page,`student/record/${recordId}`);await expect(page.locator('#class-selector')).toHaveValue(nextClass);await expect(page.getByRole('checkbox',{name:/선생님께 공유/})).not.toBeChecked();
+  await login(page,'a');await nav(page,`student/sharing/${recordId}`);await expect(page.locator('#class-selector')).toHaveValue(nextClass);await expect(page.getByRole('checkbox',{name:/선생님께 공유/})).not.toBeChecked();
   await page.locator('#class-selector').selectOption(classId);await expect(page.getByRole('checkbox',{name:/선생님께 공유/})).toBeChecked();await expect(page.getByRole('checkbox',{name:/수행평가로 제출/})).toBeChecked();
   await page.getByRole('checkbox',{name:/선생님께 공유/}).uncheck();await page.getByRole('checkbox',{name:/수행평가로 제출/}).uncheck();await page.getByRole('button',{name:'공유 범위 저장'}).click();await expect(page.locator('#toast')).toContainText('공유 범위를 저장');
   await expect(page.getByRole('checkbox',{name:/선생님께 공유/})).toBeDisabled();expect((await db.doc(`classes/${classId}/sharedRecords/${recordId}`).get()).exists).toBe(false);expect((await db.doc(`classes/${classId}/activities/color-day/submissions/${recordId}`).get()).data().active).toBe(false);
@@ -100,13 +104,19 @@ test('실제 인증 토큰으로 서버 핸들러를 거쳐 멀티턴·가림·�
   await login(page,'a');await nav(page,'student/chat');
   await page.getByLabel('지금 나누고 싶은 이야기',{exact:true}).fill('제 이름은 김서윤, a@example.test 010-1234-5678 오늘은 복잡해요');
   await page.getByRole('button',{name:'이야기 보내기'}).click();await expect(page.getByRole('alert')).toContainText('동의');expect(inputs).toHaveLength(0);
-  await page.locator('#chat-consent').check();await page.getByRole('button',{name:'이야기 보내기'}).click();await expect(page.locator('.guide-message')).toHaveCount(1);await expect(page.locator('.student-message')).not.toContainText('김서윤');
+  await page.locator('#chat-consent').click();
+  const composer=page.locator('#chat-input');
+  await composer.dispatchEvent('keydown',{key:'Enter',isComposing:true,bubbles:true});expect(inputs).toHaveLength(0);
+  await composer.press('Shift+Enter');await expect(composer).toHaveValue(/\n/);expect(inputs).toHaveLength(0);
+  await composer.press('Enter');await expect(page.locator('.guide-message')).toHaveCount(1);await expect(page.locator('.student-message')).not.toContainText('김서윤');
   expect(inputs[0].store).toBe(false);expect(inputs[0].model).toBe('gpt-6-luna');expect(JSON.stringify(inputs[0])).not.toContain('010-1234');expect(JSON.stringify(inputs[0])).not.toContain(users.a.uid);expect(inputs[0].input).toHaveLength(1);
   await page.getByLabel('지금 나누고 싶은 이야기',{exact:true}).fill('아니요, 복잡하기보다 설레요');await page.getByRole('button',{name:'이야기 보내기'}).click();await expect(page.locator('.guide-message')).toHaveCount(2);expect(inputs[1].input).toHaveLength(3);expect(inputs[1].input[2].content).toContain('설레요');
   await page.screenshot({path:testInfo.outputPath('authenticated-chat.png'),fullPage:true});
-  await page.getByRole('button',{name:'새 대화',exact:true}).click();await expect(page.locator('.chat-message')).toHaveCount(0);await expect(page.locator('#chat-consent')).not.toBeChecked();
+  await page.getByRole('button',{name:'새 대화',exact:true}).click();await expect(page.locator('.chat-message')).toHaveCount(0);await expect(page.locator('#chat-consent')).toHaveCount(0);
+  await page.reload();await expect(page.locator('#chat-input')).toBeVisible();await expect(page.locator('#chat-consent')).toHaveCount(0);
   const originalKey=process.env.OPENAI_API_KEY;delete process.env.OPENAI_API_KEY;
-  try{await page.getByLabel('지금 나누고 싶은 이야기',{exact:true}).fill('내가 고른 말');await page.locator('#chat-consent').check();await page.getByRole('button',{name:'이야기 보내기'}).click();await expect(page.getByRole('alert')).toContainText('AI 연결 설정');await expect(page.locator('.guide-message')).toHaveCount(0);expect(inputs).toHaveLength(2);}finally{process.env.OPENAI_API_KEY=originalKey;}
+  try{await page.getByLabel('지금 나누고 싶은 이야기',{exact:true}).fill('내가 고른 말');await page.getByRole('button',{name:'이야기 보내기'}).click();await expect(page.getByRole('alert')).toContainText('AI 연결 설정');await expect(page.locator('.guide-message')).toHaveCount(0);expect(inputs).toHaveLength(2);}finally{process.env.OPENAI_API_KEY=originalKey;}
+  await nav(page,'student/settings');await expect(page.locator('#ai-consent-text')).toBeChecked();await expect(page.locator('#ai-consent-photo')).not.toBeChecked();
   await logout(page);await login(page,'b');await nav(page,'student/chat');await expect(page.locator('.chat-message')).toHaveCount(0);await expect(page.locator('#chat-consent')).not.toBeChecked();
  }finally{globalThis.fetch=nativeFetch;}
 });
@@ -130,4 +140,352 @@ test('서버의 실제 토큰 검증·계정 중지·사용자 결합·공유 �
  try{await page.locator('#journal-save-form button[type="submit"]').click();await expect(page.locator('#main-content')).toHaveJSProperty('inert',true);await page.locator('.main-nav a[href="#/student/home"]').click();await expect(page).toHaveURL(/student\/review/);await expect(page.locator('.record-body')).toHaveText('저장 중 수정되지 않는 원래 초안');}
  finally{await page.context().setOffline(false);}
  await expect(page.locator('main h1')).toHaveText('느린 저장 테스트',{timeout:15000});await expect(page.locator('#main-content')).toHaveJSProperty('inert',false);
+});
+
+const photoImageFixture=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=','base64');
+const photoPath='**/.netlify/functions/photo-analyze';
+const samplePhoto=name=>({name,mimeType:'image/png',buffer:photoImageFixture});
+
+async function openPhotoStep(page){
+ await login(page,'a');
+ await page.locator('[data-action="start"]').click();
+ await page.locator('.color-option').first().click();
+ await page.locator('[data-action="next-color"]').click();
+ await page.locator('.emotion-card').first().click();
+ await page.locator('[data-action="next-emotion"]').click();
+ await expect(page).toHaveURL(/student\/photo/);
+}
+async function writeSyntheticEntry(page,title,body){
+ await page.locator('#journal-title').fill(title);
+ await page.locator('#journal-body').fill(body);
+ await page.locator('#journal-form button[type="submit"]').click();
+}
+async function handleLocalFunction(route,handler){
+ const incoming=route.request();
+ const response=await handler(new Request(incoming.url(),{method:incoming.method(),headers:incoming.headers(),body:incoming.postData()}));
+ await route.fulfill({status:response.status,headers:Object.fromEntries(response.headers),body:await response.text()});
+}
+
+test('사진 분석에 별도 동의하고 확인한 설명을 대화에 선택해서 전달한다',async({page})=>{
+ const suggestion='회색 하늘 아래 운동장이 보입니다.';
+ const corrected='운동장 옆에 작은 나무가 보입니다.';
+ const statement='이 장면에서 나는 편안함을 느껴요.';
+ const nativeFetch=globalThis.fetch,providerCalls=[];
+ globalThis.fetch=async(url,options)=>{
+  if(String(url)!=='https://api.openai.com/v1/responses')return nativeFetch(url,options);
+  const body=JSON.parse(options.body);
+  const photo=body.input.some(message=>Array.isArray(message.content)&&message.content.some(item=>item.type==='input_image'));
+  providerCalls.push({photo,body});
+  const content=photo?{description:suggestion}:{question:'이 장면의 어떤 부분이 편안함을 느끼는 데 도움이 되었나요?'};
+  return Response.json({status:'completed',model:'gpt-6-luna',output:[{type:'message',content:[{type:'output_text',text:JSON.stringify(content)}]}]});
+ };
+ try{
+  const photoHandler=(await import('../../netlify/functions/photo-analyze.mjs')).default;
+  const chatHandler=(await import('../../netlify/functions/chat.mjs')).default;
+  const rejectedRequest=(headers={})=>new Request('http://127.0.0.1:5174/.netlify/functions/photo-analyze',{
+   method:'POST',headers:{Origin:'http://127.0.0.1:5174','Content-Type':'application/json',...headers},
+   body:JSON.stringify({image:'invalid-fixture',consent:true}),
+  });
+  expect((await photoHandler(rejectedRequest())).status).toBe(401);
+  const signedIn=await nativeFetch('http://'+process.env.FIREBASE_AUTH_EMULATOR_HOST+'/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=emulator-only',{
+   method:'POST',headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({email:users.teacher.email,password,returnSecureToken:true}),
+  });
+  const teacherToken=(await signedIn.json()).idToken;
+  if(!teacherToken)throw Error('The emulator could not sign in the synthetic teacher.');
+  expect((await photoHandler(rejectedRequest({Authorization:'Bearer '+teacherToken}))).status).toBe(403);
+  expect(providerCalls).toHaveLength(0);
+
+  let photoRequests=0;
+  await page.route(photoPath,route=>{photoRequests++;return handleLocalFunction(route,photoHandler);});
+  await page.route('**/.netlify/functions/chat',route=>handleLocalFunction(route,chatHandler));
+  await openPhotoStep(page);
+  await page.locator('#photo-file').setInputFiles(samplePhoto('synthetic-source.png'));
+  await expect(page.locator('.photo-upload img')).toBeVisible();
+  const analyze=page.locator('[data-action="analyze-photo"]');
+  const consent=page.locator('#photo-analysis-consent');
+  await expect(consent).not.toBeChecked();
+  await expect(analyze).toBeDisabled();
+  expect(photoRequests).toBe(0);
+  await consent.click();
+  expect(photoRequests).toBe(0);
+
+  await analyze.click();
+  await expect(page.locator('#photo-description')).toHaveValue(suggestion);
+  await page.locator('#photo-description').fill(corrected);
+  await page.locator('[data-action="confirm-photo-description"]').click();
+  await expect(page.locator('button[data-action="analyze-photo"]:enabled')).toHaveCount(0);
+  expect(photoRequests).toBe(1);
+  expect(providerCalls).toHaveLength(1);
+  expect(providerCalls[0].photo).toBe(true);
+  expect(providerCalls[0].body.store).toBe(false);
+  const image=providerCalls[0].body.input[0].content.find(item=>item.type==='input_image');
+  expect(image.image_url.startsWith('data:image/jpeg;base64,')).toBe(true);
+  expect(JSON.stringify(providerCalls[0].body)).not.toContain('synthetic-source.png');
+
+  await page.locator('[data-action="next-photo"]').click();
+  await writeSyntheticEntry(page,'사진 관찰 개인 기록',statement);
+  await expect(page).toHaveURL(/student\/assist/);
+  for(const key of ['emotions','colorName','statement','photoDescription']){
+   const option=page.locator('#chat-context-'+key);
+   await expect(option).not.toBeChecked();
+   await option.check();
+  }
+  await page.locator('#chat-input').fill('이 순간에 대해 더 이야기하고 싶어요.');
+  await page.locator('#chat-consent').click();
+  await page.locator('#chat-form button[type="submit"]').click();
+  await expect(page.locator('.guide-message')).toHaveCount(1);
+  const forwarded=JSON.stringify(providerCalls[1].body.input);
+  expect(forwarded).toContain(corrected);
+  expect(forwarded).toContain(statement);
+  expect(forwarded).not.toContain(suggestion);
+  expect(forwarded).not.toContain('data:image/');
+  expect(forwarded).not.toContain('synthetic-source.png');
+  await page.locator('[data-action="skip-assist"]').click();
+  await page.locator('[data-action="review-edit"][data-page="photo"]').click();
+  await page.locator('[data-action="clear-photo-description"]').click();
+  await expect(page.locator('main')).not.toContainText(corrected);
+  await page.locator('[data-action="next-photo"]').click();
+  await page.locator('#journal-save-form button[type="submit"]').click();
+  await expect(page.locator('main h1')).toHaveText('사진 관찰 개인 기록');
+  const id=new URL(page.url()).hash.split('/').at(-1);
+  const saved=(await db.doc('privateRecords/'+users.a.uid+'/records/'+id).get()).data();
+  expect(Object.keys(saved).sort()).toEqual(['authorUid','body','color','colorName','createdAt','date','emotions','title','updatedAt']);
+  expect(saved.body).toBe(statement);
+  expect(photoRequests).toBe(1);
+  expect(providerCalls).toHaveLength(2);
+ }finally{globalThis.fetch=nativeFetch;}
+});
+
+test('사진을 교체하면 이전 응답을 폐기하고 분석 오류 후에도 개인 기록을 저장한다',async({page})=>{
+ let startImage,releaseImage,finishImage;
+ const imageStarted=new Promise(resolve=>{startImage=resolve;});
+ const imageHeld=new Promise(resolve=>{releaseImage=resolve;});
+ const imageFinished=new Promise(resolve=>{finishImage=resolve;});
+ let requests=0;
+ await page.route(photoPath,async route=>{
+  requests++;
+  if(requests===1){
+   startImage();
+   await imageHeld;
+   try{
+    await route.fulfill({json:{description:'이전 사진 설명은 표시되면 안 됩니다.'}});
+   }catch(error){
+    if(!/abort|close|cancel|interception/i.test(error.message))throw error;
+   }finally{finishImage();}
+   return;
+  }
+  await route.fulfill({status:503,json:{error:{code:'AI_UNAVAILABLE',message:'사진 설명을 불러오지 못했어요.'}}});
+ });
+ try{
+  await openPhotoStep(page);
+  await page.locator('#photo-file').setInputFiles(samplePhoto('first-scene.png'));
+  await page.locator('#photo-analysis-consent').click();
+  await page.locator('[data-action="analyze-photo"]').click();
+  await imageStarted;
+  await page.locator('[data-action="remove-photo"]').click();
+  const replacement=await page.evaluate(()=>{
+   const canvas=document.createElement('canvas');
+   canvas.width=6;
+   canvas.height=4;
+   const ctx=canvas.getContext('2d');
+   ctx.fillStyle='#8598aa';
+   ctx.fillRect(0,0,6,4);
+   return canvas.toDataURL('image/png').split(',')[1];
+  });
+  await page.locator('#camera-file').setInputFiles({
+   name:'replacement-scene.png',mimeType:'image/png',buffer:Buffer.from(replacement,'base64'),
+  });
+  await expect(page.locator('.photo-upload img')).toBeVisible();
+  await expect(page.locator('#photo-analysis-consent')).toHaveCount(0);
+  expect(requests).toBe(1);
+  releaseImage();
+  await imageFinished;
+  await expect(page.locator('#photo-description')).toHaveCount(0);
+  await expect(page.locator('main')).not.toContainText('이전 사진 설명은 표시되면 안 됩니다.');
+  await page.locator('[data-action="analyze-photo"]').click();
+  await expect(page.locator('#photo-analysis-error')).not.toBeEmpty();
+  await page.locator('[data-action="next-photo"]').click();
+  await writeSyntheticEntry(page,'분석 오류 후 기록','사진 설명 없이 내 마음을 글로 남겨요.');
+  await page.locator('[data-action="skip-assist"]').click();
+  await page.locator('#journal-save-form button[type="submit"]').click();
+  await expect(page.locator('main h1')).toHaveText('분석 오류 후 기록');
+  expect(requests).toBe(2);
+ }finally{releaseImage();}
+});
+
+test('전부 건너뛰기는 저장하지 않고 감정만 남긴 기록은 비공개로 다시 불러온다',async({page})=>{
+ await login(page,'a');
+ const originals=db.collection('privateRecords/'+users.a.uid+'/records');
+ const initialSize=(await originals.get()).size;
+ const step=action=>page.locator('[data-action="'+action+'"]').click();
+ await step('start');
+ await step('next-color');
+ await step('next-emotion');
+ await step('next-photo');
+ await page.locator('#journal-form button[type="submit"]').click();
+ await step('skip-assist');
+ await expect(page.locator('#journal-save-form button[type="submit"]')).toHaveCount(0);
+ await expect(page.locator('.journal-detail .detail-color, .journal-detail .record-body, .journal-detail img')).toHaveCount(0);
+ await step('finish-without-record');
+ await expect(page).toHaveURL(/student\/home/);
+ expect((await originals.get()).size).toBe(initialSize);
+
+ await step('start');
+ await step('next-color');
+ await page.locator('.emotion-card').first().click();
+ const emotion=await page.locator('.emotion-card.selected strong').textContent();
+ await step('next-emotion');
+ await step('next-photo');
+ await page.locator('#journal-form button[type="submit"]').click();
+ await step('skip-assist');
+ await expect(page.locator('.journal-detail .tag')).toHaveText(emotion);
+ await expect(page.locator('.journal-detail .record-swatch,.journal-detail .record-body,.journal-detail h2')).toHaveCount(0);
+ await page.locator('#journal-save-form button[type="submit"]').click();
+ await expect(page).toHaveURL(/student\/record\/[^/]+$/);
+ const id=new URL(page.url()).hash.split('/').at(-1);
+ expect((await db.doc('classes/'+classId+'/sharedRecords/'+id).get()).exists).toBe(false);
+ expect((await db.doc('classes/'+classId+'/activities/color-day/submissions/'+id).get()).exists).toBe(false);
+ await page.reload();
+ await expect(page.locator('.journal-detail .tag')).toHaveText(emotion);
+ await expect(page.locator('.journal-detail .record-swatch,.journal-detail .record-body')).toHaveCount(0);
+ expect((await originals.get()).size).toBe(initialSize+1);
+});
+
+test('설정에서 텍스트와 사진 동의를 각각 철회하면 전송을 막는다',async({page})=>{
+ let requests=0;
+ await page.route('**/.netlify/functions/chat',async route=>{requests++;await route.fulfill({status:503,json:{}});});
+ await login(page,'a');
+ await nav(page,'student/settings');
+ await page.locator('#ai-consent-text').check();
+ await page.locator('#ai-consent-photo').check();
+ await page.reload();
+ await expect(page.locator('#ai-consent-text')).toBeChecked();
+ await expect(page.locator('#ai-consent-photo')).toBeChecked();
+ await page.locator('#ai-consent-text').uncheck();
+ await expect(page.locator('#ai-consent-photo')).toBeChecked();
+ await nav(page,'student/chat');
+ await page.locator('#chat-input').fill('가상 이야기입니다.');
+ await page.locator('#chat-input').press('Enter');
+ await expect(page.locator('.form-error')).toContainText('동의');
+ expect(requests).toBe(0);
+ await nav(page,'student/settings');
+ await page.locator('#ai-consent-photo').uncheck();
+ await page.reload();
+ await expect(page.locator('#ai-consent-text')).not.toBeChecked();
+ await expect(page.locator('#ai-consent-photo')).not.toBeChecked();
+});
+
+test('연구 검색은 별도 요청에서만 승인된 근거를 표시하고 실패해도 대화를 계속한다',async({page})=>{
+ const {createResearchSearchHandler,RESEARCH_SEARCH_TERMS}=await import('../../server/research-search.mjs');
+ const {verifyFirebaseToken}=await import('../../server/firebase-admin.mjs');
+ const {researchPaper,researchHit,fileSearchResponse}=await import('../fixtures/research.js');
+ const papers=Array.from({length:4},(_,index)=>researchPaper(index+1));
+ let researchCalls=0,providerCalls=0,chatCalls=0,failSearch=false,now=0;
+ const handler=createResearchSearchHandler({
+  verifyToken:verifyFirebaseToken,consumeQuota:async()=>{},catalog:{listActive:async()=>papers},approvePaper:()=>true,now:()=>now,
+  env:{RESEARCH_API_ENABLED:'true',OPENAI_API_KEY:'synthetic-key',VECTOR_STORE_ID:'vs_fixture'},
+  fetchImpl:async(url,init)=>{
+   providerCalls++;
+   const payload=JSON.parse(init.body);
+   expect(String(url)).toBe('https://api.openai.com/v1/responses');
+   expect(payload.input).toBe(RESEARCH_SEARCH_TERMS.expression);
+   if(failSearch)return Response.json({error:'private fixture body'},{status:503});
+   return fileSearchResponse([researchHit(papers[0]),researchHit(researchPaper(999)),researchHit(papers[1]),researchHit(papers[2])]);
+  },
+ });
+ await page.route('**/.netlify/functions/research-search',async route=>{
+  researchCalls++;
+  expect(route.request().postDataJSON()).toEqual({topic:'expression',consent:true});
+  await handleLocalFunction(route,handler);
+ });
+ await page.route('**/.netlify/functions/chat',async route=>{
+  chatCalls++;
+  const body=route.request().postDataJSON();
+  expect(Object.keys(body).sort()).toEqual(['consent','message']);
+  await route.fulfill({json:{question:'그 순간을 어떻게 표현하고 싶나요?',continuation:'mock-continuation',
+   acceptedMessage:body.message,turns:1,remaining:7}});
+ });
+ await login(page,'a');
+ await nav(page,'student/chat');
+ await page.locator('#research-toggle').click();
+ await page.locator('#research-topic').selectOption('expression');
+ await expect(page.locator('#research-search')).toBeDisabled();
+ expect(researchCalls).toBe(0);
+ await page.locator('#research-consent').check();
+ expect(researchCalls).toBe(0);
+ await page.locator('#research-search').click();
+ await expect(page.locator('#research-results li')).toHaveCount(2);
+ await expect(page.locator('#research-results')).toContainText(papers[0].authors[0]);
+ await expect(page.locator('#research-results')).toContainText(papers[0].journal);
+ await expect(page.locator('#research-results')).toContainText(papers[0].quote);
+ await expect(page.locator('#research-results')).not.toContainText('위조 논문');
+ await expect(page.locator('#research-results')).not.toContainText('모의 논문 999');
+ expect(researchCalls).toBe(1);
+ expect(providerCalls).toBe(1);
+
+ await page.locator('#research-toggle').click();
+ await expect(page.locator('#research-results')).toHaveCount(0);
+ await page.locator('#research-toggle').click();
+ await page.locator('#research-topic').selectOption('expression');
+ await page.locator('#research-consent').check();
+ now+=5*60_000;
+ failSearch=true;
+ await page.locator('#research-search').click();
+ await expect(page.locator('#research-error')).toBeVisible();
+ expect(researchCalls).toBe(2);
+ expect(providerCalls).toBe(2);
+ await page.locator('#chat-consent').click();
+ await page.locator('#chat-input').fill('가상 대화를 이어갈래요.');
+ await page.locator('#chat-input').press('Enter');
+ await expect(page.locator('.guide-message')).toHaveCount(1);
+ expect(researchCalls).toBe(2);
+ expect(chatCalls).toBe(1);
+});
+
+test('운영자만 모의 PDF를 등록하고 철회하며 실제 Firestore 공개 범위는 서버에 묶인다',async({page})=>{
+ const {createResearchAdminHandler,researchAdminDependencies}=await import('../../server/research-admin.mjs');
+ const {RESEARCH_SOURCES}=await import('../../server/research-sources.mjs');
+ const {createHash}=await import('node:crypto');
+ const {paper,id,edition}=RESEARCH_SOURCES.find(source=>source.id==='emotion-naming');
+ const pdf=Buffer.from('%PDF-1.7\n1 0 obj\nendobj\n%%EOF\n');
+ const approvedRevision={sha256:createHash('sha256').update(pdf).digest('hex'),version:'fixture-v1',edition};
+ const deps=researchAdminDependencies(),storeId='vs_admin_browser_fixture',events=[];
+ const handler=createResearchAdminHandler({...deps,
+  env:{VECTOR_STORE_ID:storeId,OPENAI_API_KEY:'synthetic-only',RESEARCH_UPLOADS_ENABLED:'true',
+   RESEARCH_APPROVED_DOCUMENTS:JSON.stringify({[id]:approvedRevision})},
+  provider:{
+   async upload({pdf}){expect(pdf.subarray(0,5).toString()).toBe('%PDF-');events.push('upload');return 'file-admin-browser-fixture';},
+   async attach(){events.push('attach');return 'completed';},
+   async remove(){events.push('remove');},
+  },
+ });
+ await page.route('**/.netlify/functions/research-admin',route=>handleLocalFunction(route,handler));
+ await login(page,'a');
+ await expect(page.locator('#research-admin-title')).toHaveCount(0);
+ await logout(page);
+ await login(page,'admin');
+ await page.locator('[data-action="research-admin-load"]').click();
+ await page.locator('[data-action="research-admin-new"]').click();
+ const form=page.locator('#research-admin-form');
+ for(const [name,value] of Object.entries({title:paper.title,authors:paper.authors.join('\n'),year:String(paper.year),journal:paper.journal,
+  url:paper.url,doi:paper.doi,claim:paper.claim,quote:paper.quote})){
+  await form.locator('[name="'+name+'"]').fill(value);
+ }
+ await form.locator('[name="topic"]').selectOption(paper.topic);
+ await form.locator('[name="pdf"]').setInputFiles({name:'synthetic.pdf',mimeType:'application/pdf',buffer:pdf});
+ const approval=form.locator('[name="rightsApproved"]');
+ await expect(approval).not.toBeChecked();
+ expect(events).toEqual([]);
+ await approval.check();
+ await form.locator('button[type="submit"]').click();
+ const withdraw=page.locator('[data-action="research-admin-withdraw"]');
+ await expect(withdraw).toHaveCount(1);
+ expect((await deps.catalog.listActive(storeId)).map(source=>source.title)).toEqual([paper.title]);
+ expect(events).toEqual(['upload','attach']);
+ await withdraw.locator('..').locator('summary').click();
+ await withdraw.click();
+ await expect(withdraw).toHaveCount(0);
+ expect(await deps.catalog.listActive(storeId)).toEqual([]);
+ expect(events).toEqual(['upload','attach','remove']);
 });

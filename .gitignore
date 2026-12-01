@@ -33,3 +33,7 @@ service-account*.json
 *serviceAccount*.json
 *serviceaccount*.json
 application_default_credentials.json
+
+# Local Vercel metadata and non-secret server example
+.vercel/
+!.env.server.example

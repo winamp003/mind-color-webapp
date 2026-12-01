@@ -29,3 +29,66 @@ test('default chat transport uses the current fetch implementation at send time'
   assert.equal(earlierCalls,0);assert.equal(currentCalls,1);assert.equal(controller.state.messages.length,2);
  }finally{globalThis.fetch=original;}
 });
+test('학생이 선택한 참고 표현만 가리고 암호화된 후속 턴에서 이어간다',async()=>{
+ const {handler,inputs}=setup();
+ const photoDescription='운동장 옆에 나무가 보여요.';
+ const context={emotions:['편안함'],colorName:'비 온 뒤의 초록',statement:'나는 편안하게 느꼈어요. a@example.test',photoDescription};
+ const first=await handler(req({message:'내가 고른 말을 이어갈래요',consent:true,context}));
+ assert.equal(first.status,200);
+ const accepted=await first.json();
+ assert.equal(accepted.acceptedMessage,'내가 고른 말을 이어갈래요');
+ assert.equal(accepted.redacted,true);
+ assert.equal(inputs[0].length,1);
+ assert.ok(inputs[0][0].content.includes(photoDescription));
+ assert.ok(inputs[0][0].content.includes(context.colorName));
+ assert.ok(inputs[0][0].content.includes('편안함'));
+ assert.ok(!inputs[0][0].content.includes('a@example.test'));
+ assert.ok(!accepted.continuation.includes(photoDescription));
+ const second=await handler(req({message:'편안한 이유를 더 생각해요',consent:true,continuation:accepted.continuation}));
+ assert.equal(second.status,200);
+ assert.equal(inputs[1].length,3);
+ assert.ok(inputs[1][0].content.includes(photoDescription));
+ assert.equal(inputs[1][1].role,'assistant');
+ assert.equal(inputs[1][2].content,'편안한 이유를 더 생각해요');
+});
+
+test('사진 원본, 허용되지 않은 참고 필드, 후속 턴에서 덮어쓰는 참고 표현을 거부한다',async()=>{
+ const {handler,inputs,quotas}=setup();
+ const base={message:'학생이 직접 쓴 말',consent:true};
+ for(const context of [
+  {photoDescription:'data:image/jpeg;base64,AAAA'},
+  {image:'not a photo description'},
+  {statement:'가'.repeat(281)},
+  {emotions:Array(8).fill('편안함')},
+ ]){
+  assert.equal((await handler(req({...base,context}))).status,400);
+ }
+ const context={photoDescription:'업로드할 필요가 없는 설명이에요.'};
+ assert.equal((await handler(req({...base,consent:false,context}))).status,400);
+ assert.equal((await handler(req({...base,context,continuation:'none'}))).status,400);
+ assert.equal(inputs.length,0);
+ assert.equal(quotas.length,0);
+});
+
+test('새 대화는 동의를 유지하고 직전에 성공한 동일 문장의 중복 요청을 막는다',async()=>{
+ let calls=0;
+ const chat=createChatController({getToken:async()=> 'fixture',fetchImpl:async()=>{
+  calls++;
+  return Response.json({question:'어떤 점이 기억에 남았나요?',continuation:'fixture',acceptedMessage:'같은 이야기',turns:1,remaining:7});
+ }});
+ chat.setConsent(true);
+ chat.setDraft('같은 이야기');
+ await chat.send();
+ chat.setDraft('같은 이야기 ');
+ await chat.send();
+ assert.equal(calls,1);
+ chat.reset(false,{keepConsent:true});
+ assert.equal(chat.state.consent,true);
+ chat.setDraft('같은 이야기');
+ await chat.send();
+ assert.equal(calls,2);
+ chat.setConsent(false);
+ assert.equal(chat.state.consent,false);
+ assert.deepEqual(chat.state.messages,[]);
+ assert.equal(chat.state.continuation,'');
+});

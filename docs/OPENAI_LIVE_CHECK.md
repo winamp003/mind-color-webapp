@@ -1,5 +1,7 @@
 # 3단계 실제 OpenAI 연결·검증
 
+**최신 경로는 로컬 Netlify Dev + Vercel 호환 준비입니다.** 추가 Netlify 배포를 중지하며 실제 비용 호출·새 푸시·Vercel 배포는 별도 승인을 받습니다. 아래는 과거 Netlify 검증 이력입니다. 현재 명령·환경변수·실행 결과는 [PHASE3_LOCAL_VERCEL.md](PHASE3_LOCAL_VERCEL.md)를 우선합니다. 이전 Netlify 운영 Console 코드는 이번 로컬 검증에 사용하지 않습니다.
+
 ## GitHub 배포 브랜치 반영 준비
 
 Netlify의 연결 저장소가 winamp003/mind-color-webapp이고 운영 배포 브랜치가 main임을 읽기로 확인했습니다. git fetch origin 재시도 성공 후 로컬 main과 origin/main의 기존 커밋 차이는 0/0이었으며, 미커밋 파일 16개가 이번 반영 대상입니다. 사용자가 비밀정보 검사와 빌드 통과 후 커밋·푸시를 명시적으로 승인했습니다.

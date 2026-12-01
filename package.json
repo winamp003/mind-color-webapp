@@ -13,7 +13,7 @@
     "test:firebase": "node scripts/run-emulators.mjs all",
     "emulators": "node scripts/run-emulators.mjs start",
     "seed:emulator": "node scripts/seed-emulator.mjs",
-    "test:unit": "node --test tests/domain.test.js tests/config.test.js tests/chat.test.js tests/admin-bootstrap.test.js tests/user-approval.test.js tests/student-start.test.js tests/live-chat-validator.test.js tests/api-metadata.test.js tests/runtime-interop.test.js tests/firebase-diagnostics.test.js",
+    "test:unit": "node --test tests/domain.test.js tests/config.test.js tests/chat.test.js tests/admin-bootstrap.test.js tests/user-approval.test.js tests/student-start.test.js tests/live-chat-validator.test.js tests/api-metadata.test.js tests/runtime-interop.test.js tests/firebase-diagnostics.test.js tests/api-routing.test.js tests/vercel-api.test.js tests/local-env.test.js tests/photo-analysis.test.js tests/ai-consent.test.js tests/research-search.test.js tests/research-admin.test.js tests/research-sources.test.js tests/research-registration.test.js",
     "firebase:check": "node scripts/check-firebase.mjs",
     "admin:inspect": "node scripts/bootstrap-admin.mjs --inspect",
     "admin:apply": "node scripts/bootstrap-admin.mjs --apply",
@@ -22,8 +22,12 @@
     "users:inspect": "node scripts/manage-users.mjs --inspect",
     "users:verify": "node scripts/manage-users.mjs --verify",
     "test:production": "playwright test --config playwright.production.config.js",
-    "test:ai:live": "node scripts/verify-live-chat.mjs",
-    "postinstall": "node scripts/patch-jwks-rsa-interop.mjs"
+    "test:ai:live": "node --env-file-if-exists=.env.server.local scripts/verify-live-chat.mjs",
+    "postinstall": "node scripts/patch-jwks-rsa-interop.mjs",
+    "dev:netlify": "node --env-file-if-exists=.env.server.local scripts/dev-netlify.mjs",
+    "local:check": "node --env-file-if-exists=.env.server.local scripts/check-local-env.mjs",
+    "research:papers": "node --env-file-if-exists=.env.server.local scripts/register-research-papers.mjs",
+    "local:secret": "node scripts/create-session-secret.mjs"
   },
   "engines": {
     "node": ">=22.12.0"
@@ -36,7 +40,9 @@
   },
   "dependencies": {
     "firebase": "^13.4.0",
-    "firebase-admin": "^14.5.1"
+    "firebase-admin": "^14.5.1",
+    "jpeg-js": "0.4.4",
+    "openai": "7.66.0"
   },
   "overrides": {
     "@grpc/grpc-js@<1.13.6": "^1.13.6",

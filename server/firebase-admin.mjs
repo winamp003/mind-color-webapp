@@ -7,7 +7,8 @@ export function validateAdminEnvironment(env){
  const projectId=env.FIREBASE_PROJECT_ID?.trim();if(!projectId)throw new ChatError(503,'NOT_CONFIGURED');
  const emulated=Boolean(env.FIREBASE_AUTH_EMULATOR_HOST||env.FIRESTORE_EMULATOR_HOST);
  if(emulated){
-  const local=env.NETLIFY_DEV==='true'||env.NODE_ENV==='test'&&env.NETLIFY!=='true';
+  const hosted=env.VERCEL==='1'||env.NETLIFY==='true'&&env.NETLIFY_DEV!=='true';
+  const local=!hosted&&(env.NETLIFY_DEV==='true'||env.NODE_ENV==='test');
   if(!local||env.CHAT_ALLOW_EMULATORS!=='true'||!projectId.startsWith('demo-')||![env.FIREBASE_AUTH_EMULATOR_HOST,env.FIRESTORE_EMULATOR_HOST].every(host=>/^(localhost|127\.0\.0\.1):\d+$/.test(host||'')))throw new ChatError(503,'NOT_CONFIGURED');
  }else if(projectId.startsWith('demo-'))throw new ChatError(503,'NOT_CONFIGURED');
  if(Boolean(env.FIREBASE_CLIENT_EMAIL)!==Boolean(env.FIREBASE_PRIVATE_KEY))throw new ChatError(503,'NOT_CONFIGURED');

@@ -1,6 +1,10 @@
-# 오늘의 마음색 · 3단계
+# 오늘의 마음색 · 4-2단계
 
-**실제 OpenAI 연결은 아직 미완료입니다.** GitHub/Netlify 배포 브랜치는 main입니다. Firebase 함수 시작 호환성 수정·안전한 인증/API 진단·실제 두 턴 검증 도구를 준비했고 빌드와 단위103개를 통과했습니다. GitHub 반영, Netlify 배포, 실제 API 성공은 각각 확인합니다. [최신 실행 결과](docs/OPENAI_LIVE_CHECK.md)를 확인하세요.
+학생의 선택형 연구 근거 검색과 운영자 논문 관리는 [4-2단계 운영·검증 안내](docs/RESEARCH_RAG.md)를 참고하세요.
+
+**최신 작업 범위: 로컬 검증 + Vercel 호환 준비.** Netlify 추가 배포를 중지합니다. 기존 Functions/설정/학생 기록은 유지하며, 실제 비용이 드는 호출·GitHub 푸시·Vercel 배포는 새 승인을 받아야 합니다. 로컬 서버 비밀은 Git 제외된 `.env.server.local`에 둡니다. [실행·환경변수·Vercel 설정](docs/PHASE3_LOCAL_VERCEL.md), [기말과제 제출 요약](docs/FINAL_SUBMISSION.md)을 우선합니다.
+
+**3단계 로컬 실제 연결 검증 완료 (2026-12-01).** Firebase 에뮬레이터의 가상 학생 계정으로 OpenAI Responses API `gpt-6-luna` 실제 호출 두 턴이 모두 성공했습니다. 후속 답변에 첫 턴의 맥락이 반영됐습니다. [검증 결과](docs/PHASE3_RESULTS.md)
 
 **현재 학생 이용 정책:** 관리자에게 학생 역할을 승인받은 계정만 ‘학생으로 시작’으로 진입합니다. 자기 역할 부여는 제거했습니다. 색→감정→선택 사진→글→선택 AI→확인·수정→저장을 연결했고, 무계정 개발 체험은 별도 메모리 모드입니다. [최신 실행·검증 안내](docs/STUDENT_START.md)가 이전 자기 초기화 설명보다 우선합니다.
 
@@ -13,7 +17,7 @@
 현재 기본 학생 흐름은 **Google 로그인 → 관리자 학생 승인 → 권한 다시 확인/학생으로 시작 → 개인 기록 사용**입니다. 학급·반·번호는 나중에 관리자가 배정하고, 배정 전 공유·제출은 제한됩니다. 교사·운영자 권한도 관리자 승인 절차를 유지합니다. [학생 시작 설정·실제 Firebase 규칙 배포 안내](docs/STUDENT_START.md)를 먼저 확인하세요.
 
 
-Vite + Vanilla JavaScript, Firebase Authentication/Firestore, Netlify Functions + OpenAI Responses API로 구성한 학생 마음 표현 앱입니다. 기존 학생·교사 화면을 유지하며 학생 전용 **마음 대화**를 추가했습니다. React, RAG, Vector Store, 이미지·음성 멀티모달은 사용하지 않습니다.
+Vite + Vanilla JavaScript, Firebase Authentication/Firestore, Netlify Functions + OpenAI Responses API로 구성한 학생 마음 표현 앱입니다. 학생은 마음색과 감정을 직접 선택하고, 필요할 때 AI 대화와 사진 관찰 설명을 사용할 수 있습니다.
 
 실제 Firebase/AI 연결 정보는 저장소에 없습니다. Firebase 설정이 없으면 개인 기록을 차단하고, 서버 AI 설정이 없으면 안전한 안내를 표시합니다. 실제 학생 개인정보 대신 테스트 계정과 가상 데이터를 사용합니다.
 
@@ -82,7 +86,7 @@ scripts/                                       신뢰된 관리/에뮬레이터 
 
 ## 이번 작업에서 하지 않은 것
 
-실제 OpenAI 응답과 모델 권한 검증, 실제 Netlify 배포/CLI 실행, 운영 Firebase 자격 증명/Rules 배포/App Check, 실제 기기 카메라 검증은 미검증입니다. 6주차 RAG, 9주차 멀티모달, 사진 업로드는 구현하지 않습니다.
+4-1단계의 실제 OpenAI 이미지 응답 품질과 실제 기기 카메라 동작은 별도 검증합니다. 4-2단계 논문 검색은 로컬 모의 검증을 마쳤습니다. 실제 논문 등록과 유료 검색은 승인 뒤 검증합니다.
 ## Firebase 연결 재점검 (2026-11-28)
 
 `npm run firebase:check`는 환경변수 값 없이 존재 여부와 SDK/익명 읽기 상태만 확인합니다. 현재 실제 설정에서 SDK 초기화는 성공했으나 Firestore는 `unavailable`, REST 보조 조회는 `CONSUMER_INVALID`로 연결 완료가 아닙니다. 보안 규칙 23개와 에뮬레이터 통합 12개, 빌드는 통과했습니다. 실제 프로젝트의 규칙 배포·로그인·저장은 미검증이며 배포하지 않았습니다.

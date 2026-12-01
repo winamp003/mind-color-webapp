@@ -63,3 +63,13 @@ test('a student without a class can save only private records and cannot self-en
  await assertFails(getDoc(doc(db,privatePath('student-a'))));await assertFails(setDoc(doc(db,`classes/${CID}/sharedRecords/own-new`),{...value,recordId:'own-new'}));
  await assertFails(setDoc(doc(db,`users/${uid}/enrollments/${CID}`),{classId:CID,role:'student',status:'active'}));await assertFails(setDoc(doc(db,`classes/${CID}/members/${uid}`),{role:'student',status:'active',number:1}));
 });
+
+test('research catalog is blocked for all Firestore browser roles',async()=>{
+ const path='researchCatalog/fixture-store/papers/fixture-paper';
+ await env.withSecurityRulesDisabled(async context=>setDoc(doc(context.firestore(),path),{state:'active'}));
+ for(const db of [a(),teacher(),dbFor('admin','admin'),env.unauthenticatedContext().firestore()]){
+  await assertFails(getDoc(doc(db,path)));
+  await assertFails(getDocs(collection(db,'researchCatalog/fixture-store/papers')));
+  await assertFails(setDoc(doc(db,path),{state:'withdrawn'}));
+ }
+});

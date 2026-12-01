@@ -41,3 +41,36 @@
 /* Student activity sequence and isolated development preview */
 .stepper{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}.step{min-width:0;gap:6px;font-size:.75rem;word-break:keep-all}.step:not(:last-child):after{display:none}.journey-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.review-editor-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:24px}.review-editor-actions .button{min-width:0}.journal-detail,.sharing-panel{min-width:0}.journal-detail .record-body{overflow-wrap:anywhere}.demo-entry{margin-top:24px;padding-top:18px;border-top:1px solid var(--line)}.demo-banner{margin-bottom:24px}.demo-banner:before{content:'체험';font-weight:700;margin-right:10px}
 @media(max-width:760px){.stepper{grid-template-columns:repeat(3,minmax(0,1fr));padding:12px;gap:12px 8px}.step{justify-content:flex-start;font-size:.72rem}.step>span{width:23px;height:23px;flex-shrink:0}.journey-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.flow-actions{flex-wrap:wrap}.flow-actions .button{min-width:0;flex:1}}
+
+.photo-analysis{margin-top:24px}
+.photo-analysis h2{margin-bottom:12px}
+.photo-analysis .check-option{margin:12px 0}
+.photo-analysis .field{margin:14px 0}
+.photo-analysis .record-body,.photo-review-summary,.chat-expression-options small{overflow-wrap:anywhere}
+.photo-review-summary{margin:20px 0}
+.photo-analysis #photo-analysis-error:empty{display:none}
+.chat-expression-options{border:1px solid var(--line);border-radius:10px;padding:12px;min-width:0;margin:16px 0}
+.chat-expression-options .check-option{margin-top:8px}
+
+/* Student privacy settings and compact chat composer */
+.privacy-notice{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px}
+.privacy-notice p{flex:1 1 240px;margin:0}
+.ai-consent-settings{max-width:680px}
+.ai-consent-settings .check-option{margin:16px 0}
+.ai-consent-settings .principle-note,.ai-consent-settings .muted{margin-bottom:16px}
+.chat-messages{min-height:180px}
+.chat-message p{white-space:pre-wrap;overflow-wrap:anywhere}
+.chat-typing{align-self:flex-start;padding:10px 14px;border-radius:12px;background:#f1f5ec;margin:0}
+.pending-message{opacity:.85}
+#chat-form .field>textarea{min-height:54px;resize:vertical}
+.chat-compose-footer{flex-wrap:wrap;gap:8px 12px}
+#chat-keyboard-help{margin-right:auto}
+
+.chat-side{display:grid;gap:16px;min-width:0}
+.research-panel,.research-admin{overflow-wrap:anywhere}
+.research-panel{display:grid;gap:12px}
+.research-panel form,.research-admin form{display:grid;gap:12px}
+.research-panel ol,.research-admin ul{padding-left:20px}
+.research-panel li,.research-admin li{margin:10px 0}
+.research-panel blockquote{margin:8px 0;padding-left:10px;border-left:2px solid var(--line)}
+.research-admin{margin-top:24px}

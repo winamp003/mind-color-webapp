@@ -1,10 +1,14 @@
 import {defineConfig,loadEnv} from 'vite';
+import {resolveApiProvider,assertPublicEnvironmentSafe} from './src/api.js';
 import {configureLocalApprovalEnvironment} from './server/local-admin-environment.mjs';
 export default defineConfig(({command,mode})=>{
  const root=process.cwd(),web=loadEnv(mode,root,'VITE_FIREBASE_');
+ const publicEnv=loadEnv(mode,root,'VITE_');assertPublicEnvironmentSafe(publicEnv);
+ const provider=resolveApiProvider({VITE_API_PROVIDER:publicEnv.VITE_API_PROVIDER,VERCEL:process.env.VERCEL});
  let configured=false;
  if(command==='serve'){try{configureLocalApprovalEnvironment(root,web);configured=true;}catch{}}
  return {
+  define:{'import.meta.env.VITE_API_PROVIDER':JSON.stringify(provider)},
   server:{fs:{deny:['**/.env','**/.env.*','**/*.{crt,pem}','**/.git/**','**/.admin-*.local.json','**/.admin-credential-path.local','**/.tools/**','**/*firebase-adminsdk*.json','**/*service-account*.json','**/*service_account*.json','**/*serviceAccount*.json','**/*serviceaccount*.json','**/application_default_credentials.json']}},
   plugins:command==='serve'?[{
    name:'mind-color-local-admin-function',

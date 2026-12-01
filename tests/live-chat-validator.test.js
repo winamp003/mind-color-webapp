@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {LIVE_MESSAGES,summarizeResponse,isAllowedTarget,isExpectedStudentRequest,runLiveChat} from '../scripts/verify-live-chat.mjs';
+import {LIVE_MESSAGES,summarizeResponse,isAllowedTarget,isExpectedStudentRequest,referencesFriendConflict,runLiveChat} from '../scripts/verify-live-chat.mjs';
 
-test('live validator allows only the known production origin or local Netlify dev root',()=>{
- for(const value of ['https://mindcolorwebapp.netlify.app/','http://localhost:8888/'])assert.equal(isAllowedTarget(value),true);
- for(const value of ['https://attacker.test/','https://user:secret@mindcolorwebapp.netlify.app/','https://mindcolorwebapp.netlify.app/?token=x','https://mindcolorwebapp.netlify.app/#/student/chat','https://mindcolorwebapp.netlify.app/path','http://127.0.0.1:8888/'])assert.equal(isAllowedTarget(value),false);
+test('live validator allows only local Netlify or Vercel dev roots',()=>{
+ for(const value of ['http://localhost:8888/','http://localhost:3000/'])assert.equal(isAllowedTarget(value),true);
+ for(const value of ['https://mindcolorwebapp.netlify.app/','https://attacker.test/','https://user:secret@mindcolorwebapp.netlify.app/','https://mindcolorwebapp.netlify.app/?token=x','https://mindcolorwebapp.netlify.app/#/student/chat','https://mindcolorwebapp.netlify.app/path','http://127.0.0.1:8888/'])assert.equal(isAllowedTarget(value),false);
 });
 test('live report includes only bounded metadata and does not copy credentials or conversation text',()=>{
  const body={question:'PRIVATE QUESTION?',acceptedMessage:'PRIVATE MESSAGE',continuation:'PRIVATE SESSION',uid:'PRIVATE UID',api:{provider:'openai',requestedModel:'gpt-6-luna',model:'gpt-6-luna',httpStatus:200,errorCode:null,usage:{inputTokens:100,outputTokens:20,totalTokens:120,raw:'PRIVATE USAGE'},contextMessageCount:3,priorTurnCount:1,apiKey:'PRIVATE KEY'}};
@@ -23,4 +23,16 @@ test('live request gate requires expected student UID, project and fixed synthet
 });
 test('live validation never starts browser or paid calls without explicit flag and test UID',async()=>{
  for(const args of [[],['--student-uid','test-student'],['--confirm-live'],['--confirm-live','--student-uid','test-student','--url','https://attacker.test/']])assert.equal((await runLiveChat(args)).status,'NOT_EXECUTED');
+});
+test('local live verifier rejects hosted destinations and ambiguous emulator settings before any browser launch',async()=>{
+ const base=['--confirm-live','--student-uid','synthetic-student'];
+ for(const extra of [['--url','https://mindcolorwebapp.netlify.app/'],['--url','https://example.vercel.app/'],['--firebase-project','demo-mind-color'],['--allow-local-emulators'],['--provider','https://attacker.test'],['--firebase-project','invalid project']])assert.equal((await runLiveChat([...base,...extra])).status,'NOT_EXECUTED');
+ const claims={sub:'student-a',role:'student',aud:'demo-mind-color'},r={headers:()=>({authorization:'Bearer header.'+Buffer.from(JSON.stringify(claims)).toString('base64url')+'.signature'}),postDataJSON:()=>({message:LIVE_MESSAGES[0],consent:true})};
+ assert.equal(isExpectedStudentRequest(r,'student-a',0,'demo-mind-color'),true);assert.equal(isExpectedStudentRequest(r,'student-a',0),false);
+});
+
+test('conflict recall evidence is distinct from generic memory or emotion wording',()=>{
+ assert.equal(referencesFriendConflict("친구와 말다툼했다고 했어요. 어떤 말이 마음에 남았나요?"),true);
+ assert.equal(referencesFriendConflict("친구 생각이 들었군요. 어땠나요?"),false);
+ assert.equal(referencesFriendConflict("그 일을 기억해요. 어떻게 느꼈나요?"),false);
 });
