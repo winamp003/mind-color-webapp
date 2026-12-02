@@ -37,3 +37,21 @@ application_default_credentials.json
 # Local Vercel metadata and non-secret server example
 .vercel/
 !.env.server.example
+
+
+# Local API tokens, credential exports, and private key material
+*.pem
+*.key
+*.p12
+*.pfx
+*credentials*.json
+*token*.json
+*token*.txt
+*.token
+*.secret
+*api-key*.json
+*api_key*.json
+*api-key*.txt
+*api_key*.txt
+.secrets/
+.credentials/

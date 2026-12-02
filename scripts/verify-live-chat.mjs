@@ -115,7 +115,8 @@ export async function runLiveChat(args=process.argv.slice(2)){
   if(!result.unauthenticated.verified){result.reason='APPLICATION_AUTH_BLOCK_NOT_VERIFIED';return result;}
   stage='chat-navigation';await page.evaluate(()=>{location.hash='#/student/chat';});
   await page.locator('[data-action="chat-reset"]').click();
-  await page.locator('#chat-consent').check();
+  const chatConsent=page.locator('#chat-consent');
+  if(await chatConsent.count())await chatConsent.click();
   for(let i=0;i<2;i++){
    stage='turn-'+String(i+1);await page.locator('#chat-input').fill(LIVE_MESSAGES[i]);
    const responsePromise=page.waitForResponse(r=>r.url()===new URL(endpoint,url).href&&r.request().method()==='POST',{timeout:45000});

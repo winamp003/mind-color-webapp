@@ -74,3 +74,6 @@
 .research-panel li,.research-admin li{margin:10px 0}
 .research-panel blockquote{margin:8px 0;padding-left:10px;border-left:2px solid var(--line)}
 .research-admin{margin-top:24px}
+
+.research-panel .field,.research-panel select,.research-results{min-width:0;max-width:100%}
+.research-source h3{word-break:normal;overflow-wrap:anywhere}

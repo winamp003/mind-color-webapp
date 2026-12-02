@@ -166,7 +166,7 @@ function renderPreservingFocus() {
   render();
   const nextLog=document.querySelector('#chat-messages');
   if(nextLog)nextLog.scrollTop=atBottom?nextLog.scrollHeight:scrollTop;
-  const next=id&&document.getElementById(id);
+  const next=(id&&document.getElementById(id))||(id==='research-cancel'&&document.getElementById('research-search'));
   if(next) {next.focus({preventScroll:true}); if(typeof position==='number') next.setSelectionRange(position,position);}
 }
 function persistenceMessage(persisted, success) { if(persisted)toast(success); }
@@ -194,6 +194,7 @@ app.addEventListener('click',async event=>{
   }
   if(!session.user || !session.role || mutationBusy)return;
   if(action==='research-toggle'&&session.role==='student'&&['chat','assist'].includes(route().page)){research.toggle();return;}
+   if(action==='research-cancel'&&session.role==='student'&&['chat','assist'].includes(route().page)){research.cancel();return;}
   if(action==='dismiss-consent-notice'&&session.role==='student'){aiConsent.markNoticeRead();renderPreservingFocus();return;}
   if(action==='finish-without-record'&&session.role==='student'&&route().page==='review'){finishDraft();chat.reset(false,{keepConsent:true});go('/student/home');return;}
   if(session.role==='student'&&route().page==='photo'){
@@ -209,8 +210,8 @@ app.addEventListener('click',async event=>{
       return;
     }
   }
-  if(action==='chat-reset'){research.reset();hasDraftChatContext=false;chat.reset(false,{keepConsent:true});return;}
-  if(action==='chat-end'){research.reset();hasDraftChatContext=false;chat.reset(true,{keepConsent:true});return;}
+  if(action==='chat-reset'){research.reset({keepConsent:true});hasDraftChatContext=false;chat.reset(false,{keepConsent:true});return;}
+  if(action==='chat-end'){research.reset({keepConsent:true});hasDraftChatContext=false;chat.reset(true,{keepConsent:true});return;}
   if(action==='chat-cancel'){chat.cancel();return;}
   const restoreSelectionFocus=()=>{const next=Array.from(app.querySelectorAll('[data-action]')).find(node=>node.dataset.action===action&&node.dataset.color===button.dataset.color&&node.dataset.emotion===button.dataset.emotion&&node.dataset.id===button.dataset.id);next?.focus({preventScroll:true});};
   if(action==='start') {finishDraft();chat.reset(false,{keepConsent:true});go('/student/color');}
@@ -290,7 +291,11 @@ app.addEventListener('submit',async event=>{
   const form=event.target;
   if(form.id==='research-search-form'){
     event.preventDefault();
-    if(session.role==='student'&&['chat','assist'].includes(route().page))await research.search();
+    if(session.role==='student'&&['chat','assist'].includes(route().page)){
+      const pending=research.search();
+      if(research.state.busy)document.querySelector('#research-cancel')?.focus({preventScroll:true});
+      await pending;
+    }
     return;
   }
   if(form.id==='research-admin-form'){
@@ -364,7 +369,7 @@ async function loadPhoto(file){
 function advanceStudent(page){draftError='';if(returningToReview){returningToReview=false;go('/student/review');}else go('/student/'+page);}
 
 document.querySelector('.skip-link').addEventListener('click',event=>{event.preventDefault();document.querySelector('#main-content').focus();});
-window.addEventListener('hashchange',()=>{if(mutationBusy&&savingRoute&&location.hash!==savingRoute){history.replaceState(null,'',savingRoute);toast('저장 중에는 현재 화면에서 기다려 주세요.');return;}const page=route().page;if(page!=='photo'){discardPhotoLoad();photoAnalysis.cancel({notify:false});}if(page!=='assist')invalidateDraftChatContext();if(!['chat','assist'].includes(page)){research.reset();chat.cancel();}render(true);});
+window.addEventListener('hashchange',()=>{if(mutationBusy&&savingRoute&&location.hash!==savingRoute){history.replaceState(null,'',savingRoute);toast('저장 중에는 현재 화면에서 기다려 주세요.');return;}const page=route().page;if(page!=='photo'){discardPhotoLoad();photoAnalysis.cancel({notify:false});}if(page!=='assist')invalidateDraftChatContext();research.reset({keepConsent:true});if(!['chat','assist'].includes(page))chat.cancel();render(true);});
 
 if(!location.hash)history.replaceState(null,'','#/student/home');
 render();

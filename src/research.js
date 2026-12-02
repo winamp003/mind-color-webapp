@@ -54,17 +54,24 @@ export function createResearchController({getToken,onChange=()=>{},fetchImpl=(..
   activeRequest=null;
  }
 
- function reset({notify=false}={}) {
+ function reset({notify=false,keepConsent=false}={}) {
+  const consent=keepConsent&&state.consent;
   abort();
-  state=emptyState();
+  state={...emptyState(),consent};
   if(notify)onChange();
  }
 
  return {
   get state(){return structuredClone(state);},
   reset,
+  cancel(){
+   if(!state.busy)return;
+   abort();
+   state={...state,busy:false,status:'idle',sources:[],error:''};
+   onChange();
+  },
   toggle(){
-   if(state.open){reset({notify:true});return;}
+   if(state.open){reset({notify:true,keepConsent:true});return;}
    state.open=true;
    onChange();
   },

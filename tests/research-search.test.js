@@ -4,6 +4,7 @@ import {createResearchSearchHandler,RESEARCH_SEARCH_TERMS} from '../server/resea
 import {RESEARCH_SOURCES} from '../server/research-sources.mjs';
 import {createResearchController} from '../src/research.js';
 import {renderResearch} from '../src/views/research.js';
+import {RESEARCH_TOPICS} from '../src/research-topics.js';
 import {researchPaper,researchHit,fileSearchResponse} from './fixtures/research.js';
 
 const env={RESEARCH_API_ENABLED:'true',OPENAI_API_KEY:'synthetic-only',VECTOR_STORE_ID:'vs_fixture',OPENAI_MODEL:'gpt-6-luna'};
@@ -285,4 +286,30 @@ test('the verified photo extract card displays the privacy edition notice',async
   assert.equal(html.includes(text),verifiedEdition);
   assert.match(html,/청소년 15명과 부모 17명/);
  }
+});
+
+test('표시 주제 세 개는 기존 논문과 검색 ID를 유지한다',()=>{
+ const expected=[['self-understanding','색상과 감정의 관계','colour-emotion'],['communication','사진을 활용한 청소년 자기표현','photo-elicitation'],['expression','감정에 이름 붙이기와 정서조절','emotion-naming']];
+ assert.deepEqual(Object.entries(RESEARCH_TOPICS),expected.map(([id,label])=>[id,label]));
+ for(const[id,,sourceId]of expected){assert.equal(RESEARCH_SOURCES.find(source=>source.paper.topic===id)?.id,sourceId);assert.equal(typeof RESEARCH_SEARCH_TERMS[id],'string');}
+});
+test('연구 동의는 재열기 때 유지하고 계정 초기화 때 지운다',async()=>{
+ let calls=0;const controller=createResearchController({getToken:async()=> 'mock-token',fetchImpl:async()=>{calls++;return Response.json({status:'ok',sources:[researchPaper()]});}});
+ controller.toggle();controller.setTopic('expression');controller.setConsent(true);await controller.search();assert.equal(calls,1);
+ controller.toggle();controller.toggle();assert.equal(controller.state.consent,true);assert.equal(controller.state.topic,'');assert.deepEqual(controller.state.sources,[]);assert.equal(calls,1);
+ controller.setTopic('communication');assert.equal(calls,1);controller.setConsent(false);await controller.search();assert.equal(calls,1);
+ controller.setConsent(true);controller.reset();controller.toggle();assert.equal(controller.state.consent,false);
+});
+test('연속 검색은 한 번만 전송하고 취소된 요청의 늦은 응답을 버린다',async()=>{
+ let resolveFetch;const requests=[];const controller=createResearchController({getToken:async()=> 'mock-token',fetchImpl:async(url,init)=>{requests.push(init);return new Promise(resolve=>{resolveFetch=resolve;});}});
+ controller.toggle();controller.setTopic('expression');controller.setConsent(true);const pending=controller.search();await new Promise(resolve=>setImmediate(resolve));await controller.search();assert.equal(requests.length,1);assert.match(renderResearch(controller.state),/검색 취소/);
+ controller.cancel();assert.equal(requests[0].signal.aborted,true);assert.equal(controller.state.open,true);assert.equal(controller.state.busy,false);assert.equal(controller.state.consent,true);assert.equal(controller.state.topic,'expression');
+ resolveFetch(Response.json({status:'ok',sources:[researchPaper()]}));await pending;assert.deepEqual(controller.state.sources,[]);assert.equal(controller.state.error,'');
+});
+test('주제 변경과 동의 철회 후 이전 카드가 섞이지 않는다',async()=>{
+ const requests=[];const controller=createResearchController({getToken:async()=> 'mock-token',fetchImpl:async(url,init)=>new Promise(resolve=>requests.push({resolve,init}))});
+ controller.toggle();controller.setTopic('expression');controller.setConsent(true);const first=controller.search();await new Promise(resolve=>setImmediate(resolve));controller.setTopic('communication');const second=controller.search();await new Promise(resolve=>setImmediate(resolve));
+ requests[1].resolve(Response.json({status:'ok',sources:[researchPaper(2,{title:'Current topic source'})]}));await second;requests[0].resolve(Response.json({status:'ok',sources:[researchPaper(1,{title:'Old topic source'})]}));await first;
+ assert.equal(requests[0].init.signal.aborted,true);assert.deepEqual(controller.state.sources.map(source=>source.title),['Current topic source']);
+ const third=controller.search();await new Promise(resolve=>setImmediate(resolve));controller.setConsent(false);requests[2].resolve(Response.json({status:'ok',sources:[researchPaper()]}));await third;assert.equal(requests[2].init.signal.aborted,true);assert.equal(controller.state.consent,false);assert.deepEqual(controller.state.sources,[]);
 });

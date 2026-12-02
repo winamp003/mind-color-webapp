@@ -31,7 +31,7 @@ export function renderResearch(state) {
     <select id="research-topic" name="topic" required ${state.busy?'disabled':''}><option value="">주제를 골라 주세요</option>${options}</select>
    </label><label class="check-option"><input type="checkbox" id="research-consent" ${state.consent?'checked':''}>
     <span><strong>선택한 주제를 OpenAI로 보내는 데 동의해요.</strong><small>검색에는 내가 고른 주제만 사용해요.</small></span>
-   </label><button id="research-search" type="submit" class="button primary small" ${state.busy||!state.consent||!state.topic?'disabled':''}>자료 찾기</button></form>
+   </label><button id="research-search" type="submit" class="button primary small" ${state.busy||!state.consent||!state.topic?'disabled':''}>자료 찾기</button>${state.busy?'<button id="research-cancel" type="button" class="button secondary small" data-action="research-cancel">검색 취소</button>':''}</form>
    <p id="research-status" class="record-meta" role="status">${status}</p>
    ${state.error?`<p id="research-error" class="form-error" role="alert">${esc(state.error)}</p>`:''}
    ${state.sources.length?`<ul id="research-results" class="research-results">${state.sources.map(renderSource).join('')}</ul><p class="record-meta">자료의 연구 대상과 상황에 따라 결과를 해석해요.</p>`:''}`:''}

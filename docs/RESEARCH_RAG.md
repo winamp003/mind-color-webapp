@@ -1,10 +1,10 @@
-# 4-2단계 논문 검색과 근거 검증
+# 4-3단계 학생 AI 대화와 논문 근거 검색
 
-학생은 마음 대화 화면에서 **연구 근거 보기**를 열어 고정 주제를 선택합니다. 외부 검색에 동의하고 검색 버튼을 누른 경우에만 최대 세 건을 요청합니다. 서버는 Firebase ID 토큰과 학생 역할을 확인합니다. 검색 요청에 이름, 사진, 개인 기록, 채팅 본문, 학생 UID를 포함하지 않습니다. 일반 마음 대화는 별도 경로를 사용합니다.
+학생은 마음 대화 화면에서 **연구 근거 보기**를 열어 고정 주제를 선택합니다. 외부 검색에 동의하고 검색 버튼을 누른 경우에만 최대 세 건을 요청합니다. 서버는 Firebase ID 토큰과 학생 역할을 확인합니다. OpenAI로 보내는 검색 본문에는 이름, 사진, 개인 기록, 채팅 본문, 학생 UID를 포함하지 않습니다. Firebase 토큰은 앱 서버 인증에만 사용합니다. 일반 마음 대화는 별도 경로를 사용합니다.
 
-## 승인 후보 세 편
+## 승인된 논문 세 편
 
-아래 세 편의 서지사항은 출판사와 PubMed에서 대조했습니다. 모든 파일은 운영자가 실제 등록할 PDF의 출처, 이용 조건과 내용, SHA-256, 판본, 버전을 확인한 뒤 승인합니다.
+아래 세 편의 서지사항과 승인 판본을 검색의 기준으로 사용합니다. 사용자 제공 4-2D 완료 이력에 따르면 전용 Vector Store `mind-color-research-v1` 생성, 세 편 등록·색인, 실제 File Search 실패 항목 두 건의 수정 후 재검증이 완료됐습니다. 이번 4-3 작업은 이 이력을 보존하며 실제 OpenAI 조회나 재등록으로 재확인하지 않습니다. 이전 실제 검색의 별도 성공 결과 파일은 이번 로컬 조사 범위에서 발견하지 못했으므로, 사용자 제공 완료 이력과 이번 자동 테스트 결과를 구분합니다.
 
 | 등록 파일 | 공식 서지정보 | 적용 범위 |
 | --- | --- | --- |
@@ -47,14 +47,14 @@
 
 ### 지금 준비한 세 편의 등록본
 
-등록용 PDF 폴더는 `C:\Dev\mind-color-research\registration`입니다. 외부 승인 후보 목록 `C:\Dev\mind-color-research\registration.approvals.json`은 준비한 판본과 SHA-256을 담고 있습니다. 아직 업로드를 승인하지 않아도 로컬 절차를 시험할 수 있습니다. 다음 명령은 해당 세션에서만 승인 후보를 읽습니다.
+등록용 PDF 폴더는 `C:\Dev\mind-color-research\registration`입니다. 외부 승인 목록 `C:\Dev\mind-color-research\registration.approvals.json`은 승인 판본과 SHA-256을 담고 있습니다. 로컬 감사에서 세 PDF와 승인 목록의 해시 일치를 확인했습니다. 다음 명령은 읽기 전용 계획 확인용이며 재업로드하지 않습니다.
 
 ```powershell
 $env:RESEARCH_APPROVED_DOCUMENTS = Get-Content -LiteralPath 'C:\Dev\mind-color-research\registration.approvals.json' -Raw
 npm.cmd run research:papers -- --plan --pdf-dir 'C:\Dev\mind-color-research\registration'
 ```
 
-## 실제 등록과 검색 승인 후
+## 판본 변경 시에만 사용하는 운영 절차
 
 1. 승인된 전용 Vector Store에 연결한 뒤 업로드 세션에서만 `RESEARCH_UPLOADS_ENABLED=true`를 사용합니다. 기존 운영자 화면에서 파일별로 등록하거나, 신뢰할 수 있는 로컬 운영자 환경에서 일괄 등록합니다.
 2. CLI 일괄 등록 시에만 `RESEARCH_ADMIN_TOKEN_FILE`을 저장소 밖의 접근 제한 파일 절대 경로로 지정합니다. 파일에는 현재 승인된 Firebase 운영자 계정의 단기 ID 토큰을 둡니다. 토큰은 셸 인수, 출력, 채팅에 남기지 않습니다. 서버는 토큰과 운영자 권한을 다시 확인합니다. 운영자 화면으로 등록할 경우 이 토큰 파일은 필요 없습니다.
@@ -66,9 +66,9 @@ npm.cmd run research:papers -- --plan --pdf-dir 'C:\Dev\mind-color-research\regi
 3. `active-verified`는 세 편이 모두 색인 완료되고 활성 상태임을 뜻합니다. `indexing-pending`이면 같은 계획으로 재확인합니다. 현재 활성 상태이며 SHA-256·버전이 같은 파일은 재업로드하지 않습니다.
 4. 판본 교체와 철회는 운영자 화면에서 진행합니다. 승인 목록에서 해당 SHA-256과 버전을 먼저 검토합니다. 철회 자료는 검색에서 즉시 제외되며, 외부 파일 정리 상태는 운영자 화면에서 확인합니다. 인덱스 확인 후 업로드 플래그를 끄고 별도 승인된 검색 검증에서만 `RESEARCH_API_ENABLED=true`를 사용합니다.
 
-## 실패 사례 실제 재검증 준비
+## 이전 실제 재검증 도구와 추가 실행 제한
 
-색상과 감정 명명 각 한 건을 검증합니다. 실제 요청은 별도 승인 후 실행합니다. 승인 후보 파일은 PowerShell 세션에만 불러오며, 아래 로컬 계획은 OpenAI와 Firebase를 호출하지 않습니다.
+아래는 이전 색상·감정 명명 재검증 도구의 사용법입니다. 기존 Store를 재생성하거나 논문을 다시 업로드하지 않습니다. 이번에는 실제 요청을 보내지 않으며, 추가 유료 검증은 새 승인 후에만 실행합니다. 아래 로컬 계획은 OpenAI와 Firebase를 호출하지 않습니다.
 
 ```powershell
 $env:RESEARCH_APPROVED_DOCUMENTS = Get-Content -LiteralPath 'C:\Dev\mind-color-research\registration.approvals.json' -Raw
@@ -85,4 +85,61 @@ node --env-file-if-exists=.env.server.local scripts/verify-research-live.mjs --l
 
 ## 비용과 로컬 검증
 
-File Search는 검색 1,000회당 $2.50이고 모델 토큰 요금이 별도로 적용됩니다. 전체 Vector Store 색인 크기 첫 1 GB는 무료이며 초과분은 1 GB·일당 $0.10입니다. 로컬 모의 테스트는 합성 파일과 SDK 전송 모의 응답을 사용합니다. [OpenAI API 가격](https://developers.openai.com/api/docs/pricing) · [File Search](https://developers.openai.com/api/docs/guides/tools-file-search) · [Retrieval](https://developers.openai.com/api/docs/guides/retrieval)
+실제 비용은 추가 유료 검증 승인 직전에 공식 요금표에서 확인합니다. 이번 실제 OpenAI 호출은 0회입니다. 로컬 모의 테스트는 합성 파일과 SDK 전송 모의 응답을 사용합니다. [OpenAI API 가격](https://developers.openai.com/api/docs/pricing) · [File Search](https://developers.openai.com/api/docs/guides/tools-file-search) · [Retrieval](https://developers.openai.com/api/docs/guides/retrieval)
+
+## 2026-12-02 · 4-3단계 기존 작업 보존과 로컬 마무리
+
+### 보존과 Git 상태
+
+- 시작 브랜치는 main, HEAD는 b2abe85c34dba1a9e478ea7679dc003e0355d07d입니다. 이전 확인 커밋 496f7a2와의 GitHub 비교에서 기존 32개 수정·44개 신규 파일 총 76개가 이후 한 커밋에 포함된 것을 확인했습니다. 모두 현재 추적 파일로 남아 있고 누락은 없습니다. 이번 작업에서 Commit·Push는 실행하지 않았습니다.
+- 직전 보고의 '변경 파일 1개'는 보안 점검 종료 당시 전체 작업 트리가 .gitignore 수정 하나였다는 뜻입니다. 과거 76개가 사라졌다는 뜻이 아닙니다.
+- 코드 수정 전 C:/Dev/mind-color-backups/mind-color-webapp-phase43-20261202072219에 소스·문서·테스트·비밀 없는 설정 132개를 복사했습니다. BACKUP_MANIFEST.json의 SHA-256으로 전부 일치함을 검증했습니다. 실제 환경파일·관리자 인증·토큰·개인키·의존성·배포·테스트 산출물은 제외했습니다.
+- 현재 .gitignore는 작업 시작 시 백업과 바이트가 일치합니다. Rules와 package.json/package-lock.json도 보존했습니다. 전체 작업 트리는 기존 .gitignore 변경을 포함해 수정 11개·신규 3개·삭제 0개·스테이징 0개입니다. 이번 작업이 새로 바꾼 것은 수정 10개와 신규 3개입니다.
+
+### 학생 주제와 기존 검색 ID
+
+| 표시명 | 유지한 ID | 승인 논문 |
+| --- | --- | --- |
+| 색상과 감정의 관계 | self-understanding | colour-emotion |
+| 사진을 활용한 청소년 자기표현 | communication | photo-elicitation |
+| 감정에 이름 붙이기와 정서조절 | expression | emotion-naming |
+
+주제·동의 선택만으로 전송하지 않습니다. '자료 찾기'를 눌러야 검색하며, 진행 중 중복 요청을 막고 '검색 취소'를 제공합니다. 패널 닫기·화면 이동은 요청을 취소하고 주제·결과를 지웁니다. 같은 계정·탭의 명시적 연구 검색 동의는 재사용하며, 철회·로그아웃·계정/권한 변경 때 제거합니다. 기존 버전별 텍스트·사진 동의 기록과 별도 공유·제출 동의는 유지합니다.
+
+### 로컬 실행과 실제 연결의 구분
+
+- 일반 npm run dev의 Vite 브리지는 기존 관리자 승인·학생 시작 경로만 처리합니다. 전체 Functions 로컬 실행은 npm run dev:netlify이며 localhost:8888에서 같은 출처 경로를 사용합니다. 운영 배포를 수행하지 않습니다.
+- node scripts/check-local-netlify.mjs는 캐시의 고정 Netlify CLI 27.20.1과 합성 설정만 사용합니다. 실제 Netlify Dev offline에서 chat·research-search 두 함수의 앱 JSON 401/AUTH_REQUIRED를 확인했고 자식 서버를 종료했습니다. 최초 시작 시간초과 후 재시도에서 두 경로가 통과했습니다. 인증된 모델 검색 성공과 구분합니다.
+- tests/firebase-e2e/research-http.spec.js는 브라우저에서 실제 HTTP로 Netlify 함수 기본 export를 호출합니다. Firebase Auth/Firestore는 실제 demo Emulator, 카탈로그·승인 해시는 합성 fixture, OpenAI 전송만 모의입니다. 앱의 chat·research-search HTTP 경로를 page.route로 가로채지 않습니다. 이 테스트 서버를 실제 Netlify 런타임이라고 부르지 않습니다.
+- npm run local:check는 READY_FOR_APPROVED_LIVE_TEST이며 네트워크 요청 0회, 자격증명 형식 점검만 통과했습니다. 실제 Firebase 인증/OpenAI 연결 성공을 뜻하지 않습니다. 기존 .env.server.local의 서버 변수 로딩과 VECTOR_STORE_ID 존재를 확인했고 실제 값은 출력하지 않았습니다. Firebase 인증은 외부 ADC 경로 방식을 사용합니다.
+- 기존 서버 환경파일에는 RESEARCH_APPROVED_DOCUMENTS와 RESEARCH_API_ENABLED가 등록되지 않은 상태입니다. 실제 연구 검색을 추가 승인 후 재개할 때 기존 외부 승인 목록과 활성 설정을 확인해야 합니다. 이번에는 실제 환경파일을 수정하지 않고 테스트 프로세스에서만 합성 승인 목록과 활성 플래그를 설정했습니다.
+
+### 이번 테스트와 실패 수정 이력
+
+| 명령 | 최종 결과 | 검증 범위 |
+| --- | --- | --- |
+| npm run test:unit | 177 통과 / 0 실패 | 연구 검색 17개 포함, 3중 검증·취소·주제 매핑·멀티턴·권한 |
+| npm run test:e2e -- --output=test-results/phase43/unconfigured | 10 통과 / 0 실패 | 무설정 차단·개발 체험·전부 건너뛰기·360/768/1440px |
+| npm run test:firebase | Rules 26 + 브라우저 45 통과 / 실패·미실행 0 | 실제 Rules 허용·거부 + Auth/Firestore/Chrome, HTTP 연구 연동 4개와 연구 UX 4개 포함 |
+| node scripts/check-local-netlify.mjs | 2 경로 통과 | 실제 Netlify Dev 라우팅과 익명 요청 차단 |
+| npm run build -- --outDir test-results/phase43/build --emptyOutDir false | 성공 | 기존 dist 보존, 약 697.33 kB 번들 경고 |
+
+첫 통합 실행은 40 통과·3 실패·2 미실행이었습니다. 동의 직후 사라지는 체크박스에 check()를 사용한 테스트 조작과, worker 재시작 시 가상 계정 UID 중복을 수정했습니다. 이어 한 실행은 다른 Vite 테스트와 병렬 실행해 프로젝트 잠금으로 브라우저 시작이 차단됐습니다. 잠금 파일을 지우거나 우회하지 않고 순차 실행으로 바꿨습니다. 다음 실행은 44 통과·1 실패였으며, 브라우저가 정규화한 flow-start/flow-end 계산값을 이전 이름과 비교한 테스트를 실제 말풍선 좌표 검증으로 수정했습니다. 제품 코드에 이 테스트 오류를 맞추는 변경은 하지 않았습니다. 최종 순차 전체 실행은 Rules 26개와 브라우저 45개가 모두 통과했고 미실행도 없습니다.
+
+### 개인정보·근거·비용 경계
+
+1. Firebase Admin verifyIdToken(token,true), student claim, 같은 출처 POST와 서버 동의를 유지합니다. 교사/타 학생의 개인 원본 접근과 연구 카탈로그 브라우저 접근은 Rules에서 차단합니다.
+2. 연구 검색 본문은 topic·consent만 허용합니다. 외부 검색어는 서버의 고정 비식별 학술 용어입니다. 학생의 이름·학교·학급·채팅·사진·감정 기록을 검색·Vector Store에 넣지 않습니다.
+3. 승인 메타데이터·파일 해시/판본/버전, 실제 결과의 파일 ID, 원문 구절과 검토한 주장 연결을 검사합니다. 미승인 파일과 모델이 만든 허위 인용은 버립니다. 색상으로 개인 감정을 판단하지 않고, 사진 발췌본 안내와 성인 감정 명명 연구의 한계를 표시합니다.
+4. 일반 채팅의 File Search 호출은 0회입니다. 연구 검색은 요청당 도구 1회·결과 최대 3개, 검증 카드의 서버 메모리 캐시는 같은 활성 판본에 한해 5분입니다. 검색 결과를 일반 채팅 맥락에 자동 첨부하지 않습니다.
+5. 실제 OpenAI 호출, Store 생성·업로드·수정, 실제 학생/학급/역할/기록 변경, Rules 배포, Git Commit·Push, Netlify Production 배포는 모두 0회입니다. 전체 소스 135개에서 검사 대상 비밀 패턴 0건·제외 대상 추적 파일 0개를 확인했습니다.
+
+### 완료 판정의 범위
+
+4-3단계의 이번 목표인 로컬 구현과 모의 통합 검증은 완료했습니다. 360/768/1440px에서 열린 카드·세 주제·본문 한계 안내·키보드·취소를 확인했고, Enter/Shift+Enter/한글 조합 방지·좌우 말풍선·로딩·오류·긴 대화 스크롤도 통과했습니다. 첫 채팅 → 세 주제 검색 → 닫기 → 두 번째 채팅에서 UID 결합 continuation과 첫 턴 맥락이 유지됐습니다. 사용자 제공 이전 4-2D 실제 검색 완료 이력, 이번 로컬 모의 통과, 운영 미배포·미검증을 구분합니다. 실제 학생 Google 세션·클라우드 저장, 실제 Netlify의 인증된 RAG, 실제 모델의 한국어 품질·지연시간과 실기기 카메라는 이번에 검증하지 않았습니다. 추가 유료 호출과 운영 반영은 사용자 별도 승인 후 진행합니다.
+
+Git의 status·ls-files·check-ignore 조회는 성공했지만, git show의 객체 읽기는 GIT_OBJECT_MMAP_FAILED가 계속 발생합니다. 이전/현재 동일 커밋의 GitHub 파일·비교 결과와 로컬 인덱스/백업을 대조했습니다. .git 내부를 수정하지 않았으며, 추후 Commit·Push 전에 이 별도 Git 읽기 환경 오류를 점검해야 합니다.
+
+## 4-4A 최신 준비 상태
+
+검증한 승인 목록을 로컬 서버 환경파일에 추가했고 검색·업로드는 계속 비활성입니다. 4-3 기록의 당시 미등록 상태보다 이 준비 결과가 최신입니다. Git/OneDrive 진단, 실제 Firebase 읽기 전용 대조, Netlify Dev 5개 차단 검사와 별도 승인할 A/B/C 비용 계획은 [4-4A 연결 준비](PHASE4_4A_READINESS.md)를 따릅니다. 실제 OpenAI 호출과 운영 배포는 이번에도 하지 않았습니다.
