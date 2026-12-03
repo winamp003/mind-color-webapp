@@ -88,6 +88,8 @@ service cloud.firestore {
    allow update: if student() && request.auth.uid == uid && privateShape(request.resource.data)
     && resource.data.authorUid == uid && request.resource.data.authorUid == resource.data.authorUid
     && request.resource.data.createdAt == resource.data.createdAt && request.resource.data.updatedAt == request.time;
+   // Cross-class shares and submissions are checked by the trusted record-delete
+   // endpoint. Browser clients cannot bypass that check with a direct delete.
    allow delete: if false;
   }
   match /classes/{cid} {

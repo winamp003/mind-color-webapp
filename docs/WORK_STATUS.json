@@ -1,0 +1,75 @@
+{
+  "stage": "admin-2a",
+  "developmentStatus": "completed",
+  "currentTask": "저장·백업 체계 정비",
+  "completed": [
+    "2-A 사용자 조회 및 기존 322개 검증",
+    "작업 시작 전 백업",
+    "AGENTS.md 저장·백업·복구 규칙 추가",
+    "재사용 백업 스크립트 구현",
+    "백업 도구 검증 12/12 통과",
+    "최종 Production Build 성공",
+    "저장·복구 절차 문서와 인계 최종 저장"
+  ],
+  "inProgress": [],
+  "unfinished": [],
+  "lastSafeFailures": [
+    "민감 패턴 검사에서 기존 합성 URL/서비스 계정 fixture를 이메일로 분류해 복사 전 차단; 고정된 합성 fixture만 구분하도록 수정"
+  ],
+  "nextTask": "최신 admin-2a-completed 매니페스트와 checksum을 먼저 검증해 복구 기준으로 사용; 다음 개발은 별도 사용자 요청 전 대기",
+  "applicationRegression": {
+    "unit": 218,
+    "browser": 10,
+    "rules": 27,
+    "firebase": 67,
+    "total": 322,
+    "rerunInBackupTask": false
+  },
+  "backupToolValidation": {
+    "status": "passed",
+    "tests": 12,
+    "evidence": "test-results/backup-policy-20261203/tool/summary.json",
+    "addedToApplicationRegression": false
+  },
+  "testEvidence": [
+    {
+      "path": "test-results/admin-2a-20261203/unit-20261203T110814Z/summary.json",
+      "counts": {
+        "unit": 218
+      }
+    },
+    {
+      "path": "test-results/admin-2a-20261203/browser-20261203T110814Z/summary.json",
+      "counts": {
+        "browser": 10
+      }
+    },
+    {
+      "path": "test-results/admin-2a-20261203/firebase-20261203T110958Z/summary.json",
+      "counts": {
+        "rules": 27,
+        "firebase": 67
+      }
+    },
+    {
+      "path": "test-results/backup-policy-20261203/tool/summary.json",
+      "counts": {
+        "total": 12
+      }
+    }
+  ],
+  "currentTaskStatus": "completed",
+  "currentBuild": {
+    "status": "passed",
+    "path": "test-results/backup-policy-20261203/build/site",
+    "bundleKB": 717.99,
+    "warning": "500 kB 초과 기존 번들 경고"
+  },
+  "backups": {
+    "base": "C:/Dev/mind-color-backups",
+    "before": "mind-color-backup-policy-before-20261203-204403-459-KST-5c5ac1",
+    "checkpoint": "mind-color-backup-policy-in-progress-20261203-204910-727-KST-ac5aa0",
+    "finalSelector": "최신 mind-color-admin-2a-completed-* 폴더",
+    "completionAuthority": "BACKUP_MANIFEST.json과 BACKUP_MANIFEST.sha256의 독립 검증 성공"
+  }
+}

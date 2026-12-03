@@ -76,7 +76,7 @@ function validList(data) {
     (paper.cleanupPending === undefined || typeof paper.cleanupPending === 'boolean'));
 }
 
-export function createResearchAdminController({getToken, onChange = () => {}, fetchImpl = fetch}) {
+export function createResearchAdminController({getToken, onChange = () => {}, onAccessDenied = () => {}, fetchImpl = fetch}) {
  let state = initialState();
  let pending = null;
  const changed = () => onChange(state);
@@ -102,10 +102,13 @@ export function createResearchAdminController({getToken, onChange = () => {}, fe
     state.error = '2 MB 이하의 PDF 파일을 선택해 주세요.';
     return;
    }
-   const token = await getToken();
+   let token;
+   try { token = await getToken(); }
+   catch { if (pending === request) onAccessDenied(); throw Error(unavailable); }
    if (pending !== request) return;
    if (!token) {
     state.error = errorMessages.AUTH_REQUIRED;
+    onAccessDenied();
     return;
    }
    sent = true;
@@ -122,6 +125,7 @@ export function createResearchAdminController({getToken, onChange = () => {}, fe
      state = {...initialState(), [write ? 'busy' : 'loading']: true};
     }
     state.error = Object.hasOwn(errorMessages, code) ? errorMessages[code] : write ? writeUncertain : unavailable;
+    if (response.status === 401 || response.status === 403) onAccessDenied();
     return;
    }
    state.papers = result.papers;

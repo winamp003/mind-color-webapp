@@ -31,6 +31,15 @@ export async function listPendingUsers(deps,identity,cursor){
  }))).filter(Boolean);
  return {users,cursor:page.pageToken||null};
 }
+export async function lookupPendingUser(deps,identity,uid){
+ await requireCurrentAdmin(deps,identity);
+ if(!validUid(uid))fail(400,'INVALID_REQUEST');
+ const user=await deps.getUser(uid);
+ if(user.uid!==uid||!isPendingUser(user))fail(409,'NOT_PENDING');
+ const reservation=await deps.readApproval(uid);
+ await requireCurrentAdmin(deps,identity);
+ return {user:{uid:user.uid,email:user.email,displayName:String(user.displayName||'').slice(0,80),createdAt:user.metadata?.creationTime||'',providers:user.providerData?.map(item=>item.providerId).filter(value=>['google.com','password'].includes(value))||[],review:userReview(user),approvalState:lockState(reservation)}};
+}
 async function mark(deps,uid,state,code,extra={}){try{await deps.updateApproval(uid,{state,lastCode:code,...extra});}catch{}}
 export async function approvePendingUser(deps,identity,body){
  await requireCurrentAdmin(deps,identity);targetInput(body);
@@ -90,10 +99,11 @@ export function createApprovalHandler(deps){
    if(request.headers.get('content-type')?.split(';')[0].trim()!=='application/json')fail(400,'INVALID_REQUEST');
    const body=await bodyJson(request);
    if(!body||typeof body!=='object'||Array.isArray(body))fail(400,'INVALID_REQUEST');
-   if(!['list','approve','verify'].includes(body.action))fail(400,'INVALID_REQUEST');
-   const keys={list:['action','cursor'],approve:['action','uid','email','role','review','confirmedUid'],verify:['action','uid']}[body.action];
+   if(!['list','lookup','approve','verify'].includes(body.action))fail(400,'INVALID_REQUEST');
+   const keys={list:['action','cursor'],lookup:['action','uid'],approve:['action','uid','email','role','review','confirmedUid'],verify:['action','uid']}[body.action];
    if(!keys||Object.keys(body).some(key=>!keys.includes(key)))fail(400,'INVALID_REQUEST');
    if(body.action==='list')return reply(200,await listPendingUsers(deps,identity,body.cursor));
+   if(body.action==='lookup')return reply(200,await lookupPendingUser(deps,identity,body.uid));
    if(body.action==='approve')return reply(200,await approvePendingUser(deps,identity,body));
    return reply(200,await verifyPendingApproval(deps,identity,body.uid));
   }catch(error){

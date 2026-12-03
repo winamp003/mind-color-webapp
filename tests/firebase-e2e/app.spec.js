@@ -2,6 +2,9 @@ import {test,expect} from '@playwright/test';
 import {initializeApp} from 'firebase-admin/app';
 import {getAuth} from 'firebase-admin/auth';
 import {getFirestore,Timestamp} from 'firebase-admin/firestore';
+import {initializeApp as initializeClientApp,deleteApp as deleteClientApp} from 'firebase/app';
+import {getAuth as getClientAuth,connectAuthEmulator,signInWithEmailAndPassword} from 'firebase/auth';
+import {getFirestore as getClientFirestore,connectFirestoreEmulator,doc as clientDoc,setDoc as clientSetDoc,serverTimestamp as clientServerTimestamp} from 'firebase/firestore';
 const projectId='demo-mind-color';
 const app=initializeApp({projectId},'ui-tests');const auth=getAuth(app),db=getFirestore(app);
 const password=process.env.MIND_COLOR_TEST_PASSWORD;
@@ -21,12 +24,29 @@ test.beforeAll(async()=>{
 async function login(page,key){await page.goto('/#/login');await expect(page.getByRole('heading',{name:'오늘의 마음색에 로그인'})).toBeVisible();await page.getByLabel('이메일',{exact:true}).fill(users[key].email);await page.getByLabel('비밀번호',{exact:true}).fill(password);await page.getByRole('button',{name:'로그인',exact:true}).click();await expect(page.getByRole('button',{name:'로그아웃',exact:true})).toBeVisible();await expect(page.locator('.access-error')).toHaveCount(0);}
 async function nav(page,path){await page.goto(`/#/${path}`);await expect(page.locator('main h1')).toBeVisible();}
 async function logout(page){await page.getByRole('button',{name:'로그아웃',exact:true}).click();await expect(page.getByRole('heading',{name:'오늘의 마음색에 로그인'})).toBeVisible();}
+async function attemptLockedHomeNavigation(page){
+ const link=page.locator('.main-nav a[href="#/student/home"]');
+ await expect(link).toHaveAttribute('aria-disabled','true');
+ const box=await link.boundingBox();expect(box).not.toBeNull();
+ // aria-disabled prevents locator.click(); send the actual pointer event instead.
+ await page.mouse.click(box.x+box.width/2,box.y+box.height/2);
+}
 test('비로그인 차단, 로그인 오류, 새로고침 복원, 로그아웃과 사용자 격리',async({page})=>{
   await page.goto('/#/student/record/ui-private-a');await expect(page.getByRole('heading',{name:'오늘의 마음색에 로그인'})).toBeVisible();await expect(page.locator('#app')).not.toContainText('A만 보는 비공개 하늘');
   await page.getByLabel('이메일',{exact:true}).fill(users.a.email);await page.getByLabel('비밀번호',{exact:true}).fill('incorrect-test-only-password');await page.getByRole('button',{name:'로그인',exact:true}).click();await expect(page.locator('#auth-error')).not.toBeEmpty();
   await login(page,'a');await nav(page,'student/records');await expect(page.locator('.record-card')).toContainText(['A만 보는 비공개 하늘']);await page.reload();await expect(page.getByRole('button',{name:'로그아웃'})).toBeVisible();await expect(page.locator('main')).toContainText('A만 보는 비공개 하늘');
   await logout(page);await login(page,'b');await nav(page,'student/records');await expect(page.locator('main')).toContainText('B만 보는 비공개 바람');await expect(page.locator('main')).not.toContainText('A만 보는 비공개 하늘');
   await page.evaluate(()=>{localStorage.setItem('role','admin');localStorage.setItem('isAdmin','true');});await nav(page,'teacher/shared');await expect(page.locator('.account-role')).toHaveText('학생');await expect(page.locator('main')).not.toContainText('학생이 나눈 마음색');await expect(page.locator('main')).not.toContainText('운영자 공간');
+});
+test('새 기록은 로그아웃 후 동일 학생에게 유지되고 다른 학생에게는 보이지 않는다',async({page})=>{
+ await login(page,'a');await page.locator('[data-action="start"]').click();await page.locator('.color-option').first().click();await page.locator('[data-action="next-color"]').click();await page.locator('[data-action="next-emotion"]').click();await page.locator('[data-action="next-photo"]').click();
+ const title='재로그인 지속성 가상 기록',body='로그아웃 뒤에도 같은 학생에게만 보여야 하는 가상 내용';
+ await page.locator('#journal-title').fill(title);await page.locator('#journal-body').fill(body);await page.locator('#journal-form button[type="submit"]').click();await page.locator('[data-action="skip-assist"]').click();await page.locator('#journal-save-form button[type="submit"]').click();
+ await expect(page).toHaveURL(/student\/record\/[^/]+$/);const id=new URL(page.url()).hash.split('/').at(-1),reference=db.doc(`privateRecords/${users.a.uid}/records/${id}`);expect(id).toMatch(/^[A-Za-z0-9_-]+$/);await expect(page.locator('main h1')).toHaveText(title);expect((await reference.get()).exists).toBe(true);
+ try{
+  await logout(page);expect((await reference.get()).exists).toBe(true);await login(page,'a');expect((await reference.get()).exists).toBe(true);await nav(page,'student/records');await expect(page.locator('.record-card')).toContainText([title]);await nav(page,'student/record/'+id);await expect(page.locator('main h1')).toHaveText(title);await expect(page.locator('.record-body')).toHaveText(body);
+  await logout(page);await login(page,'b');await nav(page,'student/record/'+id);await expect(page.locator('[data-action="delete-record"]')).toHaveCount(0);await expect(page.locator('main')).not.toContainText(title);await expect(page.locator('main')).not.toContainText(body);
+ }finally{await reference.delete();}
 });
 test('색·감정·선택 사진·글·AI 실패 건너뛰기·확인·저장 흐름을 실제 SDK로 마친다',async({page})=>{
  await login(page,'a');await page.getByRole('button',{name:'오늘의 마음 기록하기'}).click();await expect(page).toHaveURL(/student\/color/);await page.getByRole('button',{name:'라일락 보라'}).click();await page.locator('[data-action="next-color"]').click();await page.locator('.emotion-card').first().click();await page.locator('#custom-emotion').fill('조용한 용기');await page.getByRole('button',{name:'추가',exact:true}).click();await page.locator('[data-action="next-emotion"]').click();
@@ -48,8 +68,45 @@ test('공유·제출 사본, 교사 피드백, 제출 불변성, 실시간 동�
   await page.getByRole('link',{name:'공유·제출 관리'}).click();
   await page.getByRole('button',{name:'공유 범위 저장'}).click();
   await teacher.getByLabel('기록 검색',{exact:true}).fill('수정한 개인 하늘');await expect(teacher.locator('.detail-panel .record-body')).toHaveText('제출 후 바뀐 개인 기록');await nav(teacher,'teacher/submissions');await teacher.getByLabel('기록 검색',{exact:true}).fill('A만 보는 비공개 하늘');await expect(teacher.locator('.detail-panel .record-body')).toHaveText('처음 제출한 나의 이야기');
-  await page.getByRole('checkbox',{name:/선생님께 공유/}).uncheck();await page.getByRole('checkbox',{name:/수행평가로 제출/}).uncheck();await page.getByRole('button',{name:'공유 범위 저장'}).click();await expect(teacher.locator('#feedback-form')).toHaveCount(0);await expect(teacher.locator('.detail-panel')).not.toContainText('처음 제출한 나의 이야기');
+  await page.getByRole('checkbox',{name:/선생님께 공유/}).uncheck();await page.getByRole('checkbox',{name:/수행평가로 제출/}).uncheck();await page.getByRole('button',{name:'공유 범위 저장'}).click();await expect.poll(async()=>{const shared=await db.doc(`classes/${classId}/sharedRecords/ui-private-a`).get(),submission=await db.doc(`classes/${classId}/activities/color-day/submissions/ui-private-a`).get();return [shared.exists,submission.data()?.active];}).toEqual([false,false]);await expect(teacher.locator('#feedback-form')).toHaveCount(0);await expect(teacher.locator('.detail-panel')).not.toContainText('처음 제출한 나의 이야기');
   const submission=(await db.doc(`classes/${classId}/activities/color-day/submissions/ui-private-a`).get()).data();expect(submission.active).toBe(false);expect(submission.body).toBe('처음 제출한 나의 이야기');await teacher.close();
+});
+test('교사 데이터는 새로고침과 재로그인 후 유지되고 빈 담당 학급은 안전하게 표시된다',async({page})=>{
+ const recordId='ui-teacher-persistence',emptyClass='ui-empty-class',source=baseRecord(users.a.uid,'교사 재로그인 가상 공유 기록');
+ const setup=db.batch();setup.set(db.doc(`classes/${classId}/sharedRecords/${recordId}`),{...source,recordId});setup.set(db.doc(`classes/${emptyClass}`),{name:'기록 없는 가상 학급'});setup.set(db.doc(`classes/${emptyClass}/members/${users.teacher.uid}`),{role:'teacher',status:'active',displayName:users.teacher.name});setup.set(db.doc(`users/${users.teacher.uid}/enrollments/${emptyClass}`),{classId:emptyClass,className:'기록 없는 가상 학급',role:'teacher',status:'active'});await setup.commit();
+ try{
+  await login(page,'teacher');await page.locator('#class-selector').selectOption(classId);await nav(page,'teacher/shared');await page.getByLabel('기록 검색',{exact:true}).fill('교사 재로그인');await expect(page.locator('.detail-panel h2')).toHaveText('교사 재로그인 가상 공유 기록');
+  await page.reload();await expect(page.getByRole('button',{name:'로그아웃'})).toBeVisible();await page.locator('#class-selector').selectOption(classId);await nav(page,'teacher/shared');await page.getByLabel('기록 검색',{exact:true}).fill('교사 재로그인');await expect(page.locator('.detail-panel h2')).toHaveText('교사 재로그인 가상 공유 기록');
+  await logout(page);await login(page,'teacher');await page.locator('#class-selector').selectOption(classId);await nav(page,'teacher/shared');await page.getByLabel('기록 검색',{exact:true}).fill('교사 재로그인');await expect(page.locator('.detail-panel h2')).toHaveText('교사 재로그인 가상 공유 기록');
+  await page.locator('#class-selector').selectOption(emptyClass);await nav(page,'teacher/overview');await expect(page.locator('.stat-card').first().locator('h2')).toContainText('0');await expect(page.locator('.data-table tbody tr')).toHaveCount(0);await nav(page,'teacher/shared');await expect(page.getByRole('heading',{name:'아직 도착한 기록이 없어요'})).toBeVisible();
+  await logout(page);
+ }finally{const cleanup=db.batch();cleanup.delete(db.doc(`classes/${classId}/sharedRecords/${recordId}`));cleanup.delete(db.doc(`users/${users.teacher.uid}/enrollments/${emptyClass}`));cleanup.delete(db.doc(`classes/${emptyClass}/members/${users.teacher.uid}`));cleanup.delete(db.doc(`classes/${emptyClass}`));await cleanup.commit();}
+});
+
+test('학생 공유·제출부터 교사 피드백, 철회, 개인 원본 삭제까지 한 흐름으로 보존 정책을 지킨다',async({page,context})=>{
+ const title='학생 교사 연계 가상 기록',body='공유와 제출 뒤 피드백을 확인하고 철회할 가상 내용';
+ await login(page,'a');await page.locator('[data-action="start"]').click();await page.locator('.color-option').first().click();await page.locator('[data-action="next-color"]').click();await page.locator('.emotion-card').first().click();await page.locator('[data-action="next-emotion"]').click();await page.locator('[data-action="next-photo"]').click();await page.locator('#journal-title').fill(title);await page.locator('#journal-body').fill(body);await page.locator('#journal-form button[type="submit"]').click();await page.locator('[data-action="skip-assist"]').click();await page.locator('#journal-save-form button[type="submit"]').click();await expect(page).toHaveURL(/student\/record\/[^/]+$/);const id=new URL(page.url()).hash.split('/').at(-1);
+ const submissionRef=db.doc(`classes/${classId}/activities/color-day/submissions/${id}`),feedbackRef=db.doc(`classes/${classId}/feedback/shared_${id}`),privateRef=db.doc(`privateRecords/${users.a.uid}/records/${id}`);
+ const teacher=await context.newPage();
+ try{
+  await page.getByRole('link',{name:'공유·제출 관리'}).click();await page.getByRole('checkbox',{name:/선생님께 공유/}).check();await page.getByRole('checkbox',{name:/수행평가로 제출/}).check();await page.getByRole('button',{name:'공유 범위 저장'}).click();
+  await login(teacher,'teacher');await teacher.locator('#class-selector').selectOption(classId);await nav(teacher,'teacher/shared');await teacher.getByLabel('기록 검색',{exact:true}).fill(title);await expect(teacher.locator('.detail-panel h2')).toHaveText(title);await teacher.getByLabel('학생에게 전할 피드백').fill('첫 번째 가상 피드백');await teacher.getByRole('button',{name:'피드백 전하기'}).click();await expect.poll(async()=>(await feedbackRef.get()).data()?.text).toBe('첫 번째 가상 피드백');await teacher.getByLabel('학생에게 전할 피드백').fill('수정된 가상 피드백');await teacher.getByRole('button',{name:'피드백 수정하기'}).click();await expect.poll(async()=>(await feedbackRef.get()).data()?.text).toBe('수정된 가상 피드백');
+  await page.getByRole('link',{name:'기록으로 돌아가기'}).click();await expect(page.locator('.feedback-note')).toContainText('수정된 가상 피드백');
+  await nav(teacher,'teacher/submissions');await teacher.getByLabel('기록 검색',{exact:true}).fill(title);await expect(teacher.locator('.detail-panel h2')).toHaveText(title);
+  await page.getByRole('link',{name:'공유·제출 관리'}).click();await page.getByRole('checkbox',{name:/선생님께 공유/}).uncheck();await page.getByRole('checkbox',{name:/수행평가로 제출/}).uncheck();await page.getByRole('button',{name:'공유 범위 저장'}).click();await expect.poll(async()=>{const shared=await db.doc(`classes/${classId}/sharedRecords/${id}`).get(),submission=await submissionRef.get();return [shared.exists,submission.data()?.active];}).toEqual([false,false]);await expect(teacher.locator('.detail-panel')).not.toContainText(title);await expect(teacher.locator('#feedback-form')).toHaveCount(0);
+  await page.getByRole('link',{name:'기록으로 돌아가기'}).click();await page.locator('[data-action="delete-record"]').click();await expect(page.locator('#record-delete-dialog')).toContainText('철회된 제출 사본과 교사 피드백 이력은 보존');await page.locator('#record-delete-form button[type="submit"]').click();await expect(page).toHaveURL(/student\/records/);
+  expect((await privateRef.get()).exists).toBe(false);const submission=await submissionRef.get();expect(submission.exists).toBe(true);expect(submission.data().active).toBe(false);expect((await feedbackRef.get()).exists).toBe(true);await nav(teacher,'teacher/shared');await expect(teacher.locator('main')).not.toContainText(title);await nav(teacher,'teacher/submissions');await expect(teacher.locator('main')).not.toContainText(title);
+ }finally{await teacher.close();const cleanup=db.batch();cleanup.delete(privateRef);cleanup.delete(db.doc(`classes/${classId}/sharedRecords/${id}`));cleanup.delete(submissionRef);cleanup.delete(feedbackRef);await cleanup.commit();}
+});
+
+test('공유 생성과 개인 원본 삭제가 동시에 발생해도 고아 공유 사본을 만들지 않는다',async()=>{
+ const id='ui-delete-share-race',source=baseRecord(users.a.uid,'삭제 공유 경합 가상 기록'),privateRef=db.doc(`privateRecords/${users.a.uid}/records/${id}`),shareRef=db.doc(`classes/${classId}/sharedRecords/${id}`);await privateRef.set(source);
+ const clientApp=initializeClientApp({projectId,apiKey:'emulator-only-not-a-real-key',authDomain:'demo-mind-color.firebaseapp.com'},'delete-share-race');const clientAuth=getClientAuth(clientApp);connectAuthEmulator(clientAuth,`http://${process.env.FIREBASE_AUTH_EMULATOR_HOST}`,{disableWarnings:true});const clientDb=getClientFirestore(clientApp);const [firestoreHost,firestorePort]=process.env.FIRESTORE_EMULATOR_HOST.split(':');connectFirestoreEmulator(clientDb,firestoreHost,Number(firestorePort));
+ try{
+  const credential=await signInWithEmailAndPassword(clientAuth,users.a.email,password),token=await credential.user.getIdToken();const handler=(await import('../../netlify/functions/record-delete.mjs')).default;const request=new Request('http://127.0.0.1:5174/.netlify/functions/record-delete',{method:'POST',headers:{Origin:'http://127.0.0.1:5174','Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({recordId:id})});
+  const content={authorUid:users.a.uid,recordId:id,title:source.title,body:source.body,color:source.color,colorName:source.colorName,emotions:source.emotions,date:source.date,createdAt:clientServerTimestamp(),updatedAt:clientServerTimestamp()};await Promise.allSettled([handler(request),clientSetDoc(clientDoc(clientDb,'classes',classId,'sharedRecords',id),content)]);
+  const original=await privateRef.get(),share=await shareRef.get();expect(original.exists).toBe(share.exists);if(share.exists)expect(share.data().authorUid).toBe(users.a.uid);
+ }finally{await deleteClientApp(clientApp);const cleanup=db.batch();cleanup.delete(privateRef);cleanup.delete(shareRef);await cleanup.commit();}
 });
 test('승인되지 않은 교사와 운영자 화면은 개인 기록을 표시하지 않는다',async({page})=>{
   await login(page,'unapproved');await nav(page,'teacher/shared');await expect(page.getByRole('heading',{name:'승인된 학급이 없어요'})).toBeVisible();await expect(page.locator('main')).not.toContainText('비공개 하늘');await logout(page);await login(page,'admin');await expect(page.getByRole('heading',{name:'운영자 공간'})).toBeVisible();await expect(page.locator('main')).not.toContainText('비공개 하늘');
@@ -134,12 +191,37 @@ test('서버의 실제 토큰 검증·계정 중지·사용자 결합·공유 �
   for(let i=0;i<6;i++)expect((await handler(request(tokenB))).status).toBe(200);expect((await handler(request(tokenB))).status).toBe(429);
   const counters=await db.collection('aiUsage').get();expect(counters.size).toBeGreaterThan(0);for(const document of counters.docs){expect(document.id).not.toContain('ui-student');expect(Object.keys(document.data()).sort()).toEqual(['day','dayCount','expiresAt','minute','minuteCount','updatedAt']);}
  }finally{globalThis.fetch=nativeFetch;await auth.updateUser(users.b.uid,{disabled:false});}
-});test('slow final save locks editing and navigation until the original draft is persisted',async({page})=>{
+});test('double submit during a delayed final save creates one document and locks navigation',async({page})=>{
  await login(page,'b');await page.getByRole('button',{name:'오늘의 마음 기록하기'}).click();await page.locator('.color-option').first().click();await page.locator('[data-action="next-color"]').click();await page.locator('.emotion-card').first().click();await page.locator('[data-action="next-emotion"]').click();await page.locator('[data-action="next-photo"]').click();await page.getByLabel('오늘 기록의 제목').fill('느린 저장 테스트');await page.getByRole('textbox',{name:'나의 이야기',exact:true}).fill('저장 중 수정되지 않는 원래 초안');await page.locator('#journal-form button[type="submit"]').click();await page.locator('[data-action="skip-assist"]').click();
  await page.context().setOffline(true);
- try{await page.locator('#journal-save-form button[type="submit"]').click();await expect(page.locator('#main-content')).toHaveJSProperty('inert',true);await page.locator('.main-nav a[href="#/student/home"]').click();await expect(page).toHaveURL(/student\/review/);await expect(page.locator('.record-body')).toHaveText('저장 중 수정되지 않는 원래 초안');}
+ try{await page.evaluate(()=>{const form=document.querySelector('#journal-save-form');form.requestSubmit();form.requestSubmit();});await expect(page.locator('#main-content')).toHaveJSProperty('inert',true);await attemptLockedHomeNavigation(page);await expect(page).toHaveURL(/student\/review/);await expect(page.locator('.record-body')).toHaveText('저장 중 수정되지 않는 원래 초안');}
  finally{await page.context().setOffline(false);}
  await expect(page.locator('main h1')).toHaveText('느린 저장 테스트',{timeout:15000});await expect(page.locator('#main-content')).toHaveJSProperty('inert',false);
+ const saved=await db.collection(`privateRecords/${users.b.uid}/records`).where('title','==','느린 저장 테스트').get();expect(saved.size).toBe(1);
+});
+
+test('delete confirmation cancels safely and delayed deletion blocks navigation',async({page})=>{
+ const id='ui-delete-dialog';await db.doc(`privateRecords/${users.a.uid}/records/${id}`).set(baseRecord(users.a.uid,'삭제 확인 가상 기록'));
+ await login(page,'a');await nav(page,'student/record/'+id);await page.locator('[data-action="delete-record"]').click();await expect(page.locator('#record-delete-dialog')).toBeVisible();await page.locator('[data-action="cancel-record-delete"]').click();await expect(page.locator('#record-delete-dialog')).not.toBeVisible();expect((await db.doc(`privateRecords/${users.a.uid}/records/${id}`).get()).exists).toBe(true);
+ let release,startedResolve;const started=new Promise(resolve=>{startedResolve=resolve;});const gate=new Promise(resolve=>{release=resolve;});
+ await page.route('**/.netlify/functions/record-delete',async route=>{startedResolve();await gate;await route.continue();});
+ await page.locator('[data-action="delete-record"]').click();await page.locator('#record-delete-form button[type="submit"]').click();await started;await expect(page.locator('#main-content')).toHaveJSProperty('inert',true);await attemptLockedHomeNavigation(page);await expect(page).toHaveURL(new RegExp('student/record/'+id));release();
+ await expect(page).toHaveURL(/student\/records/,{timeout:15000});expect((await db.doc(`privateRecords/${users.a.uid}/records/${id}`).get()).exists).toBe(false);
+});
+
+test('trusted deletion rejects active copies, preserves withdrawn history, and is idempotent',async()=>{
+ const handler=(await import('../../netlify/functions/record-delete.mjs')).default;
+ const token=async key=>{const response=await fetch(`http://${process.env.FIREBASE_AUTH_EMULATOR_HOST}/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=emulator-only`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:users[key].email,password,returnSecureToken:true})});return (await response.json()).idToken;};
+ const request=(bearer,recordId)=>new Request('http://127.0.0.1:5174/.netlify/functions/record-delete',{method:'POST',headers:{Origin:'http://127.0.0.1:5174','Content-Type':'application/json',Authorization:'Bearer '+bearer},body:JSON.stringify({recordId})});
+ const protectedId='ui-delete-protected',duplicateId='ui-delete-duplicate',otherId='ui-delete-other',feedbackId='shared_'+protectedId;
+ const batch=db.batch();batch.set(db.doc(`privateRecords/${users.a.uid}/records/${protectedId}`),baseRecord(users.a.uid,'철회 전 삭제 금지'));batch.set(db.doc(`classes/${classId}/sharedRecords/${protectedId}`),{...baseRecord(users.a.uid,'철회 전 삭제 금지'),recordId:protectedId});batch.set(db.doc(`classes/${classId}/activities/color-day/submissions/${protectedId}`),{...baseRecord(users.a.uid,'보존할 제출 이력'),recordId:protectedId,active:true});batch.set(db.doc(`classes/${classId}/feedback/${feedbackId}`),{authorUid:users.teacher.uid,studentUid:users.a.uid,targetType:'shared',recordId:protectedId,activityId:'',text:'보존할 가상 피드백',createdAt:Timestamp.now(),updatedAt:Timestamp.now()});batch.set(db.doc(`privateRecords/${users.a.uid}/records/${otherId}`),baseRecord(users.a.uid,'다른 학생 삭제 금지'));await batch.commit();
+ const tokenA=await token('a'),tokenB=await token('b');
+ expect((await handler(request(tokenA,protectedId))).status).toBe(409);expect((await db.doc(`privateRecords/${users.a.uid}/records/${protectedId}`).get()).exists).toBe(true);
+ const withdraw=db.batch();withdraw.delete(db.doc(`classes/${classId}/sharedRecords/${protectedId}`));withdraw.update(db.doc(`classes/${classId}/activities/color-day/submissions/${protectedId}`),{active:false,updatedAt:Timestamp.now()});await withdraw.commit();
+ expect((await handler(request(tokenA,protectedId))).status).toBe(200);expect((await db.doc(`privateRecords/${users.a.uid}/records/${protectedId}`).get()).exists).toBe(false);expect((await db.doc(`classes/${classId}/activities/color-day/submissions/${protectedId}`).get()).data().active).toBe(false);expect((await db.doc(`classes/${classId}/feedback/${feedbackId}`).get()).exists).toBe(true);
+ expect((await handler(request(tokenB,otherId))).status).toBe(200);expect((await db.doc(`privateRecords/${users.a.uid}/records/${otherId}`).get()).exists).toBe(true);
+ await db.doc(`privateRecords/${users.a.uid}/records/${duplicateId}`).set(baseRecord(users.a.uid,'중복 삭제 가상 기록'));const responses=await Promise.all([handler(request(tokenA,duplicateId)),handler(request(tokenA,duplicateId))]);expect(responses.map(response=>response.status)).toEqual([200,200]);expect((await db.doc(`privateRecords/${users.a.uid}/records/${duplicateId}`).get()).exists).toBe(false);
+ await db.doc(`privateRecords/${users.a.uid}/records/${otherId}`).delete();
 });
 
 const photoImageFixture=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=','base64');

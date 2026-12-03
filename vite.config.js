@@ -15,13 +15,13 @@ export default defineConfig(({command,mode})=>{
    configureServer(server){
     server.middlewares.use(async(req,res,next)=>{
      const endpoint=req.url?.split('?')[0];
-     if(!['/.netlify/functions/admin-users','/.netlify/functions/student-start'].includes(endpoint))return next();
+     if(!['/.netlify/functions/admin-users','/.netlify/functions/student-start','/.netlify/functions/record-delete','/.netlify/functions/admin-directory'].includes(endpoint))return next();
      const send=(status,body)=>{res.statusCode=status;res.setHeader('Content-Type','application/json; charset=utf-8');res.setHeader('Cache-Control','no-store');res.end(JSON.stringify(body));};
      if(!configured)return send(503,{code:'ADMIN_NOT_CONFIGURED'});
      try{
       let size=0;const chunks=[];
       for await(const chunk of req){size+=chunk.length;if(size>8192)return send(413,{code:'REQUEST_TOO_LARGE'});chunks.push(chunk);}
-      const handler=(endpoint==='/.netlify/functions/admin-users'?await import('./netlify/functions/admin-users.mjs'):await import('./netlify/functions/student-start.mjs')).default;
+      const handler=(endpoint==='/.netlify/functions/admin-users'?await import('./netlify/functions/admin-users.mjs'):endpoint==='/.netlify/functions/student-start'?await import('./netlify/functions/student-start.mjs'):endpoint==='/.netlify/functions/admin-directory'?await import('./netlify/functions/admin-directory.mjs'):await import('./netlify/functions/record-delete.mjs')).default;
       const headers=new Headers();for(const [key,value] of Object.entries(req.headers)){if(value!==undefined)headers.set(key,Array.isArray(value)?value.join(','):value);}
       const request=new Request('http://'+req.headers.host+endpoint,{method:req.method,headers,...(!['GET','HEAD'].includes(req.method)?{body:Buffer.concat(chunks)}:{})});
       const response=await handler(request);res.statusCode=response.status;for(const [key,value] of response.headers)res.setHeader(key,value);res.end(await response.text());

@@ -13,7 +13,7 @@
     "test:firebase": "node scripts/run-emulators.mjs all",
     "emulators": "node scripts/run-emulators.mjs start",
     "seed:emulator": "node scripts/seed-emulator.mjs",
-    "test:unit": "node --test tests/domain.test.js tests/config.test.js tests/chat.test.js tests/admin-bootstrap.test.js tests/user-approval.test.js tests/student-start.test.js tests/live-chat-validator.test.js tests/api-metadata.test.js tests/runtime-interop.test.js tests/firebase-diagnostics.test.js tests/api-routing.test.js tests/vercel-api.test.js tests/local-env.test.js tests/photo-analysis.test.js tests/ai-consent.test.js tests/research-search.test.js tests/research-admin.test.js tests/research-sources.test.js tests/research-registration.test.js",
+    "test:unit": "node --test tests/domain.test.js tests/config.test.js tests/chat.test.js tests/admin-bootstrap.test.js tests/user-approval.test.js tests/student-start.test.js tests/live-chat-validator.test.js tests/api-metadata.test.js tests/runtime-interop.test.js tests/firebase-diagnostics.test.js tests/api-routing.test.js tests/vercel-api.test.js tests/local-env.test.js tests/photo-analysis.test.js tests/ai-consent.test.js tests/research-search.test.js tests/research-admin.test.js tests/research-sources.test.js tests/research-registration.test.js tests/record-delete.test.js tests/admin-directory.test.js tests/admin-directory-client.test.js",
     "firebase:check": "node scripts/check-firebase.mjs",
     "admin:inspect": "node scripts/bootstrap-admin.mjs --inspect",
     "admin:apply": "node scripts/bootstrap-admin.mjs --apply",

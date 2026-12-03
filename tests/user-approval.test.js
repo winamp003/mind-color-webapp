@@ -48,6 +48,30 @@ test('pending list exposes only explicit account metadata',async()=>{
  const f=fixture(),result=await send(f,{action:'list'});assert.equal(result.status,200);assert.deepEqual(result.data.users.map(user=>user.uid).sort(),[target,other].sort());
  for(const user of result.data.users){assert.equal(user.passwordHash,undefined);assert.equal(user.passwordSalt,undefined);assert.equal(user.customClaims,undefined);assert.match(user.review,/^[a-f0-9]{64}$/);}
 });
+test('directory approval lookup reads one exact pending account and never reserves or changes roles',async()=>{
+ const f=fixture();f.deps.listUsers=async()=>{throw Error('A targeted lookup must not scan the pending list.');};
+ const result=await send(f,{action:'lookup',uid:target});assert.equal(result.status,200);assert.equal(result.data.user.uid,target);assert.equal(result.data.user.review,userReview(f.state.users.get(target)));
+ assert.equal(result.data.user.passwordHash,undefined);assert.equal(result.data.user.customClaims,undefined);assert.equal(f.state.writes.length,0);assert.equal(f.state.locks.size,0);
+ for(const payload of [{action:'lookup',uid:'student'},{action:'lookup',uid:target,role:'admin'},{action:'lookup',uid:''}])assert.ok((await send(f,payload)).status>=400);
+ for(const token of [null,'student'])assert.ok((await send(f,{action:'lookup',uid:target},{token})).status>=400);
+});
+test('targeted approval lookup rechecks current admin after reading the account',async()=>{
+ const f=fixture(),read=f.deps.readApproval;f.deps.readApproval=async uid=>{const value=await read(uid);f.state.users.get(admin).customClaims.role='student';return value;};
+ assert.equal((await send(f,{action:'lookup',uid:target})).status,403);assert.equal(f.state.writes.length,0);
+});
+test('directory approval selection obtains a new review without approving and drops a late result',async()=>{
+ const seen=[];let resolveLookup;
+ const client=createAdminController({getToken:async()=> 'synthetic-token',fetchImpl:async(url,options)=>{seen.push(JSON.parse(options.body));return Response.json({user:{uid:target,email:target+'@example.test',review:'a'.repeat(64),approvalState:null}});}});
+ await client.openTarget(target);assert.deepEqual(seen,[{action:'lookup',uid:target}]);assert.equal(client.state.selectedUid,target);assert.equal(client.state.confirmed,false);assert.equal(client.state.busy,false);
+ const late=createAdminController({getToken:async()=> 'synthetic-token',fetchImpl:()=>new Promise(resolve=>{resolveLookup=resolve;})});
+ const pending=late.openTarget(target);await new Promise(resolve=>setImmediate(resolve));late.reset();resolveLookup(Response.json({user:{uid:target,email:target+'@example.test',review:'a'.repeat(64)}}));await pending;assert.deepEqual(late.state.users,[]);assert.equal(late.state.selectedUid,'');
+});
+test('approval authorization denial notifies the app so other admin data can be cleared',async()=>{
+ let blocked=0;const client=createAdminController({getToken:async()=> 'synthetic-token',onAccessDenied:()=>blocked++,fetchImpl:async()=>Response.json({code:'ADMIN_REQUIRED'},{status:403})});
+ await client.openTarget(target);assert.equal(blocked,1);assert.deepEqual(client.state.users,[]);assert.equal(client.state.selectedUid,'');
+ let calls=0;const expired=createAdminController({getToken:async()=>{throw Error('private-token-detail');},onAccessDenied:()=>blocked++,fetchImpl:async()=>{calls++;}});
+ await expired.openTarget(target);assert.equal(blocked,2);assert.equal(calls,0);assert.deepEqual(expired.state.users,[]);assert.doesNotMatch(expired.state.error,/private-token-detail/);
+});
 test('student and teacher approvals preserve existing claims and other users',async()=>{
  for(const role of ['student','teacher']){const f=fixture(),before=clone(f.state.users.get(target).customClaims),otherBefore=clone(f.state.users.get(other));const result=await send(f,body(f,role));assert.equal(result.status,200);assert.equal(result.data.verified,true);assert.equal(result.data.approved,true);assert.deepEqual(f.state.writes,[{uid:target,claims:{...before,role}}]);assert.deepEqual(f.state.users.get(other),otherBefore);assert.equal(f.state.locks.get(target).state,'approved');}
 });

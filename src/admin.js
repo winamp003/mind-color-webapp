@@ -11,16 +11,19 @@ const messages={
  APPROVAL_APPLIED_AUDIT_PENDING:'역할 등록은 확인됐지만 승인 기록 확인이 필요합니다. 결과 재확인을 눌러 주세요.',
  APPROVAL_NOT_FOUND:'이 계정의 승인 기록이 없습니다.',SELF_APPROVAL_FORBIDDEN:'본인 계정의 역할은 이 화면에서 변경할 수 없습니다.'
 };
-export function createAdminController({getToken,onChange=()=>{},fetchImpl=fetch}){
+export function createAdminController({getToken,onChange=()=>{},onAccessDenied=()=>{},fetchImpl=fetch}){
  let version=0,controller=null;
  const state={users:[],cursor:null,loading:false,busy:false,error:'',notice:'',selectedUid:'',role:'student',confirmed:false};
  const changed=()=>onChange(state);
  async function request(body,stamp){
-  const token=await getToken();if(stamp!==version)return null;
+  let token;
+  try{token=await getToken();}catch{if(stamp!==version)return null;onAccessDenied();throw Object.assign(Error(messages.AUTH_REQUIRED),{code:'AUTH_REQUIRED'});}
+  if(stamp!==version)return null;
+  if(!token){onAccessDenied();throw Object.assign(Error(messages.AUTH_REQUIRED),{code:'AUTH_REQUIRED'});}
   const response=await fetchImpl(apiEndpoint('admin-users'),{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify(body),signal:controller?.signal});
   const data=await response.json().catch(()=>null);
   if(stamp!==version)return null;
-  if(!response.ok||!data||typeof data!=='object'){const error=new Error(messages[data?.code]||messages.ADMIN_SERVER_UNAVAILABLE);error.code=data?.code;error.applied=data?.applied;throw error;}
+  if(!response.ok||!data||typeof data!=='object'){if([401,403].includes(response.status))onAccessDenied();const error=new Error(messages[data?.code]||messages.ADMIN_SERVER_UNAVAILABLE);error.code=data?.code;error.applied=data?.applied;throw error;}
   return data;
  }
  const api={state,
@@ -37,6 +40,18 @@ export function createAdminController({getToken,onChange=()=>{},fetchImpl=fetch}
    finally{if(stamp===version){state.loading=false;changed();}}
   },
   select(uid){if(state.busy)return;if(!state.users.some(user=>user.uid===uid&&!user.approvalState))return;state.selectedUid=uid;state.role='student';state.confirmed=false;state.error='';state.notice='';changed();},
+  async openTarget(uid){
+   if(state.loading||state.busy)return;const stamp=++version;
+   controller?.abort();controller=new AbortController();state.loading=true;state.error='';state.notice='';state.selectedUid='';state.confirmed=false;changed();
+   try{
+    const data=await request({action:'lookup',uid},stamp);if(!data)return;
+    const user=data.user;
+    if(!user||user.uid!==uid||typeof user.email!=='string'||typeof user.review!=='string')throw Error(messages.ADMIN_SERVER_UNAVAILABLE);
+    state.users=[user,...state.users.filter(item=>item.uid!==uid)];state.selectedUid=user.approvalState?'':uid;state.role='student';
+    if(user.approvalState)state.notice='이전 승인 처리 상태를 먼저 재확인해 주세요.';
+   }catch(error){if(stamp===version&&error.name!=='AbortError'){state.users=[];state.cursor=null;state.error=error.code?error.message:messages.ADMIN_SERVER_UNAVAILABLE;}}
+   finally{if(stamp===version){state.loading=false;changed();}}
+  },
   setRole(role){if(!state.busy&&['student','teacher'].includes(role)){state.role=role;state.confirmed=false;changed();}},
   confirm(value){state.confirmed=value===true;changed();},
   async approve(){
