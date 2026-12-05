@@ -1,4 +1,4 @@
-const actions = new Set(['chat', 'admin-users', 'student-start', 'photo-analyze', 'research-search', 'research-admin', 'record-delete', 'admin-directory']);
+const actions = new Set(['chat', 'admin-users', 'student-start', 'photo-analyze', 'research-search', 'research-admin', 'record-delete', 'admin-directory', 'account-management', 'class-management']);
 const providers = new Set(['netlify', 'vercel']);
 export function resolveApiProvider(env = {}) {
  const provider = env.VITE_API_PROVIDER?.trim() || (env.VERCEL === '1' ? 'vercel' : 'netlify');

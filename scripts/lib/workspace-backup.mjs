@@ -8,6 +8,7 @@ const states=new Set(['before','in-progress','completed','failed']);
 const rootFiles=new Set(['AGENTS.md','README.md','.gitignore','.vercelignore','package.json','package-lock.json','firebase.json','firestore.indexes.json','firestore.rules','index.html','netlify.toml','vercel.json','vite.config.js','playwright.config.js','playwright.firebase.config.js','playwright.production.config.js']);
 const sourceDirs=new Set(['src','server','api','netlify','scripts','tests','docs','public']);
 const codeExtensions=/\.(?:js|mjs|md|css|html|toml|rules|svg)$/i;
+const publicWorkStatusKeys=new Set(['appSourceUnchangedFromPhase5','cacheWrite30mInputPerMillion','cacheWrite12hInputPerMillion']);
 const blocked=/(^|\/)(?:\.[^/]+|node_modules|dist|test-results|playwright-report|coverage|logs?|data|datasets?|exports?|uploads?|photos?|privateRecords|student[-_](?:data|records|roster|photos))(?:\/|$)|(?:^|\/)(?:[^/]*(?:credential|service[-_]?account|adminsdk|api[-_]?key)[^/]*|[^/]+\.(?:pem|key|p12|pfx|token|secret|log|csv|pdf|png|jpe?g|webp|gif|zip))$/i;
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 const fail=code=>{throw Object.assign(Error(code),{code});};
@@ -42,7 +43,10 @@ function privateText(bytes,path){
  if(/-----BEGIN (?:RSA |EC )?PRIVATE KEY-----|(?:^|[^A-Za-z0-9_-])sk-(?:proj-|svcacct-)?[A-Za-z0-9_-]{24,}|ya29\.[A-Za-z0-9_-]{20,}|eyJ[A-Za-z0-9_-]{12,}\.[A-Za-z0-9_-]{12,}\.[A-Za-z0-9_-]{12,}|AIza[A-Za-z0-9_-]{30,}/m.test(text))fail('SENSITIVE_CONTENT');
  let output=text;const redactions={accountIdentifiers:0,emails:0};
  const document=path==='AGENTS.md'||path.startsWith('docs/');
- if(document)output=output.replace(/\b[A-Za-z0-9]{28}\b/g,value=>{
+ if(document)output=output.replace(/\b[A-Za-z0-9]{28}\b/g,(value,offset,source)=>{
+  // These fixed public schema keys happen to have the same shape as an Auth
+  // UID. Preserve keys only; equal strings in values still require redaction.
+  if(path==='docs/WORK_STATUS.json'&&publicWorkStatusKeys.has(value)&&source[offset-1]==='"'&&source[offset-2]!=='\\'&&/^"\s*:/.test(source.slice(offset+value.length)))return value;
   if(!/[A-Za-z]/.test(value)||!/[0-9]/.test(value))return value;
   redactions.accountIdentifiers++;return '[REDACTED_ACCOUNT_ID]';
  });

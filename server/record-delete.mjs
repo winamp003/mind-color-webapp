@@ -1,4 +1,5 @@
 import {getFirebaseAdminServices,verifyFirebaseToken} from './firebase-admin.mjs';
+import {verifyAccountAccess} from './account-access.mjs';
 
 const notices={
  AUTH_REQUIRED:'로그인 후 다시 시도해 주세요.',
@@ -31,10 +32,10 @@ export function createRecordDeleteHandler({verifyToken,deleteRecord}){
    if(!identity?.uid||identity.role!=='student')fail(403,'FORBIDDEN');
    let body;try{body=await request.json();}catch{fail(400,'INVALID_REQUEST');}
    if(!body||Object.keys(body).sort().join(',')!=='recordId'||!validRecordId(body.recordId))fail(400,'INVALID_REQUEST');
-   const result=await deleteRecord({uid:identity.uid,recordId:body.recordId});
+   const result=await deleteRecord({uid:identity.uid,recordId:body.recordId},identity);
    return json(200,{deleted:true,alreadyDeleted:Boolean(result?.alreadyDeleted)});
   }catch(error){
-   const known=error instanceof RecordDeleteError?error:error?.code==='WITHDRAW_REQUIRED'?new RecordDeleteError(409,'WITHDRAW_REQUIRED'):new RecordDeleteError(503,'DELETE_UNAVAILABLE');
+   const known=error instanceof RecordDeleteError?error:error?.code==='AUTH_REQUIRED'?new RecordDeleteError(401,'AUTH_REQUIRED'):error?.code==='WITHDRAW_REQUIRED'?new RecordDeleteError(409,'WITHDRAW_REQUIRED'):new RecordDeleteError(503,'DELETE_UNAVAILABLE');
    return json(known.status,{error:{code:known.code,message:notices[known.code]||notices.DELETE_UNAVAILABLE}});
   }
  };
@@ -43,10 +44,11 @@ export function createRecordDeleteHandler({verifyToken,deleteRecord}){
 export function firebaseRecordDeleteDependencies({servicesFactory=getFirebaseAdminServices}={}){
  return {
   verifyToken:token=>verifyFirebaseToken(token,{servicesFactory}),
-  async deleteRecord({uid,recordId}){
+  async deleteRecord({uid,recordId},identity){
    const {db}=servicesFactory();
    const privateReference=db.doc(`privateRecords/${uid}/records/${recordId}`);
    return db.runTransaction(async transaction=>{
+    await verifyAccountAccess(db,identity,transaction);
     const original=await transaction.get(privateReference);
     if(!original.exists)return {alreadyDeleted:true};
     if(original.data()?.authorUid!==uid)fail(403,'FORBIDDEN');

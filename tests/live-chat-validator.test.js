@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {LIVE_MESSAGES,summarizeResponse,isAllowedTarget,isExpectedStudentRequest,referencesFriendConflict,runLiveChat} from '../scripts/verify-live-chat.mjs';
+import {LIVE_MESSAGES,summarizeResponse,isAllowedTarget,isExpectedStudentRequest,referencesFriendConflict,assessLiveEvidence,runLiveChat} from '../scripts/verify-live-chat.mjs';
 
 test('live validator allows only local Netlify or Vercel dev roots',()=>{
  for(const value of ['http://localhost:8888/','http://localhost:3000/'])assert.equal(isAllowedTarget(value),true);
@@ -35,4 +35,19 @@ test('conflict recall evidence is distinct from generic memory or emotion wordin
  assert.equal(referencesFriendConflict("친구와 말다툼했다고 했어요. 어떤 말이 마음에 남았나요?"),true);
  assert.equal(referencesFriendConflict("친구 생각이 들었군요. 어땠나요?"),false);
  assert.equal(referencesFriendConflict("그 일을 기억해요. 어떻게 느꼈나요?"),false);
+});
+
+test('lexical absence and keyword repetition both leave semantic quality unverified',()=>{
+ const turns=[1,2].map(()=>({success:true,api:{model:'gpt-6-luna',httpStatus:200,usage:{inputTokens:100,outputTokens:20,totalTokens:120}}}));
+ for(const question of ['그때 나눴던 말 중 어떤 부분을 더 이야기하고 싶나요?','친구와 갈등은 모두 해결됐군요. 이제 행복하죠?']){
+  const report=assessLiveEvidence({turns,contextTransmissionVerified:true,contextReferenceObserved:referencesFriendConflict(question)});
+  assert.equal(report.technicalVerification,'PASSED');assert.equal(report.status,'API_TRANSPORT_VERIFIED_QUALITY_UNREVIEWED');assert.equal(report.semanticContextReview,'UNVERIFIED');assert.equal(report.qualityReview,'UNVERIFIED');assert.equal(report.referenceCheckMethod,'LEXICAL_OBSERVATION_ONLY');
+ }
+});
+
+test('technical evidence still fails without usage, context or a safe request boundary',()=>{
+ const turns=[1,2].map(()=>({success:true,api:{model:'gpt-6-luna',httpStatus:200,usage:{inputTokens:100,outputTokens:20,totalTokens:120}}}));
+ for(const input of [{turns,contextTransmissionVerified:false},{turns,contextTransmissionVerified:true,rejectedUnexpectedRequest:true},{turns:[turns[0],{...turns[1],api:{...turns[1].api,usage:{}}}],contextTransmissionVerified:true}]){
+  const report=assessLiveEvidence({...input,contextReferenceObserved:true});assert.equal(report.technicalVerification,'INCOMPLETE');assert.equal(report.semanticContextReview,'UNVERIFIED');
+ }
 });

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import {pathToFileURL} from 'node:url';
 import {chromium} from '@playwright/test';
 import {apiEndpoint} from '../src/api.js';
+import {summarizeApiObservation} from './summarize-api-observations.mjs';
 
 export const LIVE_MESSAGES=Object.freeze([
  '오늘 친구와 다퉈서 기분이 좋지 않아.',
@@ -11,6 +12,13 @@ export const LIVE_MESSAGES=Object.freeze([
 const anonymousMessage='가상 비로그인 차단 검사';
 export function referencesFriendConflict(question){
  return typeof question==='string'&&/친구/.test(question)&&/다퉈|다퉜|다투|다툼|싸웠|싸운|싸우|갈등/.test(question);
+}
+// A lexical observation is not a semantic quality assessment. Never pass quality
+// because keywords recur, or fail transport because a paraphrase omits them.
+export function assessLiveEvidence({turns=[],contextTransmissionVerified=false,rejectedUnexpectedRequest=false,contextReferenceObserved=false}={}){
+ const hasUsage=turns.length===2&&turns.every(t=>t.success&&t.api?.model&&t.api.httpStatus===200&&['inputTokens','outputTokens','totalTokens'].every(key=>Number.isSafeInteger(t.api.usage?.[key])&&t.api.usage[key]>=0));
+ const passed=hasUsage&&contextTransmissionVerified&&!rejectedUnexpectedRequest;
+ return {status:passed?'API_TRANSPORT_VERIFIED_QUALITY_UNREVIEWED':'INCOMPLETE',technicalVerification:passed?'PASSED':'INCOMPLETE',semanticContextReview:'UNVERIFIED',qualityReview:'UNVERIFIED',referenceCheckMethod:'LEXICAL_OBSERVATION_ONLY',lexicalReferenceObserved:contextReferenceObserved===true};
 }
 const integer=value=>Number.isSafeInteger(value)&&value>=0?value:null;
 const model=value=>typeof value==='string'&&/^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$/.test(value)&&!value.startsWith('sk-')?value:null;
@@ -25,6 +33,7 @@ export function summarizeResponse(httpStatus,body){
   appErrorCode:codes.has(body?.error?.code)?body.error.code:null,
   authDiagnostic:authDiagnostic(body?.error?.authDiagnostic),
   turns:integer(body?.turns),remaining:integer(body?.remaining),
+  ...(body?.observation?{observation:summarizeApiObservation({httpStatus,body}).observation}:{}),
   api:api&&api.provider==='openai'?{
    provider:'openai',requestedModel:model(api.requestedModel),model:model(api.model),httpStatus:integer(api.httpStatus),
    errorCode:providerCodes.has(api.errorCode)?api.errorCode:null,
@@ -133,9 +142,9 @@ export async function runLiveChat(args=process.argv.slice(2)){
    await page.locator('#chat-form button[type="submit"]').waitFor({state:'visible'});
    await page.waitForFunction(()=>!document.querySelector('#chat-form button[type="submit"]')?.disabled);
   }
-  const hasUsage=result.turns.length===2&&result.turns.every(t=>t.api?.model&&t.api.httpStatus===200&&Object.values(t.api.usage).every(v=>v!==null));
-  if(result.turns.length===2&&result.turns.every(t=>t.success)&&result.contextTransmissionVerified&&result.contextReferenceObserved&&hasUsage&&!rejectedUnexpectedRequest){result.status='API_AND_MULTITURN_VERIFIED';delete result.reason;}
-  else result.reason ||= result.contextTransmissionVerified&&hasUsage&&!result.contextReferenceObserved?'CONTEXT_REFERENCE_NEEDS_REVIEW':'LIVE_VERIFICATION_INCOMPLETE';
+  Object.assign(result,assessLiveEvidence({...result,rejectedUnexpectedRequest}));
+  if(result.technicalVerification==='PASSED')delete result.reason;
+  else result.reason ||= 'LIVE_VERIFICATION_INCOMPLETE';
   if(options.review&&result.turns.some(turn=>turn.success)){
    stage='private-quality-review';
    process.stdout.write(JSON.stringify({stage:'PRIVATE_BROWSER_REVIEW',reviewWindowSeconds:90,transcriptSaved:false})+'\n');
@@ -146,5 +155,5 @@ export async function runLiveChat(args=process.argv.slice(2)){
  return result;
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
- const result=await runLiveChat();fs.mkdirSync('test-results',{recursive:true});fs.writeFileSync('test-results/live-ai-summary.json',JSON.stringify(result,null,2));process.stdout.write(JSON.stringify(result,null,2)+'\n');process.exitCode=result.status==='API_AND_MULTITURN_VERIFIED'?0:2;
+ const result=await runLiveChat();fs.mkdirSync('test-results',{recursive:true});fs.writeFileSync('test-results/live-ai-summary.json',JSON.stringify(result,null,2));process.stdout.write(JSON.stringify(result,null,2)+'\n');process.exitCode=result.technicalVerification==='PASSED'?0:2;
 }

@@ -6,7 +6,7 @@ const hash=value=>createHash('sha256').update(JSON.stringify(stable(value))).dig
 const email=value=>String(value||'').trim().toLowerCase();
 const validUid=value=>typeof value==='string'&&value.length>0&&value.length<=128&&!/[\u0000-\u001f\u007f]/.test(value);
 const roles=['student','teacher','admin'];
-export const isPendingUser=user=>Boolean(user&&!user.disabled&&user.email&&!Object.hasOwn(user.customClaims||{},'role')&&user.customClaims?.admin!==true&&user.customClaims?.isAdmin!==true);
+export const isPendingUser=user=>Boolean(user&&!user.disabled&&user.email&&!Object.hasOwn(user.customClaims||{},'role')&&!Object.hasOwn(user.customClaims||{},'accessVersion')&&user.customClaims?.admin!==true&&user.customClaims?.isAdmin!==true);
 export const userReview=user=>hash({uid:user.uid,email:email(user.email),created:user.metadata?.creationTime||'',disabled:Boolean(user.disabled),claims:user.customClaims||{}});
 const creationHash=user=>hash(user.metadata?.creationTime||'');
 export async function requireCurrentAdmin(deps,identity){
@@ -55,7 +55,7 @@ async function applyPendingRole(deps,identity,body,checkActor,actorKind,checkTar
  const next={...(user.customClaims||{}),role:body.role};
  if(Buffer.byteLength(JSON.stringify(next),'utf8')>1000)fail(400,'CLAIMS_TOO_LARGE');
  const reservation={uid:user.uid,actorUid:identity.uid,actorKind,role:body.role,state:'processing',beforeReview:body.review,afterClaimsHash:hash(next),accountCreatedHash:creationHash(user),requestedAt:deps.now?.()||Date.now()};
- try{await deps.reserveApproval(user.uid,reservation);}catch(error){if(error.code===6||error.code==='already-exists')fail(409,'APPROVAL_LOCKED');fail(503,'APPROVAL_STORE_UNAVAILABLE');}
+ try{await deps.reserveApproval(user.uid,reservation,identity);}catch(error){if(error instanceof ApprovalError)throw error;if(error.code===6||error.code==='already-exists')fail(409,'APPROVAL_LOCKED');fail(503,'APPROVAL_STORE_UNAVAILABLE');}
  try{
   await checkActor();
   user=await deps.getUser(body.uid);

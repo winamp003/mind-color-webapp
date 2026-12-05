@@ -1,4 +1,4 @@
-import {getFirebaseAdminServices} from './firebase-admin.mjs';
+import {getFirebaseAdminServices,verifyFirebaseToken} from './firebase-admin.mjs';
 
 export const DIRECTORY_CLASS_LIMIT=50;
 const segment=value=>typeof value==='string'&&value.length>0&&value.length<=128&&!/[\/\u0000-\u001f\u007f]/.test(value)&&value!=='.'&&value!=='..';
@@ -7,7 +7,7 @@ const failure=()=>{throw Error('Directory metadata unavailable.');};
 
 export function firebaseDirectoryDependencies({servicesFactory=getFirebaseAdminServices}={}){
  return {
-  verifyToken:token=>servicesFactory().auth.verifyIdToken(token,true),
+  verifyToken:token=>verifyFirebaseToken(token,{servicesFactory}),
   getUser:uid=>servicesFactory().auth.getUser(uid),
   listUsers:(size,cursor)=>servicesFactory().auth.listUsers(size,cursor),
   readClasses:async(uid,role)=>{

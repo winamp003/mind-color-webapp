@@ -14,11 +14,12 @@ async function signIn(uid){const r=await fetch('http://'+process.env.FIREBASE_AU
 const request=(token,body={message:'I finished folding a paper star.',consent:true})=>new Request('https://example.test/api/chat',{method:'POST',headers:{Origin:'https://example.test','Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(body)});
 test('Vercel fetch entry verifies actual emulator tokens and preserves two-turn context with mocked OpenAI',async()=>{
  const {default:entry}=await import('../../api/chat.mjs'),original=globalThis.fetch,inputs=[];
- globalThis.fetch=async(url,options)=>{if(String(url)!=='https://api.openai.com/v1/responses')return original(url,options);const body=JSON.parse(options.body);inputs.push(body);return Response.json({status:'completed',model:'gpt-6-luna',usage:{input_tokens:20,output_tokens:10,total_tokens:30},output:[{type:'message',content:[{type:'output_text',text:JSON.stringify({question:'What feeling do you want to name about the paper star?'})}]}]});};
+ globalThis.fetch=async(url,options)=>{if(String(url)!=='https://api.openai.com/v1/responses')return original(url,options);const body=JSON.parse(options.body);inputs.push(body);const question=inputs.length===1?'종이를 접으면서 어떤 생각이 들었나요?':'그 활동에서 더 이야기하고 싶은 부분이 있나요?';return Response.json({status:'completed',model:'gpt-6-luna',usage:{input_tokens:20,output_tokens:10,total_tokens:30},output:[{type:'message',content:[{type:'output_text',text:JSON.stringify({question})}]}]});};
  try{
   const token=await signIn(users.a),other=await signIn(users.b),first=await entry.fetch(request(token));expect(first.status).toBe(200);const a=await first.json();
   const second=await entry.fetch(request(token,{message:'I want to keep talking about that activity.',consent:true,continuation:a.continuation}));expect(second.status).toBe(200);const b=await second.json();
   expect(b.turns).toBe(2);expect(b.api.priorTurnCount).toBe(1);expect(b.api.contextMessageCount).toBe(3);expect(inputs).toHaveLength(2);expect(inputs[1].input[0].content).toBe('I finished folding a paper star.');expect(inputs[1].input[1].role).toBe('assistant');
+  expect(inputs[1].input[1].content).toBe(a.question);
   expect(inputs[1].store).toBe(false);expect(JSON.stringify(inputs)).not.toContain(users.a);
   expect((await entry.fetch(request(other,{message:'Synthetic cross-user attempt.',consent:true,continuation:a.continuation}))).status).toBe(400);expect(inputs).toHaveLength(2);
  }finally{globalThis.fetch=original;}

@@ -36,4 +36,4 @@ node scripts/backup-workspace.mjs --verify C:/Dev/mind-color-backups/<백업폴�
 
 현재 작업본과 Git 상태, `docs/DEMO_HANDOFF_20261202.md`, `docs/WORK_STATUS.json`, 최근 `BACKUP_MANIFEST.json`과 checksum을 먼저 읽는다. 마지막 테스트 결과와 원본 해시를 대조하고 미완료 부분부터 재개한다. 백업을 현재 소스 위에 자동으로 복원하거나 Git reset/restore/clean/강제 pull을 실행하지 않는다.
 
-2-A 애플리케이션 상태는 완료다. 다음 개발 단계는 사용자 요청이 있을 때만 계획된 2-B를 검토한다. 이 도구는 Commit·Push·배포·운영 Firebase·OpenAI 호출을 수행하지 않는다.
+현재 개발 단계와 마지막 실행 결과는 `docs/WORK_STATUS.json`을 따른다. 다음 단계는 사용자 요청에 맞춰 진행한다. 이 도구의 작업 범위는 로컬 파일 읽기, 백업 사본 생성 및 해시 검증이다.

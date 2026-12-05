@@ -10,6 +10,8 @@ if(!import.meta.env.DEV)throw Error('Development-only entry.');
 const app=document.querySelector('#app'),repository=createDemoRepository(),photos=new Map();
 const assignment={id:'',title:'체험에서는 실제 과제를 제출하지 않아요',description:'개인 기록의 작성과 수정을 시험해요.',dueDate:''};
 let active=false,draft=newDraft(),error='',returningToReview=false,photoBusy=false,photoRequest=0,saving=false,recordQuery='',recordFilter='all';
+let photoLoadAbort=null;
+function cancelPhotoLoad(){photoLoadAbort?.abort();photoLoadAbort=null;}
 function page(){const [,role,value,id]=location.hash.split('/');return role==='student'&&['home',...STUDENT_FLOW_PAGES,'records','record','chat'].includes(value)?{name:value,id}:{name:'home',id:''};}
 function go(value){if(location.hash==='#/student/'+value)render();else location.hash='/student/'+value;}
 function toast(value){const node=document.querySelector('#toast');node.textContent=value;node.classList.add('visible');setTimeout(()=>node.classList.remove('visible'),5000);}
@@ -34,7 +36,7 @@ app.addEventListener('click',async event=>{
  if(action==='next-color')advance('emotion');
  if(action==='next-emotion')advance('photo');
  if(action==='next-photo'){if(photoBusy){photoRequest++;photoBusy=false;}advance('write');}
- if(action==='remove-photo'){photoRequest++;photoBusy=false;draft.photo='';draft.photoName='';render();}
+ if(action==='remove-photo'){cancelPhotoLoad();photoRequest++;photoBusy=false;draft.photo='';draft.photoName='';render();}
  if(action==='skip-assist'){returningToReview=false;error='';go('review');}
  if(action==='finish-without-record'){draft=newDraft();returningToReview=false;error='';photoRequest++;photoBusy=false;go('home');}
  if(action==='review-edit'&&STUDENT_FLOW_PAGES.includes(button.dataset.page)){returningToReview=true;error='';go(button.dataset.page);}
@@ -49,10 +51,12 @@ app.addEventListener('change',async event=>{
  if(target.id==='record-filter'){recordFilter=target.value;render();}
  if(target.id==='custom-color'){draft.color=target.value.toUpperCase();draft.colorName='나만의 색';render();}
  if(['photo-file','camera-file'].includes(target.id)&&target.files?.[0]){
+  const file=target.files[0];target.value='';
+  cancelPhotoLoad();const cancellation=new AbortController();photoLoadAbort=cancellation;
   const current=draft,request=++photoRequest;photoBusy=true;
-  try{const photo=await readPhoto(target.files[0]);if(current===draft&&request===photoRequest){Object.assign(draft,photo);render();}}
+  try{const photo=await readPhoto(file,{signal:cancellation.signal});if(current===draft&&request===photoRequest){Object.assign(draft,photo);render();}}
   catch(failure){if(current===draft&&request===photoRequest){error=failure.message;render();}}
-  finally{if(request===photoRequest)photoBusy=false;}
+  finally{if(request===photoRequest){photoBusy=false;photoLoadAbort=null;}}
  }
 });
 app.addEventListener('submit',async event=>{
@@ -66,7 +70,7 @@ app.addEventListener('submit',async event=>{
  catch(failure){error=failure.message;render();}
  finally{saving=false;}
 });
-window.addEventListener('hashchange',()=>{if(page().name!=='photo'&&photoBusy){photoRequest++;photoBusy=false;}render();document.querySelector('#main-content')?.focus({preventScroll:true});});
-window.addEventListener('pagehide',()=>{repository.stop();photos.clear();draft=newDraft();});
+window.addEventListener('hashchange',()=>{if(page().name!=='photo'&&photoBusy){cancelPhotoLoad();photoRequest++;photoBusy=false;}render();document.querySelector('#main-content')?.focus({preventScroll:true});});
+window.addEventListener('pagehide',()=>{cancelPhotoLoad();repository.stop();photos.clear();draft=newDraft();});
 document.querySelector('.skip-link').addEventListener('click',event=>{event.preventDefault();document.querySelector('#main-content')?.focus();});
 render();

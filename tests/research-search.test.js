@@ -93,7 +93,9 @@ test('빈 목록, 다른 주제와 비활성 플래그는 외부 요청 없이 �
  const {handler,calls,quotas,setActive}=setup();
  setActive([researchPaper(1,{topic:'self-understanding'})]);
  const empty=await (await handler(request())).json();
- assert.deepEqual(empty,{status:'no-evidence',sources:[],message:'관련 연구 근거를 확인하지 못했어요.'});
+ const {observation,...studentResult}=empty;
+ assert.deepEqual(studentResult,{status:'no-evidence',sources:[],message:'관련 연구 근거를 확인하지 못했어요.'});
+ assert.ok(observation&&typeof observation==='object');
  assert.equal(calls.length,0);
  assert.equal(quotas.length,0);
  const disabled=setup({env:{...env,RESEARCH_API_ENABLED:'false'}});

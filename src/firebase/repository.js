@@ -7,6 +7,8 @@ export function createFirebaseRepository({db,uid,role,onChange=()=>{},onError=()
  if(!db||!uid||!['student','teacher','admin'].includes(role))throw Error('인증된 사용자 정보가 필요합니다.');
  let stopped=false,classVersion=0,selectedClass='',selectedClassName='',selectedClassActive=false,profile={displayName:''},classList=[],roster=[],currentAssignment=blankAssignment();
  let originals=new Map(),shared=new Map(),submissions=new Map(),activities=new Map(),feedbacks=new Map();
+ let selectedEpoch=0,classOperational=true;
+ const teacherQuery=reference=>selectedEpoch>0?query(reference,where('teacherEpoch','==',selectedEpoch)):reference;
  const rootUnsubs=new Set(),classUnsubs=new Set(),feedbackUnsubs=new Map();
  const sharedTarget=record=>({id:`shared_${record.recordId}`,targetType:'shared',recordId:record.recordId,activityId:'',studentUid:record.authorUid});
  const escapeId=value=>String(value).replace(/%/g,'%25').replace(/\|/g,'%7C');
@@ -23,7 +25,7 @@ export function createFirebaseRepository({db,uid,role,onChange=()=>{},onError=()
  const report=error=>{if(!stopped)onError(error);};
  function stopGroup(group){for(const unsubscribe of group)unsubscribe();group.clear();}
  function stopFeedback(){for(const unsubscribe of feedbackUnsubs.values())unsubscribe();feedbackUnsubs.clear();feedbacks.clear();}
- function clearClass(){classVersion++;stopGroup(classUnsubs);stopFeedback();selectedClass='';selectedClassName='';selectedClassActive=false;roster=[];shared.clear();submissions.clear();activities.clear();currentAssignment=blankAssignment();}
+ function clearClass(){classVersion++;stopGroup(classUnsubs);stopFeedback();selectedClass='';selectedClassName='';selectedClassActive=false;selectedEpoch=0;classOperational=true;roster=[];shared.clear();submissions.clear();activities.clear();currentAssignment=blankAssignment();}
  function watch(target,apply,group,version=null,sensitive=false){
   const ready=new Promise((resolve,reject)=>{
    let initialized=false;
@@ -62,7 +64,9 @@ export function createFirebaseRepository({db,uid,role,onChange=()=>{},onError=()
    const share=shared.get(record.id),messages=[];
    if(share){const feedback=feedbacks.get(sharedTarget(share).id);if(feedback?.text)messages.push(feedback.text);}
    for(const copy of copies){const feedback=feedbacks.get(submissionTarget(copy).id);if(feedback?.text)messages.push(`[수행평가] ${feedback.text}`);}
-  return {...decodeRecordContent(record),studentId:uid,photo:'',photoName:'',shared:Boolean(share),submitted:copies.length>0,feedback:messages.join('\n\n'),submissionSnapshots:copies.map(decodeRecordContent)};
+  const currentShare=Boolean(share)&&(share.teacherEpoch||0)===selectedEpoch;
+  const currentSubmission=copies.some(copy=>(copy.teacherEpoch||0)===selectedEpoch);
+  return {...decodeRecordContent(record),studentId:uid,photo:'',photoName:'',shared:Boolean(share),submitted:copies.length>0,sharedForCurrentTeacher:currentShare,submittedForCurrentTeacher:currentSubmission,needsTeacherConsent:(Boolean(share)||copies.length>0)&&!currentShare&&!currentSubmission,feedback:messages.join('\n\n'),submissionSnapshots:copies.map(decodeRecordContent)};
  }
  function studentViews(){
   return [...originals.values()].map(studentView).sort((a,b)=>b.date.localeCompare(a.date));
@@ -70,10 +74,10 @@ export function createFirebaseRepository({db,uid,role,onChange=()=>{},onError=()
  function teacherViews(){
   if(globalThis.navigator?.onLine===false)return [];
   const make=(record,type)=>{const target=type==='shared'?sharedTarget(record):submissionTarget(record);const feedback=feedbacks.get(target.id);return {...decodeRecordContent(record),id:type==='shared'?`shared:${record.recordId}`:`submission:${encodeURIComponent(record.activityId)}:${encodeURIComponent(record.recordId)}`,sourceId:record.recordId,sourceType:type,activityId:record.activityId||'',studentId:record.authorUid,photo:'',photoName:'',shared:type==='shared',submitted:type==='submission',feedback:feedback?.text||'',feedbackAuthorUid:feedback?.authorUid||'',feedbackEditable:!feedback||feedback.authorUid===uid};};
-  return [...shared.values()].map(record=>make(record,'shared')).concat([...submissions.values()].filter(record=>record.active).map(record=>make(record,'submission'))).sort((a,b)=>b.date.localeCompare(a.date));
+  return [...shared.values()].map(record=>make(record,'shared')).concat([...submissions.values()].filter(record=>record.active).map(record=>make(record,'submission'))).map(record=>({...record,id:selectedEpoch>0?record.id+':epoch:'+selectedEpoch:record.id})).sort((a,b)=>b.date.localeCompare(a.date));
  }
  function views(){return role==='student'?studentViews():role==='teacher'?teacherViews():[];}
- const ownQuery=reference=>role==='student'?query(reference,where('authorUid','==',uid)):reference;
+ const ownQuery=reference=>role==='student'?query(reference,where('authorUid','==',uid)):teacherQuery(reference);
  function fillMap(snapshot){return new Map((snapshot?.docs||[]).map(item=>[item.id,{...item.data(),id:item.id}]));}
  async function loadClass(id){
   clearClass();notify();if(!id)return;
@@ -87,10 +91,22 @@ export function createFirebaseRepository({db,uid,role,onChange=()=>{},onError=()
   const classDocument=await getDocFromServer(doc(db,'classes',id));
   if(stopped||version!==classVersion)return;
   selectedClass=id;selectedClassName=classDocument.data()?.name||enrollment.className||id;
+  selectedEpoch=classDocument.data()?.consentEpoch||0;
+  classOperational=(classDocument.data()?.status||'active')==='active';
+  selectedClassActive=selectedClassActive&&classOperational;
+  if(role==='teacher'&&!classOperational){clearClass();notify();return;}
+  const classReady=watch(doc(db,'classes',id),snapshot=>{
+   if(!snapshot?.exists()){clearClass();notify();return;}
+   const value=snapshot.data();
+   if((value.consentEpoch||0)!==selectedEpoch||(value.status||'active')!==(classOperational?'active':'inactive')){
+    clearClass();notify();
+    void loadClass(id).catch(report);
+   }else{selectedClassName=value.name||enrollment.className||id;notify();}
+  },classUnsubs,version);
   const membershipReady=watch(doc(db,'classes',id,'members',uid),snapshot=>{
    const active=Boolean(snapshot?.exists()&&snapshot.data().status==='active'&&snapshot.data().role===role);
    if(role==='teacher'&&!active){clearClass();notify();report(Error('학급 접근 권한이 변경되었습니다. 관리자에게 배정을 확인해 주세요.'));}
-   else{selectedClassActive=active&&enrollment.status==='active';notify();}
+   else{selectedClassActive=active&&enrollment.status==='active'&&classOperational;notify();}
   },classUnsubs,version);
   const sharedReady=watch(ownQuery(collection(db,'classes',id,'sharedRecords')),snapshot=>{shared=fillMap(snapshot);changed();},classUnsubs,version,true);
   const rosterReady=role==='teacher'?watch(query(collection(db,'classes',id,'members'),where('role','==','student'),where('status','==','active')),snapshot=>{roster=(snapshot?.docs||[]).map((item,index)=>({id:item.id,name:item.data().displayName||'학생',number:item.data().number||index+1}));notify();},classUnsubs,version,true):Promise.resolve();
@@ -99,12 +115,12 @@ export function createFirebaseRepository({db,uid,role,onChange=()=>{},onError=()
   activities=fillMap(activitiesSnapshot);
   const ordered=[...activities.values()].sort((a,b)=>a.id.localeCompare(b.id));
   currentAssignment=ordered.length?{...ordered[0],dueDate:typeof ordered[0].dueDate==='string'?ordered[0].dueDate:''}:blankAssignment();
-  const submissionReady=ordered.map(activity=>watch(role==='student'?query(collection(db,'classes',id,'activities',activity.id,'submissions'),where('authorUid','==',uid)):query(collection(db,'classes',id,'activities',activity.id,'submissions'),where('active','==',true)),snapshot=>{
+  const submissionReady=ordered.map(activity=>watch(role==='student'?query(collection(db,'classes',id,'activities',activity.id,'submissions'),where('authorUid','==',uid)):query(teacherQuery(collection(db,'classes',id,'activities',activity.id,'submissions')),where('active','==',true)),snapshot=>{
    for(const [key,value] of submissions){if(value.activityId===activity.id)submissions.delete(key);}
    for(const item of snapshot?.docs||[])submissions.set(JSON.stringify([activity.id,item.id]),{...item.data(),id:item.id,activityId:activity.id});
    changed();
   },classUnsubs,version,true));
-  await Promise.all([membershipReady,sharedReady,rosterReady,...submissionReady]);notify();
+  await Promise.all([classReady,membershipReady,sharedReady,rosterReady,...submissionReady]);notify();
  }
  async function refresh(){
   if(stopped)return;
@@ -116,12 +132,16 @@ export function createFirebaseRepository({db,uid,role,onChange=()=>{},onError=()
   const membership=await getDocFromServer(doc(db,'classes',id,'members',uid));
   if(stopped||version!==classVersion)return;
   const active=membership.exists()&&membership.data().status==='active'&&membership.data().role===role;
-  if(role==='teacher'&&!active){clearClass();notify();return;}selectedClassActive=active;
+  const metadata=await getDocFromServer(doc(db,'classes',id));
+  if(stopped||version!==classVersion)return;
+  if((metadata.data()?.consentEpoch||0)!==selectedEpoch){await loadClass(id);return;}
+  classOperational=(metadata.data()?.status||'active')==='active';
+  if(role==='teacher'&&(!active||!classOperational)){clearClass();notify();return;}selectedClassActive=active&&classOperational;
   const sharedSnapshot=await getDocsFromServer(ownQuery(collection(db,'classes',id,'sharedRecords')));
   if(stopped||version!==classVersion)return;shared=fillMap(sharedSnapshot);
   const loaded=await Promise.all([...activities.values()].map(async activity=>{
    const reference=collection(db,'classes',id,'activities',activity.id,'submissions');
-   const snapshot=await getDocsFromServer(role==='student'?query(reference,where('authorUid','==',uid)):query(reference,where('active','==',true)));
+   const snapshot=await getDocsFromServer(role==='student'?query(reference,where('authorUid','==',uid)):query(teacherQuery(reference),where('active','==',true)));
    return snapshot.docs.map(item=>({...item.data(),id:item.id,activityId:activity.id}));
   }));
   if(stopped||version!==classVersion)return;
@@ -172,7 +192,7 @@ export function createFirebaseRepository({db,uid,role,onChange=()=>{},onError=()
   const existingShare=shared.get(recordId);
   if(share){
    if(!selectedClassActive&&!existingShare)throw Error('이전 학급에는 새로 공유할 수 없어요. 기존 공유 철회만 가능합니다.');
-   if(selectedClassActive)batch.set(reference,{authorUid:uid,recordId,...content,createdAt:existingShare?.createdAt||now,updatedAt:now});
+   if(selectedClassActive)batch.set(reference,{authorUid:uid,recordId,...content,...(selectedEpoch>0?{teacherEpoch:selectedEpoch}:{}),createdAt:existingShare?.createdAt||now,updatedAt:now});
   }else if(existingShare){
    batch.delete(reference);
   }
@@ -180,13 +200,14 @@ export function createFirebaseRepository({db,uid,role,onChange=()=>{},onError=()
   const existingCopies=[...submissions.values()].filter(item=>item.recordId===recordId);
   if(submit){
    const activityId=currentAssignment.id,copy=existingCopies.find(item=>item.activityId===activityId);
+   if(copy&&(copy.teacherEpoch||0)!==selectedEpoch)throw Error('담당 교사가 변경되어 이전 제출 사본을 다시 공개할 수 없습니다. 새 활동에서 동의해 주세요.');
    const submission=doc(db,'classes',classId,'activities',activityId,'submissions',recordId);
    if(copy&&!copy.active){
     if(!selectedClassActive)throw Error('이전 학급의 제출은 다시 활성화할 수 없어요.');
     batch.update(submission,{active:true,updatedAt:now});
    }else if(!copy&&!existingCopies.some(item=>item.active)){
     if(!selectedClassActive)throw Error('이전 학급에 새로 제출할 수 없어요.');
-    batch.set(submission,{authorUid:uid,recordId,...content,active:true,createdAt:now,updatedAt:now});
+    batch.set(submission,{authorUid:uid,recordId,...content,active:true,...(selectedEpoch>0?{teacherEpoch:selectedEpoch}:{}),createdAt:now,updatedAt:now});
    }
   }else{
    for(const copy of existingCopies.filter(item=>item.active)){
@@ -227,6 +248,7 @@ export function createFirebaseRepository({db,uid,role,onChange=()=>{},onError=()
  }
  return {
   get records(){return stopped?[]:views();},get students(){return stopped||role==='teacher'&&globalThis.navigator?.onLine===false?[]:roster.map(item=>({...item}));},get profile(){return {...profile};},
+  get consentEpoch(){return stopped?0:selectedEpoch;},
   get classes(){return stopped?[]:classList.map(item=>({...item}));},get classId(){return stopped?'':selectedClass;},get className(){return stopped?'':selectedClassName;},get canShare(){return !stopped&&selectedClassActive;},get assignment(){return {...currentAssignment};},
   start,refresh,save,setVisibility,feedback,selectClass:loadClass,
   suspend(){if(role==='teacher'){shared.clear();submissions.clear();feedbacks.clear();roster=[];notify();}},

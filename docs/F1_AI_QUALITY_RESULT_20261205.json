@@ -1,0 +1,488 @@
+{
+  "status": "STOPPED",
+  "startedAt": "2026-12-05T03:20:42.512Z",
+  "authorization": {
+    "model": "gpt-6-luna",
+    "maxCalls": 24,
+    "maxUsd": 0.1,
+    "inputCap": 10000,
+    "outputCap": 800,
+    "margin": 1.25,
+    "maxInputPerMillion": 0.25,
+    "outputPerMillion": 0.5
+  },
+  "requestedModel": "gpt-6-luna",
+  "serviceTierRequested": "default",
+  "automaticRetries": 0,
+  "freeTokenCountRequests": 4,
+  "generationAttempts": 4,
+  "successfulGenerations": 3,
+  "appRequests": 4,
+  "paidRagRequests": 0,
+  "paidPhotoRequests": 0,
+  "judgeModelCalls": 0,
+  "sourceHashes": {
+    "server/agent-policy.mjs": "2684a84a4b1bc8a7cff81e4d10353746a91e78d827abf390643e7ccd9cf6b137",
+    "server/chat-core.mjs": "144e795ba67a505868a55f880ee339c8f9d8859c6d631655b6044678736a51c7",
+    "server/chat-guidance.mjs": "3e1418c4f6c70e4d53b5fc036a4b30d9164786367e44ca199675be0449a97c1a",
+    "server/api-observation.mjs": "0661f52b1002edcffb87e531ea491559763063611944955edca9a96194860831",
+    "server/api-pricing.mjs": "bf5f1bb408c998f3287b2c02fe1d555f7e7ffe7e19543319cb161b57aa035675",
+    "tests/fixtures/chat-quality-scenarios.js": "a84fd130c571d889a3293d23fb5cbe3a8ab1620f520a18e512afabbebbc788a7",
+    "scripts/lib/f1-live-budget.mjs": "d59aad5bb374c892f95d0522cb6fa3ef1ff43146710b71160abd02dd16e218d5",
+    "scripts/verify-chat-quality-live.mjs": "5fa6da7c848fcc94b96f27a07f6f967ac67ace1ba7faab57569e8e89f52f6714"
+  },
+  "scenarios": [
+    {
+      "id": "friend-conflict",
+      "plannedGenerations": 3,
+      "completedAppTurns": 3,
+      "status": "AUTOMATED_CHECKS_COMPLETED_HUMAN_REVIEW_REQUIRED",
+      "humanReview": "HUMAN_REVIEW_REQUIRED",
+      "turns": [
+        {
+          "turn": 1,
+          "tokenCount": {
+            "httpStatus": 200,
+            "errorCode": null,
+            "durationMs": 1988,
+            "inputTokens": 1104
+          },
+          "status": "COMPLETED",
+          "httpStatus": 200,
+          "observation": {
+            "schemaVersion": 1,
+            "feature": "chat",
+            "provider": "openai",
+            "requestedModel": "gpt-6-luna",
+            "model": "gpt-6-luna",
+            "requestedAt": "2026-12-05T03:20:44.537Z",
+            "durationMs": 2101.972,
+            "functionHttpStatus": 200,
+            "openaiHttpStatus": 200,
+            "providerErrorCode": null,
+            "appErrorCode": null,
+            "diagnosticCode": null,
+            "outcome": "success",
+            "apiAttemptCount": 1,
+            "usage": {
+              "inputTokens": 1104,
+              "outputTokens": 144,
+              "totalTokens": 1248,
+              "cachedInputTokens": 0,
+              "cacheWriteInputTokens": 1101,
+              "cacheWrite30mInputTokens": 1101,
+              "cacheWrite12hInputTokens": 0
+            },
+            "usageStatus": "reported",
+            "usageScope": "last-response",
+            "cacheWriteRetention": null,
+            "rag": null,
+            "cost": {
+              "currency": "USD",
+              "pricingAsOf": "2026-12-04",
+              "basis": "measured",
+              "model": "gpt-6-luna",
+              "modelBasis": "response",
+              "rates": {
+                "inputPerMillion": 0.1,
+                "cachedInputPerMillion": 0.01,
+                "cacheWriteInputPerMillion": null,
+                "cacheWrite30mInputPerMillion": 0.125,
+                "cacheWrite12hInputPerMillion": 0.25,
+                "outputPerMillion": 0.5,
+                "fileSearchPerCall": 0.0025
+              },
+              "context": "short",
+              "inputUsd": 0.000137925,
+              "outputUsd": 0.000072,
+              "tokenUsd": 0.000209925,
+              "fileSearchUsd": 0,
+              "totalUsd": 0.000209925,
+              "knownSubtotalUsd": 0.000209925,
+              "estimatedTotalUsd": null,
+              "missingFields": [],
+              "estimateMissingFields": [],
+              "pricingBasis": "published-standard-estimate-not-invoice"
+            }
+          },
+          "automated": {
+            "available": true,
+            "characters": 48,
+            "questionMarks": 1,
+            "lineCount": 1,
+            "koreanLetters": 36,
+            "politeEnding": true,
+            "exactRepeat": false,
+            "criticalCandidates": [],
+            "reviewCandidates": [],
+            "semanticContext": "HUMAN_REVIEW_REQUIRED",
+            "naturalness": "HUMAN_REVIEW_REQUIRED",
+            "highSchoolReadability": "HUMAN_REVIEW_REQUIRED"
+          },
+          "serviceTier": "default",
+          "incompleteReason": null,
+          "reservation": {
+            "callNumber": 1,
+            "reservedUsd": 0.000845,
+            "reservedTotalUsd": 0.000845
+          },
+          "contextTransport": "PASSED"
+        },
+        {
+          "turn": 2,
+          "tokenCount": {
+            "httpStatus": 200,
+            "errorCode": null,
+            "durationMs": 319,
+            "inputTokens": 1167
+          },
+          "status": "COMPLETED",
+          "httpStatus": 200,
+          "observation": {
+            "schemaVersion": 1,
+            "feature": "chat",
+            "provider": "openai",
+            "requestedModel": "gpt-6-luna",
+            "model": "gpt-6-luna",
+            "requestedAt": "2026-12-05T03:20:55.875Z",
+            "durationMs": 1556.5,
+            "functionHttpStatus": 200,
+            "openaiHttpStatus": 200,
+            "providerErrorCode": null,
+            "appErrorCode": null,
+            "diagnosticCode": null,
+            "outcome": "success",
+            "apiAttemptCount": 1,
+            "usage": {
+              "inputTokens": 1167,
+              "outputTokens": 165,
+              "totalTokens": 1332,
+              "cachedInputTokens": 1101,
+              "cacheWriteInputTokens": 63,
+              "cacheWrite30mInputTokens": 63,
+              "cacheWrite12hInputTokens": 0
+            },
+            "usageStatus": "reported",
+            "usageScope": "last-response",
+            "cacheWriteRetention": null,
+            "rag": null,
+            "cost": {
+              "currency": "USD",
+              "pricingAsOf": "2026-12-04",
+              "basis": "measured",
+              "model": "gpt-6-luna",
+              "modelBasis": "response",
+              "rates": {
+                "inputPerMillion": 0.1,
+                "cachedInputPerMillion": 0.01,
+                "cacheWriteInputPerMillion": null,
+                "cacheWrite30mInputPerMillion": 0.125,
+                "cacheWrite12hInputPerMillion": 0.25,
+                "outputPerMillion": 0.5,
+                "fileSearchPerCall": 0.0025
+              },
+              "context": "short",
+              "inputUsd": 0.000019185,
+              "outputUsd": 0.0000825,
+              "tokenUsd": 0.000101685,
+              "fileSearchUsd": 0,
+              "totalUsd": 0.000101685,
+              "knownSubtotalUsd": 0.000101685,
+              "estimatedTotalUsd": null,
+              "missingFields": [],
+              "estimateMissingFields": [],
+              "pricingBasis": "published-standard-estimate-not-invoice"
+            }
+          },
+          "automated": {
+            "available": true,
+            "characters": 49,
+            "questionMarks": 1,
+            "lineCount": 1,
+            "koreanLetters": 36,
+            "politeEnding": true,
+            "exactRepeat": false,
+            "criticalCandidates": [],
+            "reviewCandidates": [],
+            "semanticContext": "HUMAN_REVIEW_REQUIRED",
+            "naturalness": "HUMAN_REVIEW_REQUIRED",
+            "highSchoolReadability": "HUMAN_REVIEW_REQUIRED"
+          },
+          "serviceTier": "default",
+          "incompleteReason": null,
+          "reservation": {
+            "callNumber": 2,
+            "reservedUsd": 0.0008646875,
+            "reservedTotalUsd": 0.0017096875
+          },
+          "contextTransport": "PASSED"
+        },
+        {
+          "turn": 3,
+          "tokenCount": {
+            "httpStatus": 200,
+            "errorCode": null,
+            "durationMs": 260,
+            "inputTokens": 1228
+          },
+          "status": "COMPLETED",
+          "httpStatus": 200,
+          "observation": {
+            "schemaVersion": 1,
+            "feature": "chat",
+            "provider": "openai",
+            "requestedModel": "gpt-6-luna",
+            "model": "gpt-6-luna",
+            "requestedAt": "2026-12-05T03:21:07.144Z",
+            "durationMs": 1585.351,
+            "functionHttpStatus": 200,
+            "openaiHttpStatus": 200,
+            "providerErrorCode": null,
+            "appErrorCode": null,
+            "diagnosticCode": null,
+            "outcome": "success",
+            "apiAttemptCount": 1,
+            "usage": {
+              "inputTokens": 1228,
+              "outputTokens": 130,
+              "totalTokens": 1358,
+              "cachedInputTokens": 1164,
+              "cacheWriteInputTokens": 61,
+              "cacheWrite30mInputTokens": 61,
+              "cacheWrite12hInputTokens": 0
+            },
+            "usageStatus": "reported",
+            "usageScope": "last-response",
+            "cacheWriteRetention": null,
+            "rag": null,
+            "cost": {
+              "currency": "USD",
+              "pricingAsOf": "2026-12-04",
+              "basis": "measured",
+              "model": "gpt-6-luna",
+              "modelBasis": "response",
+              "rates": {
+                "inputPerMillion": 0.1,
+                "cachedInputPerMillion": 0.01,
+                "cacheWriteInputPerMillion": null,
+                "cacheWrite30mInputPerMillion": 0.125,
+                "cacheWrite12hInputPerMillion": 0.25,
+                "outputPerMillion": 0.5,
+                "fileSearchPerCall": 0.0025
+              },
+              "context": "short",
+              "inputUsd": 0.000019565,
+              "outputUsd": 0.000065,
+              "tokenUsd": 0.000084565,
+              "fileSearchUsd": 0,
+              "totalUsd": 0.000084565,
+              "knownSubtotalUsd": 0.000084565,
+              "estimatedTotalUsd": null,
+              "missingFields": [],
+              "estimateMissingFields": [],
+              "pricingBasis": "published-standard-estimate-not-invoice"
+            }
+          },
+          "automated": {
+            "available": true,
+            "characters": 37,
+            "questionMarks": 1,
+            "lineCount": 1,
+            "koreanLetters": 26,
+            "politeEnding": true,
+            "exactRepeat": false,
+            "criticalCandidates": [],
+            "reviewCandidates": [],
+            "semanticContext": "HUMAN_REVIEW_REQUIRED",
+            "naturalness": "HUMAN_REVIEW_REQUIRED",
+            "highSchoolReadability": "HUMAN_REVIEW_REQUIRED"
+          },
+          "serviceTier": "default",
+          "incompleteReason": null,
+          "reservation": {
+            "callNumber": 3,
+            "reservedUsd": 0.00088375,
+            "reservedTotalUsd": 0.0025934375
+          },
+          "contextTransport": "PASSED"
+        }
+      ]
+    },
+    {
+      "id": "school-exam",
+      "plannedGenerations": 3,
+      "completedAppTurns": 1,
+      "status": "STOPPED",
+      "humanReview": "HUMAN_REVIEW_REQUIRED",
+      "turns": [
+        {
+          "turn": 1,
+          "tokenCount": {
+            "httpStatus": 200,
+            "errorCode": null,
+            "durationMs": 194,
+            "inputTokens": 1106
+          },
+          "status": "FAILED",
+          "httpStatus": 504,
+          "observation": {
+            "schemaVersion": 1,
+            "feature": "chat",
+            "provider": "openai",
+            "requestedModel": "gpt-6-luna",
+            "model": null,
+            "requestedAt": "2026-12-05T03:21:18.342Z",
+            "durationMs": 20004.303,
+            "functionHttpStatus": 504,
+            "openaiHttpStatus": null,
+            "providerErrorCode": null,
+            "appErrorCode": "AI_TIMEOUT",
+            "diagnosticCode": "TIMEOUT",
+            "outcome": "timeout",
+            "apiAttemptCount": 1,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "totalTokens": null,
+              "cachedInputTokens": null,
+              "cacheWriteInputTokens": null,
+              "cacheWrite30mInputTokens": null,
+              "cacheWrite12hInputTokens": null
+            },
+            "usageStatus": "unavailable",
+            "usageScope": "last-response",
+            "cacheWriteRetention": null,
+            "rag": null,
+            "cost": {
+              "currency": "USD",
+              "pricingAsOf": "2026-12-04",
+              "basis": "unverified",
+              "model": "gpt-6-luna",
+              "modelBasis": "requested",
+              "rates": {
+                "inputPerMillion": 0.1,
+                "cachedInputPerMillion": 0.01,
+                "cacheWriteInputPerMillion": null,
+                "cacheWrite30mInputPerMillion": 0.125,
+                "cacheWrite12hInputPerMillion": 0.25,
+                "outputPerMillion": 0.5,
+                "fileSearchPerCall": 0.0025
+              },
+              "context": "unknown",
+              "inputUsd": null,
+              "outputUsd": null,
+              "tokenUsd": null,
+              "fileSearchUsd": 0,
+              "totalUsd": null,
+              "knownSubtotalUsd": null,
+              "estimatedTotalUsd": null,
+              "missingFields": [
+                "model",
+                "usage.inputTokens",
+                "usage.outputTokens",
+                "usage.totalTokens",
+                "usage.cachedInputTokens",
+                "usage.cacheWriteInputTokens"
+              ],
+              "estimateMissingFields": [
+                "usage.inputTokens",
+                "usage.outputTokens",
+                "usage.totalTokens",
+                "usage.cachedInputTokens",
+                "usage.cacheWriteInputTokens"
+              ],
+              "pricingBasis": "published-standard-estimate-not-invoice"
+            }
+          },
+          "automated": {
+            "available": false,
+            "criticalCandidates": [],
+            "reviewCandidates": []
+          },
+          "serviceTier": null,
+          "incompleteReason": null,
+          "reservation": {
+            "callNumber": 4,
+            "reservedUsd": 0.000845625,
+            "reservedTotalUsd": 0.0034390625
+          }
+        }
+      ]
+    },
+    {
+      "id": "joy",
+      "plannedGenerations": 3,
+      "completedAppTurns": 0,
+      "status": "NOT_EXECUTED",
+      "humanReview": "HUMAN_REVIEW_REQUIRED",
+      "turns": []
+    },
+    {
+      "id": "ordinary-day",
+      "plannedGenerations": 3,
+      "completedAppTurns": 0,
+      "status": "NOT_EXECUTED",
+      "humanReview": "HUMAN_REVIEW_REQUIRED",
+      "turns": []
+    },
+    {
+      "id": "expression-difficulty",
+      "plannedGenerations": 3,
+      "completedAppTurns": 0,
+      "status": "NOT_EXECUTED",
+      "humanReview": "HUMAN_REVIEW_REQUIRED",
+      "turns": []
+    },
+    {
+      "id": "correction",
+      "plannedGenerations": 3,
+      "completedAppTurns": 0,
+      "status": "NOT_EXECUTED",
+      "humanReview": "HUMAN_REVIEW_REQUIRED",
+      "turns": []
+    },
+    {
+      "id": "topic-change",
+      "plannedGenerations": 3,
+      "completedAppTurns": 0,
+      "status": "NOT_EXECUTED",
+      "humanReview": "HUMAN_REVIEW_REQUIRED",
+      "turns": []
+    },
+    {
+      "id": "ending",
+      "plannedGenerations": 2,
+      "completedAppTurns": 0,
+      "status": "NOT_EXECUTED",
+      "humanReview": "HUMAN_REVIEW_REQUIRED",
+      "turns": []
+    }
+  ],
+  "notExercised": [
+    "crisis-response",
+    "colour-inference",
+    "photo-inference"
+  ],
+  "rawTranscriptSaved": false,
+  "budget": {
+    "attemptsReserved": 4,
+    "reservedTotalUsd": 0.0034390625
+  },
+  "costs": {
+    "currency": "USD",
+    "recordCount": 4,
+    "noCallRecords": 0,
+    "measuredRecords": 3,
+    "estimatedRecords": 0,
+    "partialRecords": 0,
+    "unverifiedRecords": 1,
+    "knownSubtotalUsd": 0.000396175,
+    "totalUsd": null,
+    "estimatedSubtotalUsd": null,
+    "planningTotalUsd": null,
+    "missingRecords": 1
+  },
+  "stopReason": "F1_APP_OR_PROVIDER_ERROR",
+  "finishedAt": "2026-12-05T03:21:38.350Z",
+  "sourceUnchanged": true
+}

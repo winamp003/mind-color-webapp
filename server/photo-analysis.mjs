@@ -1,5 +1,6 @@
 import jpeg from 'jpeg-js';
 import {ChatError,minimizeText} from './chat-core.mjs';
+import {createApiObservation} from './api-observation.mjs';
 
 const MAX_BODY_BYTES=1_800_100;
 const MAX_IMAGE_BYTES=1_350_000;
@@ -53,6 +54,41 @@ async function readBody(request){
  catch{throw new ChatError(400,'INVALID_REQUEST');}
 }
 
+function jpegFrame(bytes){
+ let offset=2,frame=null,scanned=false,inScan=false;
+ while(offset<bytes.length){
+  if(inScan){
+   while(offset<bytes.length){
+    if(bytes[offset]!==0xff){offset++;continue;}
+    const markerStart=offset;while(offset<bytes.length&&bytes[offset]===0xff)offset++;
+    if(offset>=bytes.length)throw Error();
+    const marker=bytes[offset++];
+    if(marker===0x00||marker>=0xd0&&marker<=0xd7)continue;
+    offset=markerStart;inScan=false;break;
+   }
+   if(inScan)throw Error();
+  }
+  if(bytes[offset++]!==0xff)throw Error();
+  while(offset<bytes.length&&bytes[offset]===0xff)offset++;
+  if(offset>=bytes.length)throw Error();
+  const marker=bytes[offset++];
+  if(marker===0xd9){if(!frame||!scanned||offset!==bytes.length)throw Error();return frame;}
+  if(marker===0x00||marker===0xd8||marker>=0xd0&&marker<=0xd7)throw Error();
+  if(marker===0x01)continue;
+  if(offset+2>bytes.length)throw Error();
+  const length=bytes.readUInt16BE(offset);if(length<2||offset+length>bytes.length)throw Error();
+  if([0xc0,0xc1,0xc2].includes(marker)){
+   if(frame||length<8)throw Error();
+   const height=bytes.readUInt16BE(offset+3),width=bytes.readUInt16BE(offset+5),components=bytes[offset+7];
+   if(bytes[offset+2]!==8||![1,3,4].includes(components)||length!==8+3*components||width<1||height<1||width>MAX_IMAGE_SIDE||height>MAX_IMAGE_SIDE||width*height>1_210_000)throw Error();
+   frame={width,height};
+  }
+  if(marker===0xda){if(!frame||length<6)throw Error();scanned=true;inScan=true;}
+  offset+=length;
+ }
+ throw Error();
+}
+
 function validatedImage(image){
  try{
   if(typeof image!=='string'||!image.startsWith(DATA_URL_PREFIX)||image.length>1_800_000)throw Error();
@@ -60,10 +96,11 @@ function validatedImage(image){
   const bytes=Buffer.from(source,'base64');
   if(bytes.length<4||bytes.length>MAX_IMAGE_BYTES||bytes.toString('base64')!==source||
     bytes.readUInt16BE(0)!==0xffd8||bytes.readUInt16BE(bytes.length-2)!==0xffd9)throw Error();
+  const frame=jpegFrame(bytes);
   const {width,height,data}=jpeg.decode(bytes,{
    useTArray:true,formatAsRGBA:true,tolerantDecoding:false,maxResolutionInMP:1.21,maxMemoryUsageInMB:32,
   });
-  if(width<1||height<1||width>MAX_IMAGE_SIDE||height>MAX_IMAGE_SIDE||data.length!==width*height*4)throw Error();
+  if(width!==frame.width||height!==frame.height||data.length!==width*height*4)throw Error();
   // A fresh encode uses pixel data only and drops EXIF, comments and file names.
   const sanitized=Buffer.from(jpeg.encode({width,height,data},78).data);
   if(sanitized.length>MAX_IMAGE_BYTES)throw Error();
@@ -85,32 +122,62 @@ function readDescription(result){
  }catch{throw new ChatError(502,'INVALID_AI_OUTPUT');}
 }
 
-async function analyzeImage({env,image,signal,fetchImpl}){
+async function analyzeImage({env,image,signal,fetchImpl,timeoutMs,observation}){
  const model=env.OPENAI_MODEL?.trim()||'gpt-6-luna';
  const input=[{role:'user',content:[{type:'input_image',image_url:image,detail:'low'}]}];
+ const timeout=AbortSignal.timeout(timeoutMs),combined=AbortSignal.any([signal,timeout]);
+ function active(){
+  if(!combined.aborted)return;
+  const cancelled=signal.aborted;
+  observation.recordFailure({name:cancelled?'AbortError':'TimeoutError'});
+  observation.setOutcome(cancelled?'cancelled':'timeout');
+  throw new ChatError(502,'AI_UNAVAILABLE');
+ }
+ async function bounded(pending){
+  let stop;
+  const aborted=new Promise((_,reject)=>{stop=()=>{try{active();}catch(error){reject(error);}};combined.addEventListener('abort',stop,{once:true});if(combined.aborted)stop();});
+  try{return await Promise.race([pending,aborted]);}
+  finally{combined.removeEventListener('abort',stop);}
+ }
  let response;
+ active();
  try{
-  response=await fetchImpl('https://api.openai.com/v1/responses',{
+  observation.startAttempt();
+  response=await bounded(fetchImpl('https://api.openai.com/v1/responses',{
    method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+env.OPENAI_API_KEY.trim()},
-   redirect:'error',signal:AbortSignal.any([signal,AbortSignal.timeout(20_000)]),
+   redirect:'error',signal:combined,
    body:JSON.stringify({
     model,instructions:observationInstructions,input,store:false,max_output_tokens:240,
     ...(/^gpt-6-luna(?:$|-)/.test(model)?{reasoning:{effort:'none'}}:{}),
     text:{format:{type:'json_schema',name:'photo_observation',strict:true,
       schema:{type:'object',properties:{description:{type:'string'}},required:['description'],additionalProperties:false}}},
    }),
-  });
- }catch{throw new ChatError(502,'AI_UNAVAILABLE');}
- if(response.status===429)throw new ChatError(429,'AI_RATE_LIMIT');
- if(!response.ok)throw new ChatError(response.status===401||response.status===403||response.status===404?503:502,'AI_UNAVAILABLE');
- const result=await response.json().catch(()=>null);
- return readDescription(result);
+  }));
+ }catch(error){if(!(error instanceof ChatError))observation.recordFailure(error);active();throw new ChatError(502,'AI_UNAVAILABLE');}
+ observation.recordHttp(response.status);
+ active();
+ const parsed=Promise.resolve().then(()=>response.json()).then(value=>{observation.recordResult(value);return value;},error=>{
+  active();if(error?.name==='SyntaxError')return null;observation.recordFailure(error);throw new ChatError(502,'AI_UNAVAILABLE');
+ });
+ const result=await bounded(parsed);
+ if(!response.ok){
+  observation.recordFailure({status:response.status,code:result?.error?.code||result?.error?.type});
+  active();
+  if(response.status===429)throw new ChatError(429,'AI_RATE_LIMIT');
+  throw new ChatError(response.status===401||response.status===403||response.status===404?503:502,'AI_UNAVAILABLE');
+ }
+ active();
+ try{return readDescription(result);}
+ catch(error){observation.setDiagnostic('INVALID_AI_OUTPUT');throw error;}
 }
 
-export function createPhotoAnalysisHandler({verifyToken,consumeQuota,fetchImpl,env=process.env}){
+export function createPhotoAnalysisHandler({verifyToken,consumeQuota,fetchImpl,env=process.env,providerTimeoutMs=20_000}){
+ if(!Number.isSafeInteger(providerTimeoutMs)||providerTimeoutMs<1||providerTimeoutMs>20_000)throw Error('Invalid photo provider timeout.');
  return async request=>{
+  const observation=createApiObservation('photo-analysis',{requestedModel:env.OPENAI_MODEL?.trim()||'gpt-6-luna'});
+  const respond=(status,data,headers={})=>reply(status,{...data,observation:observation.finish(status,{appErrorCode:data.error?.code||null})},headers);
   try{
-   if(request.method!=='POST')return reply(405,{error:{code:'INVALID_REQUEST',message:notices.INVALID_REQUEST}},{Allow:'POST'});
+   if(request.method!=='POST')return respond(405,{error:{code:'INVALID_REQUEST',message:notices.INVALID_REQUEST}},{Allow:'POST'});
    if(request.headers.get('origin')!==new URL(request.url).origin||request.headers.get('sec-fetch-site')==='cross-site')throw new ChatError(403,'FORBIDDEN');
    const token=request.headers.get('authorization')?.match(/^Bearer ([A-Za-z0-9._-]{1,5000})$/)?.[1];
    if(!token)throw new ChatError(401,'AUTH_REQUIRED');
@@ -124,13 +191,19 @@ export function createPhotoAnalysisHandler({verifyToken,consumeQuota,fetchImpl,e
    if(body.consent!==true)throw new ChatError(400,'CONSENT_REQUIRED');
    if(!env.OPENAI_API_KEY?.trim())throw new ChatError(503,'NOT_CONFIGURED');
    const image=validatedImage(body.image);
-   await consumeQuota(identity.uid);
+   await consumeQuota(identity.uid,undefined,identity);
    if(request.signal.aborted)throw new ChatError(502,'AI_UNAVAILABLE');
-   const description=await analyzeImage({env,image,signal:request.signal,fetchImpl:fetchImpl||globalThis.fetch});
-   return reply(200,{description});
+   const description=await analyzeImage({env,image,signal:request.signal,fetchImpl:fetchImpl||globalThis.fetch,timeoutMs:providerTimeoutMs,observation});
+   let current;
+   try{current=await verifyToken(token);}
+   catch(error){throw error instanceof ChatError?error:new ChatError(401,'AUTH_REQUIRED');}
+   if(current?.uid!==identity.uid||current.role!=='student')throw new ChatError(403,'FORBIDDEN');
+   if(request.signal.aborted)throw new ChatError(502,'AI_UNAVAILABLE');
+   return respond(200,{description});
   }catch(error){
-   if(error instanceof ChatError&&Object.hasOwn(notices,error.code))return reply(error.status,{error:{code:error.code,message:notices[error.code]}});
-   return reply(503,{error:{code:'SERVER_UNAVAILABLE',message:notices.SERVER_UNAVAILABLE}});
+   if(request.signal.aborted){observation.recordFailure({name:'AbortError'});observation.setOutcome('cancelled');}
+   if(error instanceof ChatError&&Object.hasOwn(notices,error.code))return respond(error.status,{error:{code:error.code,message:notices[error.code]}});
+   return respond(503,{error:{code:'SERVER_UNAVAILABLE',message:notices.SERVER_UNAVAILABLE}});
   }
  };
 }

@@ -2,6 +2,11 @@ import './style.css';
 import {createAdminController} from './admin.js';
 import {createAdminDirectoryController} from './admin-directory.js';
 import {renderAdminDirectory} from './views/admin-directory.js';
+import {createAccountManagementController} from './account-management.js';
+import {renderAccountManagement, syncAccountManagementDialog} from './views/account-management.js';
+import {createClassManagementController,bindClassManagement} from './class-management.js';
+import {renderClassManagement,syncClassManagementDialog} from './views/class-management.js';
+import {observeAccountSession} from './firebase/account-session.js';
 import {createStudentStartController} from './student-start.js';
 import {createChatController,normalizeExpressionContext} from './chat.js';
 import {createPhotoAnalysisController} from './photo-analysis.js';
@@ -26,6 +31,7 @@ import {deletePrivateRecord} from './record-delete.js';
 let firebase = { status: 'restoring' };
 let session = { user: null, role: null, status: 'restoring' };
 let authSession = null;
+let accountSession = null;
 let repository = null;
 let sessionVersion = 0;
 let loginBusy = false;
@@ -58,6 +64,7 @@ let recordQuery = '';
 let toastTimeout;
 let photoBusy = false;
 let photoRequest = 0;
+let photoLoadAbort = null;
 const app = document.querySelector('#app');
 const getStudentToken=async()=>{
  if(!session.user||session.role!=='student')throw Error('학생 계정으로 로그인해 주세요.');
@@ -76,6 +83,8 @@ const getAdminToken=async()=>{
 const onAdminChange=()=>{if(session.role==='admin')renderPreservingFocus();};
 function denyAdminAccess(fromDirectory=false){
  adminDirectoryDenied=true;admin.reset();researchAdmin.reset();
+ accountManagement.reset();
+ classManagement.reset();
  if(!fromDirectory)adminDirectory.reset();
  renderPreservingFocus();
 }
@@ -90,6 +99,35 @@ const adminDirectory=createAdminDirectoryController({
   renderPreservingFocus();
  },
 });
+const accountManagement = createAccountManagementController({
+ getToken: getAdminToken,
+ onChange: onAdminChange,
+ onAccessDenied: () => denyAdminAccess(),
+ onApplied: () => {
+   if(session.role==='admin'&&!adminDirectoryDenied){
+     void adminDirectory.load({refresh:true});
+     void admin.load();
+   }
+ },
+});
+function accountManagementAvailable(){
+ return firebase.emulator || import.meta.env.VITE_ACCOUNT_MANAGEMENT_ENABLED==='true';
+}
+const classManagement=createClassManagementController({getToken:getAdminToken,onChange:onAdminChange,onAccessDenied:()=>denyAdminAccess(),onApplied:()=>{void adminDirectory.load({refresh:true});}});
+function classManagementAvailable(){return firebase.emulator||import.meta.env.VITE_CLASS_MANAGEMENT_ENABLED==='true';}
+bindClassManagement(app,classManagement);
+function startAuthSession(){
+ accountSession?.stop();
+ const checkAccess=accountManagementAvailable();
+ accountSession=checkAccess?observeAccountSession(firebase.db,acceptSession):null;
+ return observeSession(firebase.auth,accountSession?.accept||acceptSession,{includeAccess:checkAccess});
+}
+function renderAdminUserManagement(){
+ const enabled=accountManagementAvailable();
+ return renderAdminDirectory(adminDirectory.state,{manage:enabled,currentUid:session.user.uid})+
+   (enabled?renderAccountManagement(accountManagement.state):'')+
+   (classManagementAvailable()?renderClassManagement(classManagement.state):'');
+}
 function renderAdminAccessDenied(){
  return `<section class="panel"><h1>운영자 권한을 확인해 주세요</h1><p class="access-note access-error" role="alert">${esc(adminDirectory.state.error||'현재 관리자 권한을 확인할 수 없어 사용자 정보를 숨겼습니다.')}</p><button class="button secondary" data-action="directory-reload" ${adminDirectory.state.loading?'disabled':''}>관리자 권한 다시 확인</button></section>`;
 }
@@ -128,6 +166,7 @@ function changeAiConsent(kind,checked){
  renderPreservingFocus();
 }
 function discardPhotoLoad(){
+ photoLoadAbort?.abort();photoLoadAbort=null;
  if(photoBusy){photoRequest++;photoBusy=false;}
 }
 function finishDraft(){
@@ -176,7 +215,7 @@ function render(focusMain = false) {
   const assignment=repository?.assignment?.id?repository.assignment:emptyAssignment;
   const profileName=repository?.profile?.displayName || session.user.displayName || '학생';
   const className=repository?.className || repository?.classes?.find(item=>item.id===repository.classId)?.className || '학급 배정 없음';
-  const classNotice=session.role==='student'&&!repository?.classId&&!dataLoading&&!dataError?'<p class="access-note" id="class-pending-note">학급 미배정 · 개인 기록부터 시작해요. 학급·반·번호는 나중에 관리자가 배정해요. 공유와 제출은 학급 배정 후 직접 동의할 때만 가능해요.</p>':'';
+  const classNotice=(session.role==='student'&&!repository?.classId&&!dataLoading&&!dataError?'<p class="access-note" id="class-pending-note">학급 미배정 · 개인 기록부터 시작해요. 학급·반·번호는 나중에 관리자가 배정해요. 공유와 제출은 학급 배정 후 직접 동의할 때만 가능해요.</p>':'')+(session.role==='student'&&repository?.consentEpoch>0?'<p class="access-note">담당 교사 변경 전의 기록은 새 교사에게 자동으로 공개되지 않아요. 공유·제출 관리에서 현재 교사에게 공유할지 다시 확인해 주세요. 이전 제출 사본은 그대로 보존되며 새 활동에서 따로 제출할 수 있어요.</p>':'');
   const classPicker=repository?.classes?.length?`<label class="class-selector" for="class-selector"><span>승인된 학급</span><select id="class-selector">${repository.classes.map(item=>`<option value="${esc(item.id || item.classId)}" ${(item.id || item.classId)===repository.classId?'selected':''}>${esc(item.className || item.name || item.id || item.classId)}${item.status==="inactive"?" · 이전 학급(철회 가능)":""}</option>`).join('')}</select></label>`:'';
   const {role,page,id}=route();
   const isTeacher=role==='teacher';
@@ -186,8 +225,12 @@ function render(focusMain = false) {
   const nav=isAdmin?[]:isTeacher?[['overview','users','학급 현황'],['shared','share','공유한 기록'],['submissions','clipboard','수행평가 제출물'],['feedback','chat','피드백']]:[['home','home','홈'],['color','pen','마음 기록하기'],['records','book','나의 기록'],['chat','chat','마음 대화'],['settings','lock','개인정보와 AI']];
   const flow=STUDENT_FLOW_PAGES.includes(page);
   const activePage=!isTeacher && flow?'color':['record','sharing'].includes(page)?'records':page;
-  app.innerHTML=`<header class="topbar"><a class="brand" href="#/${role}/${isTeacher?'overview':'home'}"><span class="brand-symbol">${flower()}</span><span>오늘의 마음색<small>나를 알아가는 작은 기록</small></span></a><div class="header-right"><span class="account-role">${isAdmin?'운영자':isTeacher?'교사':'학생'}</span><span class="account-identity">${esc(session.user.email || '')}</span><button class="button secondary small google-link-button" data-action="google-link" ${providerBusy||hasGoogleProvider(session.user)?'disabled':''}>${providerBusy?'Google 연결 중…':hasGoogleProvider(session.user)?'Google 연결됨':'Google 계정 연결'}</button><button class="button secondary small" data-action="logout" ${providerBusy?'disabled':''}>로그아웃</button></div></header><div class="app-layout"><aside class="sidebar"><div class="class-label"><span class="class-icon">${icon(isTeacher?'users':'sun')}</span><div><strong>${esc(className)}</strong><span>${isAdmin?"운영자 공간":isTeacher?"교사 공간":esc(profileName)}</span></div></div><p class="nav-label">${isTeacher?'함께 살펴보기':'나의 마음 공간'}</p><nav class="main-nav" aria-label="${isTeacher?'교사':'학생'} 메뉴">${nav.map(([path,glyph,label])=>`<a href="#/${role}/${path}" class="nav-item ${activePage===path?'active':''}" ${activePage===path?'aria-current="page"':''}>${icon(glyph)}<span>${label}</span>${activePage===path?'<span class="nav-active-dot"></span>':''}</a>`).join('')}</nav><div class="sidebar-bottom"><div class="sidebar-message">${icon('leaf')}<p>${isTeacher?'판단보다 경청으로,<br>학생의 표현을 만나요.':'어떤 마음이든 괜찮아요.<br>있는 그대로의 나를 만나요.'}</p></div><button class="help-button" data-action="guide">${icon('info')}마음색 이용 안내</button><span class="sidebar-version">마음색 · 첫 번째 이야기</span></div></aside><div class="workspace"><div class="workspace-topline"><span>${isTeacher?'선생님의 교실':'나의 작은 마음 정원'}</span><span>${formatDate(dateKey(),true)}</span></div><main id="main-content" tabindex="-1">${providerFeedback}${privacyNotice}${classNotice}${classPicker}${dataError?`<p class="access-note access-error" role="alert">${esc(dataError)}</p>`:''}${dataLoading?'<p class="access-note" role="status">승인된 기록을 불러오고 있어요.</p>':''}${role==="student"&&page==="chat"?renderChat(chat.state,{referencePanel:renderResearch(research.state)}):role==="student"&&page==="settings"?renderAiConsentSettings(consent):isAdmin?(adminDirectoryDenied?renderAdminAccessDenied():renderAdmin(session.user,admin.state,renderAdminDirectory(adminDirectory.state))+renderResearchAdmin(researchAdmin.state)):dataLoading?'<section class="panel empty-state"><h1>기록을 준비하고 있어요</h1><p class="muted">인증된 사용자와 승인된 학급 정보를 확인하고 있어요.</p></section>':isTeacher&&!repository?.classId?'<section class="panel empty-state"><h1>승인된 학급이 없어요</h1><p class="muted">관리자에게 교사 배정을 요청해 주세요. 다른 학급의 기록에는 접근할 수 없습니다.</p></section>':isTeacher?renderTeacher({page,records,students,assignment,selectedId:teacherSelected,filter:teacherFilter,query:teacherQuery}):renderStudent({page,records,draft,recordId:id,recordFilter,recordQuery,studentId:session.user.uid,studentName:profileName,assignment,canShare:Boolean(repository?.canShare),error:draftError,assistContent:page==='assist'?renderChat(chat.state,{embedded:true,availableExpressionContext:availableExpressionContext(),referencePanel:renderResearch(research.state)}):'',returnToReview:returningToReview,photoAnalysis:photoAnalysis.state,photoConsent:consent.photo})}</main><footer class="page-footer"><span>오늘의 마음색</span><p>사진과 색의 의미는 스스로 정해요. 모든 마음을 존중해요.</p><button class="footer-guide" data-action="guide">테스트 계정 전용 · 이용 안내</button></footer></div></div><dialog id="guide-dialog" aria-labelledby="guide-title"><form method="dialog"><button class="dialog-close button ghost small" aria-label="안내 닫기">${icon('close')}</button></form><span class="tiny-icon">${icon('leaf')}</span><h2 id="guide-title">내 마음의 주인은 나예요</h2><p>사진이나 색으로 감정을 단정하지 않아요. 나의 감정은 직접 선택하고 언제든 바꿀 수 있어요.</p><p>기록은 기본 비공개예요. 공유와 수행평가 제출은 각각 동의한 기록에만 적용되며, 두 항목을 모두 해제하면 현재 선택한 학급의 교사 화면에서 숨겨져요. 다른 학급의 동의는 학급을 바꿔 각각 확인해요.</p><p>감정의 종류나 긍정적인 정도로 점수를 매기지 않아요. 관찰하고 표현하며 돌아보는 과정을 함께 살펴봐요.</p><div class="principle-note"><strong>현재는 테스트 계정으로 이용해요.</strong><p>인증된 계정과 승인된 학급에 따라 접근을 제한합니다. 실제 학생 정보는 입력하지 마세요. 글·색·감정은 Firestore에 저장하며 사진 설명을 요청할 때 별도로 동의한 사진만 OpenAI로 보내요. 사진과 설명은 기록에 자동으로 저장되지 않아요. 사진 미리보기와 작성 중인 초안은 새로고침이나 로그아웃 시 사라집니다.</p></div></dialog>`;
+  app.innerHTML=`<header class="topbar"><a class="brand" href="#/${role}/${isTeacher?'overview':'home'}"><span class="brand-symbol">${flower()}</span><span>오늘의 마음색<small>나를 알아가는 작은 기록</small></span></a><div class="header-right"><span class="account-role">${isAdmin?'운영자':isTeacher?'교사':'학생'}</span><span class="account-identity">${esc(session.user.email || '')}</span><button class="button secondary small google-link-button" data-action="google-link" ${providerBusy||hasGoogleProvider(session.user)?'disabled':''}>${providerBusy?'Google 연결 중…':hasGoogleProvider(session.user)?'Google 연결됨':'Google 계정 연결'}</button><button class="button secondary small" data-action="logout" ${providerBusy?'disabled':''}>로그아웃</button></div></header><div class="app-layout"><aside class="sidebar"><div class="class-label"><span class="class-icon">${icon(isTeacher?'users':'sun')}</span><div><strong>${esc(className)}</strong><span>${isAdmin?"운영자 공간":isTeacher?"교사 공간":esc(profileName)}</span></div></div><p class="nav-label">${isTeacher?'함께 살펴보기':'나의 마음 공간'}</p><nav class="main-nav" aria-label="${isTeacher?'교사':'학생'} 메뉴">${nav.map(([path,glyph,label])=>`<a href="#/${role}/${path}" class="nav-item ${activePage===path?'active':''}" ${activePage===path?'aria-current="page"':''}>${icon(glyph)}<span>${label}</span>${activePage===path?'<span class="nav-active-dot"></span>':''}</a>`).join('')}</nav><div class="sidebar-bottom"><div class="sidebar-message">${icon('leaf')}<p>${isTeacher?'판단보다 경청으로,<br>학생의 표현을 만나요.':'어떤 마음이든 괜찮아요.<br>있는 그대로의 나를 만나요.'}</p></div><button class="help-button" data-action="guide">${icon('info')}마음색 이용 안내</button><span class="sidebar-version">마음색 · 첫 번째 이야기</span></div></aside><div class="workspace"><div class="workspace-topline"><span>${isTeacher?'선생님의 교실':'나의 작은 마음 정원'}</span><span>${formatDate(dateKey(),true)}</span></div><main id="main-content" tabindex="-1">${providerFeedback}${privacyNotice}${classNotice}${classPicker}${dataError?`<p class="access-note access-error" role="alert">${esc(dataError)}</p>`:''}${dataLoading?'<p class="access-note" role="status">승인된 기록을 불러오고 있어요.</p>':''}${role==="student"&&page==="chat"?renderChat(chat.state,{referencePanel:renderResearch(research.state)}):role==="student"&&page==="settings"?renderAiConsentSettings(consent):isAdmin?(adminDirectoryDenied?renderAdminAccessDenied():renderAdmin(session.user,admin.state,renderAdminUserManagement())+renderResearchAdmin(researchAdmin.state)):dataLoading?'<section class="panel empty-state"><h1>기록을 준비하고 있어요</h1><p class="muted">인증된 사용자와 승인된 학급 정보를 확인하고 있어요.</p></section>':isTeacher&&!repository?.classId?'<section class="panel empty-state"><h1>승인된 학급이 없어요</h1><p class="muted">관리자에게 교사 배정을 요청해 주세요. 다른 학급의 기록에는 접근할 수 없습니다.</p></section>':isTeacher?renderTeacher({page,records,students,assignment,selectedId:teacherSelected,filter:teacherFilter,query:teacherQuery}):renderStudent({page,records,draft,recordId:id,recordFilter,recordQuery,studentId:session.user.uid,studentName:profileName,assignment,canShare:Boolean(repository?.canShare),error:draftError,assistContent:page==='assist'?renderChat(chat.state,{embedded:true,availableExpressionContext:availableExpressionContext(),referencePanel:renderResearch(research.state)}):'',returnToReview:returningToReview,photoAnalysis:photoAnalysis.state,photoConsent:consent.photo})}</main><footer class="page-footer"><span>오늘의 마음색</span><p>사진과 색의 의미는 스스로 정해요. 모든 마음을 존중해요.</p><button class="footer-guide" data-action="guide">테스트 계정 전용 · 이용 안내</button></footer></div></div><dialog id="guide-dialog" aria-labelledby="guide-title"><form method="dialog"><button class="dialog-close button ghost small" aria-label="안내 닫기">${icon('close')}</button></form><span class="tiny-icon">${icon('leaf')}</span><h2 id="guide-title">내 마음의 주인은 나예요</h2><p>사진이나 색으로 감정을 단정하지 않아요. 나의 감정은 직접 선택하고 언제든 바꿀 수 있어요.</p><p>기록은 기본 비공개예요. 공유와 수행평가 제출은 각각 동의한 기록에만 적용되며, 두 항목을 모두 해제하면 현재 선택한 학급의 교사 화면에서 숨겨져요. 다른 학급의 동의는 학급을 바꿔 각각 확인해요.</p><p>감정의 종류나 긍정적인 정도로 점수를 매기지 않아요. 관찰하고 표현하며 돌아보는 과정을 함께 살펴봐요.</p><div class="principle-note"><strong>현재는 테스트 계정으로 이용해요.</strong><p>인증된 계정과 승인된 학급에 따라 접근을 제한합니다. 실제 학생 정보는 입력하지 마세요. 글·색·감정은 Firestore에 저장하며 사진 설명을 요청할 때 별도로 동의한 사진만 OpenAI로 보내요. 사진과 설명은 기록에 자동으로 저장되지 않아요. 사진 미리보기와 작성 중인 초안은 새로고침이나 로그아웃 시 사라집니다.</p></div></dialog>`;
   syncMutationLock();
+  if(isAdmin&&!adminDirectoryDenied&&accountManagementAvailable()){
+    syncAccountManagementDialog(accountManagement.state,{onCancel:()=>accountManagement.cancelConfirmation()});
+    if(classManagementAvailable())syncClassManagementDialog(classManagement.state,{onCancel:()=>classManagement.cancelConfirmation()});
+  }
   if (focusMain&&!mutationBusy) { document.querySelector('#main-content').focus({preventScroll:true}); window.scrollTo({top:0,behavior:'instant'}); }
 }
 function renderPreservingFocus() {
@@ -217,6 +260,27 @@ app.addEventListener('click',async event=>{
   if(action==='student-start'){if(!providerBusy)await studentStart.start();return;}
   if(action==='refresh-role'){if(session.status!=='restoring'&&!studentStart.state.busy)await authSession?.refresh();return;}
   if(session.role==='admin'){
+    if(accountManagementAvailable()&&!adminDirectoryDenied){
+      const operations={
+        'account-open-confirm':()=>accountManagement.openConfirmation(),
+        'account-cancel-confirm':()=>accountManagement.cancelConfirmation(),
+        'account-apply':()=>accountManagement.apply(),
+        'account-retry-apply':()=>accountManagement.retryApply(),
+        'account-recover':()=>accountManagement.recover(button.dataset.operationId),
+        'account-history-reload':()=>accountManagement.loadHistory(),
+        'account-history-next':()=>accountManagement.loadHistory({next:true}),
+        'account-clear-target':()=>accountManagement.clearTarget(),
+      };
+      if(action==='account-management-open'){
+        const user=adminDirectory.state.users.find(item=>item.uid===button.dataset.uid&&item.uid!==session.user.uid);
+        if(user){
+          accountManagement.selectTarget(user);
+          document.getElementById('account-change-type')?.focus();
+        }
+        return;
+      }
+      if(Object.hasOwn(operations,action)){await operations[action]();return;}
+    }
     if(action==='directory-reload'&&!adminDirectory.state.loading)await adminDirectory.load({refresh:true});
     if(action==='directory-prev'&&!adminDirectory.state.loading)await adminDirectory.load({page:adminDirectory.state.page-1});
     if(action==='directory-next'&&!adminDirectory.state.loading)await adminDirectory.load({page:adminDirectory.state.page+1});
@@ -275,7 +339,7 @@ app.addEventListener('click',async event=>{
   if(action==='next-photo'){discardPhotoLoad();if(!photoAnalysis.confirmedDescription)resetPhotoAnalysis();advanceStudent('write');}
   if(action==='skip-assist'){returningToReview=false;draftError='';go('/student/review');}
   if(action==='review-edit'&&STUDENT_FLOW_PAGES.includes(button.dataset.page)){returningToReview=true;draftError='';go('/student/'+button.dataset.page);}
-  if(action==='remove-photo') {resetPhotoAnalysis();photoRequest++;photoBusy=false;draft.photo='';draft.photoName='';render();}
+  if(action==='remove-photo') {resetPhotoAnalysis();discardPhotoLoad();photoRequest++;photoBusy=false;draft.photo='';draft.photoName='';render();}
   if(action==='select-record') {teacherSelected=button.dataset.id;render();restoreSelectionFocus();}
   if(action==='guide')document.querySelector('#guide-dialog').showModal();
 
@@ -296,6 +360,12 @@ app.addEventListener('input',event=>{
 app.addEventListener('change',async event=>{
   const target=event.target;
   if(session.role==='admin'){
+    if(accountManagementAvailable()&&!adminDirectoryDenied){
+      if(target.id==='account-change-type'){accountManagement.setChangeType(target.value);return;}
+      if(target.id==='account-next-role'){accountManagement.setRole(target.value);return;}
+      if(target.id==='account-next-disabled'){accountManagement.setDisabled(target.value==='disabled');return;}
+      if(target.id==='account-change-reason'){accountManagement.setReason(target.value);return;}
+    }
     const field={'admin-directory-role':'role','admin-directory-status':'status','admin-directory-sort':'sort','admin-directory-direction':'direction','admin-directory-page-size':'pageSize'}[target.id];
     if(field){await adminDirectory.updateFilters({[field]:field==='pageSize'?Number(target.value):target.value});return;}
   }
@@ -329,7 +399,7 @@ app.addEventListener('change',async event=>{
   if(target.id==='custom-color') {invalidateDraftChatContext();draft.color=target.value.toUpperCase();draft.colorName='내가 만든 색';render();}
   if(target.id==='teacher-filter') {teacherFilter=target.value;render();}
   if(target.id==='record-filter') {recordFilter=target.value;render();}
-  if(target.id==='photo-file'||target.id==='camera-file') {const file=target.files?.[0];if(file)loadPhoto(file);}
+  if(target.id==='photo-file'||target.id==='camera-file') {const file=target.files?.[0];target.value='';if(file)loadPhoto(file);}
 });
 app.addEventListener('keydown',event=>{
   const input=event.target;
@@ -343,6 +413,11 @@ window.addEventListener('storage',event=>{
 });
 app.addEventListener('submit',async event=>{
   const form=event.target;
+  if(form.id==='account-change-preview-form'){
+    event.preventDefault();
+    if(session.role==='admin'&&!adminDirectoryDenied&&accountManagementAvailable())await accountManagement.preview();
+    return;
+  }
   if(form.id==='admin-directory-search-form'){event.preventDefault();if(session.role==='admin'&&!adminDirectory.state.loading)await adminDirectory.load({page:1});return;}
   if(form.id==='research-search-form'){
     event.preventDefault();
@@ -364,6 +439,7 @@ app.addEventListener('submit',async event=>{
     const pending=chat.send();
     document.querySelector('#chat-input')?.focus({preventScroll:true});
     await pending;
+    if(chat.state.ended){research.reset({keepConsent:true,notify:true});hasDraftChatContext=false;}
     return;
   }
   if(form.id==='approval-form'){event.preventDefault();if(session.role==='admin'){await admin.approve();if(session.role==='admin'&&!admin.state.error)await adminDirectory.load({refresh:true});}return;}
@@ -432,11 +508,13 @@ app.addEventListener('submit',async event=>{
   }
 });
 async function loadPhoto(file){
+ discardPhotoLoad();
  resetPhotoAnalysis();
+ const cancellation=new AbortController();photoLoadAbort=cancellation;
  const targetDraft=draft,request=++photoRequest;photoBusy=true;toast('사진을 준비하고 있어요.');
- try{const photo=await readPhoto(file);if(draft===targetDraft&&request===photoRequest){Object.assign(draft,photo);render();toast('사진을 담았어요.');}}
+ try{const photo=await readPhoto(file,{signal:cancellation.signal});if(draft===targetDraft&&request===photoRequest){Object.assign(draft,photo);render();toast('사진을 담았어요.');}}
  catch(error){if(draft===targetDraft&&request===photoRequest)toast(error.message);}
- finally{if(request===photoRequest)photoBusy=false;}
+ finally{if(request===photoRequest){photoBusy=false;photoLoadAbort=null;}}
 }
 function advanceStudent(page){draftError='';if(returningToReview){returningToReview=false;go('/student/review');}else go('/student/'+page);}
 
@@ -454,8 +532,11 @@ function dataErrorMessage(error) {
 }
 
 function clearSessionData() {
+  discardPhotoLoad();
   adminDirectoryDenied=false;
   adminDirectory.reset();
+  accountManagement.reset();
+  classManagement.reset();
   studentStart.reset();
   admin.reset();
   research.reset();
@@ -479,7 +560,7 @@ async function acceptSession(next) {
   if(next.user&&next.role==='student')chat.setConsent(aiConsent.bind(next.user.uid).text);
   loginBusy=false;loginError=next.error || '';
   if(!next.user || !next.role) {render();return;}
-  if(next.role==='admin') {history.replaceState(null,'','#/admin');render();void admin.load();void adminDirectory.load();return;}
+  if(next.role==='admin') {history.replaceState(null,'','#/admin');render();void admin.load();void adminDirectory.load();if(classManagementAvailable())void classManagement.loadList();return;}
   if(!location.hash.startsWith('#/'+next.role+'/'))history.replaceState(null,'','#/'+next.role+'/'+(next.role==='teacher'?'overview':'home'));
   dataLoading=true;
   const activeRepository=createFirebaseRepository({db:firebase.db,uid:next.user.uid,role:next.role,
@@ -505,13 +586,13 @@ async function submitLogin(form) {
   const email=form.elements.email.value.trim();
   const password=form.elements.password.value;
   loginBusy=true;loginError='';render();
-  try {await login(firebase.auth,email,password);if(!authSession)authSession=observeSession(firebase.auth,acceptSession);}
+  try {await login(firebase.auth,email,password);if(!authSession)authSession=startAuthSession();}
   catch(error){loginBusy=false;loginError=authErrorMessage(error);render();document.querySelector('#login-email')?.focus();}
 }
 async function submitGoogleLogin() {
   if(firebase.status!=='ready'||loginBusy||studentStart.state.busy)return;
   loginBusy=true;loginError='';render();
-  try {await loginWithGoogle(firebase.auth);if(!authSession)authSession=observeSession(firebase.auth,acceptSession);}
+  try {await loginWithGoogle(firebase.auth);if(!authSession)authSession=startAuthSession();}
   catch(error){loginError=authErrorMessage(error);}
   finally{loginBusy=false;renderPreservingFocus();}
 }
@@ -537,6 +618,7 @@ async function connectGoogleAccount() {
 async function endSession() {
   resetProviderState();
   authSession?.stop();authSession=null;
+  accountSession?.stop();accountSession=null;
   ++sessionVersion;clearSessionData();
   session={user:null,role:null,status:'ready'};loginError='';render();
   try {await logout(firebase.auth);history.replaceState(null,'','#/login');window.location.reload();}
@@ -544,7 +626,7 @@ async function endSession() {
 }
 try {
   firebase=await initializeFirebase();
-  if(firebase.status==='ready')authSession=observeSession(firebase.auth,acceptSession);
+  if(firebase.status==='ready')authSession=startAuthSession();
   else render();
 } catch { firebase={status:'error'};render(); }
 window.addEventListener('offline',()=>{if(session.role==='teacher'){dataError='서버 연결이 끊겨 기록을 숨겼어요. 연결이 복원되면 권한을 다시 확인해요.';repository?.suspend();render();}});

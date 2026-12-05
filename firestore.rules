@@ -1,14 +1,33 @@
 rules_version = '2';
 service cloud.firestore {
  match /databases/{database}/documents {
-  function signed() { return request.auth != null; }
+  function signed() {
+   return request.auth != null && accessCurrent(request.auth.uid);
+  }
+  function accessCurrent(uid) {
+   let path = /databases/$(database)/documents/accountAccess/$(uid);
+   return (!exists(path) && !('accessVersion' in request.auth.token))
+     || (exists(path) && gateMatches(get(path).data));
+  }
+  function gateMatches(gate) {
+   return gate.blocked == false && gate.version is string && gate.version.size() > 0
+     && request.auth.token.get('accessVersion', null) == gate.version
+     && gate.role in [null, 'student', 'teacher', 'admin']
+     && request.auth.token.get('role', null) == gate.role
+     && gate.minAuthTime is int && request.auth.token.auth_time is int
+     && request.auth.token.auth_time > gate.minAuthTime;
+  }
   function role(r) { return signed() && request.auth.token.role == r; }
   function student() { return role('student'); }
   function admin() { return role('admin'); }
   function member(cid, r) {
    let m = get(/databases/$(database)/documents/classes/$(cid)/members/$(request.auth.uid)).data;
-   return role(r) && m.role == r && m.status == 'active';
+   return role(r) && m.role == r && m.status == 'active' && classActive(cid);
   }
+  function classActive(cid) { return get(/databases/$(database)/documents/classes/$(cid)).data.get('status', 'active') == 'active'; }
+  function classEpoch(cid) { return get(/databases/$(database)/documents/classes/$(cid)).data.get('consentEpoch', 0); }
+  function teacherCopy(cid, d) { return tm(cid) && (classEpoch(cid) == 0 || d.get('teacherEpoch', -1) == classEpoch(cid)); }
+  function currentConsent(cid, d) { return d.get('teacherEpoch', 0) == classEpoch(cid); }
   function sm(cid) { return signed() && member(cid, 'student'); }
   function tm(cid) { return signed() && member(cid, 'teacher'); }
   function cm(cid) { return sm(cid) || tm(cid); }
@@ -40,12 +59,12 @@ service cloud.firestore {
   }
   function sharedShape(d) {
    return d.keys().hasAll(['authorUid','recordId','title','body','color','colorName','emotions','date','createdAt','updatedAt'])
-    && d.keys().hasOnly(['authorUid','recordId','title','body','color','colorName','emotions','date','createdAt','updatedAt'])
+    && d.keys().hasOnly(['authorUid','recordId','title','body','color','colorName','emotions','date','createdAt','updatedAt','teacherEpoch'])
     && d.recordId is string && content(d);
   }
   function submissionShape(d) {
    return d.keys().hasAll(['authorUid','recordId','title','body','color','colorName','emotions','date','createdAt','updatedAt','active'])
-    && d.keys().hasOnly(['authorUid','recordId','title','body','color','colorName','emotions','date','createdAt','updatedAt','active'])
+    && d.keys().hasOnly(['authorUid','recordId','title','body','color','colorName','emotions','date','createdAt','updatedAt','active','teacherEpoch'])
     && d.recordId is string && d.active is bool && content(d);
   }
   function source(d, rid) {
@@ -70,10 +89,18 @@ service cloud.firestore {
       && get(/databases/$(database)/documents/classes/$(cid)/activities/$(d.activityId)/submissions/$(d.recordId)).data.authorUid == d.studentUid
       && get(/databases/$(database)/documents/classes/$(cid)/activities/$(d.activityId)/submissions/$(d.recordId)).data.active == true);
   }
+  function teacherConsent(cid, d) {
+   return (d.targetType == 'shared' && teacherCopy(cid, get(/databases/$(database)/documents/classes/$(cid)/sharedRecords/$(d.recordId)).data))
+    || (d.targetType == 'submission' && teacherCopy(cid, get(/databases/$(database)/documents/classes/$(cid)/activities/$(d.activityId)/submissions/$(d.recordId)).data));
+  }
   function escapeFeedbackId(value) { return value.replace('%', '%25').replace('[|]', '%7C'); }
   function feedbackId(fid, d) {
    return (d.targetType == 'shared' && fid == 'shared_' + d.recordId)
     || (d.targetType == 'submission' && (fid == 'submission_' + d.activityId + '_' + d.recordId || fid == 'submission-v2_' + escapeFeedbackId(d.activityId) + '|' + escapeFeedbackId(d.recordId)));
+  }
+  match /accountAccess/{uid} {
+   allow get: if request.auth != null && request.auth.uid == uid;
+   allow list, write: if false;
   }
   match /users/{uid} {
    allow get: if signed() && (request.auth.uid == uid || admin());
@@ -99,37 +126,37 @@ service cloud.firestore {
     allow list: if tm(cid) || admin(); allow write: if false;
    }
    match /sharedRecords/{rid} {
-    allow get, list: if tm(cid) || (student() && resource.data.authorUid == request.auth.uid);
-    allow create: if sm(cid) && sharedShape(request.resource.data) && source(request.resource.data, rid)
+    allow get, list: if teacherCopy(cid, resource.data) || (student() && resource.data.authorUid == request.auth.uid);
+    allow create: if sm(cid) && currentConsent(cid, request.resource.data) && sharedShape(request.resource.data) && source(request.resource.data, rid)
      && request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time;
-    allow update: if sm(cid) && resource.data.authorUid == request.auth.uid && sharedShape(request.resource.data)
+    allow update: if sm(cid) && currentConsent(cid, request.resource.data) && resource.data.authorUid == request.auth.uid && sharedShape(request.resource.data)
      && source(request.resource.data, rid) && request.resource.data.createdAt == resource.data.createdAt && request.resource.data.updatedAt == request.time;
     allow delete: if student() && resource.data.authorUid == request.auth.uid;
    }
    match /activities/{aid} {
     allow read: if cm(cid) || retainedStudent(cid) || admin(); allow write: if false;
     match /submissions/{rid} {
-     allow get, list: if (tm(cid) && resource.data.active == true) || (student() && resource.data.authorUid == request.auth.uid);
-     allow create: if sm(cid) && exists(/databases/$(database)/documents/classes/$(cid)/activities/$(aid))
+     allow get, list: if (teacherCopy(cid, resource.data) && resource.data.active == true) || (student() && resource.data.authorUid == request.auth.uid);
+     allow create: if sm(cid) && currentConsent(cid, request.resource.data) && exists(/databases/$(database)/documents/classes/$(cid)/activities/$(aid))
       && submissionShape(request.resource.data) && source(request.resource.data, rid) && request.resource.data.active == true
       && request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time;
      allow update: if student() && resource.data.authorUid == request.auth.uid
       && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active','updatedAt'])
       && request.resource.data.active is bool && request.resource.data.updatedAt == request.time
-      && (request.resource.data.active == false || sm(cid));
+      && (request.resource.data.active == false || (sm(cid) && currentConsent(cid, resource.data)));
      allow delete: if false;
     }
    }
    match /feedback/{fid} {
     allow get: if (cm(cid) && !exists(/databases/$(database)/documents/classes/$(cid)/feedback/$(fid)))
-     || (consent(cid, resource.data) && (tm(cid) || (student() && request.auth.uid == resource.data.studentUid)));
+     || (consent(cid, resource.data) && (teacherConsent(cid, resource.data) || (student() && request.auth.uid == resource.data.studentUid)));
     allow list: if false;
     allow create: if tm(cid) && feedbackShape(request.resource.data) && request.resource.data.authorUid == request.auth.uid
-     && feedbackId(fid, request.resource.data) && consent(cid, request.resource.data)
+     && feedbackId(fid, request.resource.data) && consent(cid, request.resource.data) && teacherConsent(cid, request.resource.data)
      && request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time;
     allow update: if tm(cid) && resource.data.authorUid == request.auth.uid && feedbackShape(request.resource.data)
      && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text','updatedAt'])
-     && request.resource.data.updatedAt == request.time && consent(cid, resource.data);
+     && request.resource.data.updatedAt == request.time && consent(cid, resource.data) && teacherConsent(cid, resource.data);
     allow delete: if false;
    }
   }

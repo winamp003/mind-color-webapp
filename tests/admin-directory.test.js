@@ -112,7 +112,7 @@ test('metadata failure and expiry fail closed, and invalid UID paths never reach
 function metadataStore(entries){
  const values=new Map(Object.entries(entries)),reads=[],masks=[];
  const snapshot=path=>({id:path.split('/').at(-1),exists:values.has(path),data:()=>clone(values.get(path))});
- const reference=path=>({path,collection:part=>collection(path+'/'+part)});
+ const reference=path=>({path,collection:part=>collection(path+'/'+part),get:async()=>{reads.push(path);return snapshot(path);}});
  const collection=path=>({
   doc:id=>reference(path+'/'+id),
   select:(...fields)=>({limit:limit=>({get:async()=>{reads.push(path);masks.push(fields);const prefix=path+'/';const paths=[...values.keys()].filter(value=>value.startsWith(prefix)&&!value.slice(prefix.length).includes('/')).slice(0,limit);return {size:paths.length,docs:paths.map(snapshot)};}})}),
@@ -129,6 +129,10 @@ test('Firebase adapter projects only enrollment/member/class metadata and cross-
  assert.deepEqual(await deps.readClasses('student','student'),{classes:[{id:'class-a',name:'가상 학급'}],membershipStatus:'verified'});
  assert.deepEqual(store.masks[0],['classId','role','status']);assert.equal(store.reads.some(value=>/privateRecords|sharedRecords|feedback|submissions/.test(value)),false);
  await deps.verifyToken('synthetic-token');assert.deepEqual(verification,[['synthetic-token',true]]);
+ assert.equal(store.reads.at(-1),'accountAccess/admin');
+ store.values.set('accountAccess/admin',{blocked:true});
+ await assert.rejects(()=>deps.verifyToken('synthetic-token'),{status:401,code:'AUTH_REQUIRED'});
+ store.values.delete('accountAccess/admin');
  store.values.get('classes/class-a/members/student').status='inactive';assert.deepEqual(await deps.readClasses('student','student'),{classes:[],membershipStatus:'needs-review'});
  store.values.get('users/student/enrollments/class-a').status='inactive';assert.deepEqual(await deps.readClasses('student','student'),{classes:[],membershipStatus:'unassigned'});
  const prior=store.reads.length;assert.deepEqual(await deps.readClasses('student/other','student'),{classes:[],membershipStatus:'needs-review'});assert.equal(store.reads.length,prior);

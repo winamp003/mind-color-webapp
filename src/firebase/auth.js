@@ -24,7 +24,7 @@ export async function linkGoogleAccount(auth,{openPopup=linkWithPopup}={}) {
   return {user:result.user};
 }
 
-export function observeSession(auth,onChange,{subscribe=onIdTokenChanged,readToken=getIdTokenResult}={}) {
+export function observeSession(auth,onChange,{subscribe=onIdTokenChanged,readToken=getIdTokenResult,includeAccess=false}={}) {
   let activeUser=null, epoch=0, forced=false, stopped=false, pending=null;
   function select(user) {
     if(activeUser!==user) {activeUser=user;epoch++;forced=false;pending=null;}
@@ -39,7 +39,13 @@ export function observeSession(auth,onChange,{subscribe=onIdTokenChanged,readTok
         const token=await readToken(user,force);
         if(!active(user,version))return;
         const role=trustedRole(token.claims);
-        onChange({user,role,status:role?'authenticated':'unapproved'});
+        const next={user,role,status:role?'authenticated':'unapproved'};
+        if(includeAccess){
+          const claims=token.claims;
+          next.access={uid:user.uid,auth_time:claims.auth_time};
+          for(const key of ['role','accessVersion'])if(Object.hasOwn(claims,key))next.access[key]=claims[key];
+        }
+        onChange(next);
       } catch(error) {
         if(active(user,version))onChange({user,role:null,status:'error',error:authErrorMessage(error)});
       } finally {

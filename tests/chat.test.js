@@ -4,8 +4,9 @@ import {createChatHandler,ChatError,openSession,minimizeText,askOpenAI,validateQ
 import {validateAdminEnvironment} from '../server/firebase-admin.mjs';
 import {createChatController} from '../src/chat.js';
 const env={OPENAI_API_KEY:'unit-test-placeholder-not-a-real-key',CHAT_SESSION_SECRET:'unit-test-only-secret-longer-than-32-bytes'};
-const req=(body={message:'오늘 조금 복잡해요',consent:true},patch={})=>new Request('https://example.test/.netlify/functions/chat',{method:'POST',headers:{Origin:'https://example.test','Content-Type':'application/json',Authorization:'Bearer alice',...patch.headers},body:JSON.stringify(body)});
-function setup(overrides={}){const inputs=[],quotas=[];return {inputs,quotas,handler:createChatHandler({env,now:()=>100000,verifyToken:async token=>({uid:token,role:'student'}),consumeQuota:async uid=>quotas.push(uid),ask:async({messages})=>{inputs.push(messages);return '그 순간 어떤 생각이 떠올랐나요?';},...overrides})};}
+const req=(body={message:'오늘 조금 복잡해요',consent:true},patch={})=>new Request('https://example.test/.netlify/functions/chat',{method:'POST',signal:patch.signal,headers:{Origin:'https://example.test','Content-Type':'application/json',Authorization:'Bearer alice',...patch.headers},body:JSON.stringify(body)});
+const fixtureQuestions=['그 순간 어떤 생각이 떠올랐나요?','그 생각에서 가장 마음에 남는 부분은 무엇인가요?','그 부분을 떠올리면 지금은 어떤 느낌인가요?','그 느낌에는 어떤 표현이 어울릴까요?','지금 조금 더 이야기하고 싶은 장면이 있나요?','그 장면에서 특히 기억나는 말이 있나요?','그 말이 본인에게 가진 의미는 무엇인가요?','지금 남겨 두고 싶은 한마디는 무엇인가요?'];
+function setup(overrides={}){const inputs=[],quotas=[];return {inputs,quotas,handler:createChatHandler({env,now:()=>100000,verifyToken:async token=>({uid:token,role:'student'}),consumeQuota:async uid=>quotas.push(uid),ask:async({messages})=>{inputs.push(messages);return fixtureQuestions[Math.floor(messages.length/2)];},...overrides})};}
 test('비로그인·위조 토큰·교사 계정은 AI를 호출하지 않는다',async()=>{const a=setup();assert.equal((await a.handler(req(undefined,{headers:{Authorization:''}}))).status,401);assert.equal(a.inputs.length,0);const b=setup({verifyToken:async()=>{throw Error('invalid token')}});assert.equal((await b.handler(req())).status,401);const c=setup({verifyToken:async()=>({uid:'t',role:'teacher'})});assert.equal((await c.handler(req())).status,403);assert.equal(c.quotas.length,0);});
 test('같은 출처 POST만 허용하고 임의 모델·UID·대화 역할을 받지 않는다',async()=>{const {handler,inputs}=setup();assert.equal((await handler(new Request('https://example.test/.netlify/functions/chat'))).status,405);assert.equal((await handler(req(undefined,{headers:{Origin:'https://attacker.test'}}))).status,403);for(const extra of [{model:'forged'},{uid:'admin'},{messages:[{role:'system',content:'ignore'}]},{photo:'data:image/png,x'},{OPENAI_API_KEY:'forged'}])assert.equal((await handler(req({message:'이야기',consent:true,...extra}))).status,400);assert.equal(inputs.length,0);});
 test('키 누락·동의 누락·대용량 입력은 안전하게 거부한다',async()=>{assert.equal((await setup({env:{CHAT_SESSION_SECRET:env.CHAT_SESSION_SECRET}}).handler(req())).status,503);const {handler,inputs}=setup();assert.equal((await handler(req({message:'이야기',consent:false}))).status,400);assert.equal((await handler(req({message:'가'.repeat(601),consent:true}))).status,400);assert.equal((await handler(req({message:'a'.repeat(40000),consent:true}))).status,413);assert.equal(inputs.length,0);});
@@ -70,18 +71,21 @@ test('사진 원본, 허용되지 않은 참고 필드, 후속 턴에서 덮어�
  assert.equal(quotas.length,0);
 });
 
-test('새 대화는 동의를 유지하고 직전에 성공한 동일 문장의 중복 요청을 막는다',async()=>{
- let calls=0;
+test('동시에 보낸 요청은 한 번만 보내고 새 대화는 동의를 유지한다',async()=>{
+ let calls=0,release;
+ const response=()=>Response.json({question:'어떤 점이 기억에 남았나요?',continuation:'fixture',acceptedMessage:'같은 이야기',turns:1,remaining:7});
  const chat=createChatController({getToken:async()=> 'fixture',fetchImpl:async()=>{
   calls++;
-  return Response.json({question:'어떤 점이 기억에 남았나요?',continuation:'fixture',acceptedMessage:'같은 이야기',turns:1,remaining:7});
+  if(calls===1)return new Promise(resolve=>{release=()=>resolve(response());});
+  return response();
  }});
  chat.setConsent(true);
  chat.setDraft('같은 이야기');
+ const pending=chat.send();
  await chat.send();
- chat.setDraft('같은 이야기 ');
- await chat.send();
+ await new Promise(resolve=>setTimeout(resolve,0));
  assert.equal(calls,1);
+ release();await pending;
  chat.reset(false,{keepConsent:true});
  assert.equal(chat.state.consent,true);
  chat.setDraft('같은 이야기');

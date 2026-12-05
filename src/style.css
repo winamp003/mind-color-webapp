@@ -123,3 +123,100 @@
 @media(max-width:1200px){.admin-directory-summary dl{grid-template-columns:repeat(3,minmax(0,1fr))}.admin-directory-filters{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:760px){.admin-directory-filters{grid-template-columns:repeat(2,minmax(0,1fr))}.admin-directory>.panel-heading>.button{min-height:44px}}
 @media(max-width:520px){.admin-directory-summary dl{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.admin-directory-summary dl>div{padding:12px}.admin-directory-summary dd{font-size:1.4rem}.admin-directory-search{align-items:stretch;flex-direction:column;gap:10px}.admin-directory-search>.button{min-height:46px}.admin-directory-filters{grid-template-columns:1fr;gap:14px}.admin-directory-filters .field select{font-size:1rem}.admin-directory>.panel-heading>.button{width:100%}.admin-directory-pagination>div{display:grid;grid-template-columns:1fr 1fr;width:100%}.admin-directory-pagination .button{min-width:0}.admin-directory-result-meta{gap:6px}.admin-directory-table th,.admin-directory-table td{padding:13px 10px}}
+
+/* Account changes reuse the existing controls and native confirmation dialog. */
+.account-management,.account-history{margin:24px 0;overflow-wrap:anywhere}
+.account-management .panel-heading .muted,.account-history .panel-heading .muted{margin-top:7px}
+.account-change-target{padding:18px;background:#f5f6f1;border:1px solid var(--line);border-radius:9px;margin:20px 0}
+.account-change-target h3{font-size:.9rem;margin-bottom:10px}
+.account-change-target>p{margin-top:6px}
+.account-change-target code,.account-change-result code,.account-change-dialog code{overflow-wrap:anywhere;word-break:break-all}
+.account-change-controls{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin:22px 0 14px}
+.account-change-form>.button{margin-top:16px;min-height:46px}
+.account-change-preview,.account-change-result{border-top:1px solid var(--line);padding-top:22px;margin-top:24px}
+.account-change-preview>h3,.account-change-result>h3{font-size:1rem;margin-bottom:16px}
+.account-change-preview>.button,.account-change-result>.button{margin-top:16px}
+.account-change-comparison{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:16px 0}
+.account-change-comparison>div{min-width:0;padding:16px;border:1px solid var(--line);border-radius:8px;background:#f7f8f3}
+.account-change-comparison dt{font-weight:550;color:var(--green);font-size:.875rem;margin-bottom:12px}
+.account-change-comparison dd{margin:0;display:grid;grid-template-columns:auto 1fr;gap:8px 12px;font-size:.875rem}
+.account-change-comparison dd>span{color:#738068}
+.account-change-comparison dd>strong{font-weight:500}
+.account-change-recovery{margin-top:20px;padding:16px;border:1px solid var(--line);border-radius:8px}
+.account-change-recovery>.button{margin-top:12px}
+.account-change-empty{padding:24px 0}
+.account-change-dialog{width:min(600px,calc(100% - 32px));max-width:600px;max-height:calc(100dvh - 32px);overflow-y:auto}
+.account-change-dialog h2{font-size:1.3rem;margin-bottom:18px}
+.account-change-dialog>p{margin-top:10px}
+.account-change-dialog-actions{display:flex;justify-content:flex-end;gap:12px;flex-wrap:wrap;margin-top:24px}
+.account-change-dialog-actions>.button{min-height:46px}
+.account-history-table-wrap{border:1px solid var(--line);border-radius:8px;margin:12px 0 18px}
+.account-history-table{min-width:900px;table-layout:fixed;white-space:normal}
+.account-history-table th,.account-history-table td{vertical-align:top;padding:14px 12px;overflow-wrap:anywhere}
+.account-history-table th:first-child{width:18%;font-weight:400}
+.account-history-table th:nth-child(2){width:24%}
+.account-history-table th:nth-child(3){width:25%}
+.account-history-table th:nth-child(4){width:16%}
+.account-history-table th:nth-child(5){width:17%}
+.account-history-table code{display:block;font-size:.75rem;overflow-wrap:anywhere;word-break:break-all;margin:5px 0 10px}
+.account-history-table td>strong{font-size:.875rem;font-weight:500}
+.account-history-table td>p{margin-top:8px;font-size:.8125rem}
+.account-history-table .button{min-height:44px;margin-top:10px;width:100%}
+.account-history>.button{min-height:44px}
+@media(max-width:980px){.account-change-controls{grid-template-columns:1fr 1fr}.account-change-controls>.field:last-child{grid-column:1/-1}}
+@media(max-width:520px){.account-change-controls,.account-change-comparison{grid-template-columns:1fr}.account-change-comparison>div{padding:14px}.account-change-controls>.field:last-child{grid-column:auto}.account-change-form>.button,.account-change-preview>.button,.account-change-recovery>.button{width:100%}.account-change-dialog{padding:24px 18px}.account-change-dialog-actions{display:grid;grid-template-columns:1fr 1fr;gap:10px}.account-change-dialog-actions>.button{min-width:0;padding:10px}.account-management>.panel-heading>.button,.account-history>.panel-heading>.button{width:100%;min-height:44px}}
+
+/* Class administration uses the established panels and restrained form layout. */
+.class-management{margin:24px 0;overflow-wrap:anywhere}
+.class-management>.panel-heading .muted{margin-top:7px}
+.class-management-search{display:flex;align-items:flex-end;gap:12px;margin:20px 0 16px}
+.class-management-search>.field{flex:1;min-width:0}
+.class-management-search>.button{min-height:52px;flex-shrink:0}
+.class-management-filters,.class-editor-fields{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin:18px 0}
+.class-management-list{display:grid;gap:9px;margin:14px 0}
+.class-management-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;width:100%;text-align:left;border:1px solid var(--line);border-radius:8px;background:#fff;padding:15px}
+.class-management-row strong{font-size:.95rem;color:var(--green)}
+.class-management-row.selected{background:#f1f5ec;border-color:#aebfa0}
+.class-management-row>.tag{margin-left:auto}
+.class-management-pagination{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:18px 0}
+.class-management-pagination>div{display:flex;gap:8px}
+.class-management-pagination .button{min-height:44px}
+.class-management-detail,.class-editor,.class-membership,.class-change-preview,.class-history{border-top:1px solid var(--line);padding-top:24px;margin-top:26px}
+.class-management-detail h3,.class-editor>h3,.class-membership>h3,.class-change-preview>h3{font-size:1.05rem;margin-bottom:12px}
+.class-management-detail code,.class-candidate-row code,.class-history code{overflow-wrap:anywhere;word-break:break-all;font-size:.75rem}
+.class-roster{margin-top:18px}
+.class-roster>ul{list-style:none;padding:0;margin:12px 0;display:grid;gap:10px}
+.class-roster li{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:12px;border:1px solid var(--line);border-radius:8px}
+.class-roster li>strong{font-size:.875rem;font-weight:500}
+.class-roster li>code{width:100%;color:#738068}
+.class-change-reason{max-width:360px;margin-top:24px}
+.class-editor-fields>.field:first-child{grid-column:1/-1}
+.class-editor>.button,.class-membership-form>.button{margin-top:10px;min-height:46px}
+.class-membership-controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:20px 0 14px}
+.class-candidates{list-style:none;padding:0;display:grid;gap:9px;margin:16px 0;max-height:400px;overflow-y:auto;overscroll-behavior:contain}
+.class-candidate-row{border:1px solid var(--line);border-radius:8px;padding:0 14px}
+.class-candidate-row .check-option{padding:14px 0}
+.class-candidate-row .check-option>span{min-width:0;display:grid;gap:5px}
+.class-candidate-row .record-meta{overflow-wrap:anywhere}
+.class-change-comparison{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:16px 0}
+.class-change-comparison>section{min-width:0;background:#f7f8f3;border:1px solid var(--line);border-radius:8px;padding:16px}
+.class-change-comparison h4{color:var(--green);font-size:.875rem;margin-bottom:12px}
+.class-change-description{margin:0;display:grid;gap:9px;font-size:.875rem}
+.class-change-description>div{display:grid;grid-template-columns:85px minmax(0,1fr);gap:10px}
+.class-change-description dt{color:#738068}
+.class-change-description dd{margin:0;overflow-wrap:anywhere}
+.class-change-description ul{padding-left:16px;margin-top:8px}
+.class-change-recovery{padding:18px;margin-top:20px;background:#f7f8f3;border:1px solid var(--line);border-radius:8px}
+.class-change-recovery>.button{margin-top:14px}
+.class-change-dialog{width:min(680px,calc(100% - 32px));max-width:680px;max-height:calc(100dvh - 32px);overflow-y:auto}
+.class-change-dialog h2{font-size:1.3rem}
+.class-change-dialog-actions{display:flex;justify-content:flex-end;gap:12px;margin-top:22px}
+.class-change-dialog-actions>.button{min-height:46px}
+.class-management-empty{padding:20px 0}
+.class-history-list{list-style:none;padding:0;display:grid;gap:12px}
+.class-history-list>li{border:1px solid var(--line);border-radius:8px;padding:15px}
+.class-history-list>li>strong{font-size:.9rem;margin-right:10px}
+.class-history-list p{margin-top:9px}
+.photo-upload.has-photo .remove-photo{top:26px;bottom:auto;right:26px}
+@media(max-width:980px){.class-management-filters,.class-editor-fields{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:520px){.class-management-search{flex-direction:column;align-items:stretch}.class-management-search>.button{min-height:46px}.class-management-filters,.class-editor-fields,.class-membership-controls,.class-change-comparison{grid-template-columns:1fr}.class-management-row{align-items:flex-start;flex-direction:column}.class-management-row>.tag{margin-left:0}.class-management-pagination>div{display:grid;grid-template-columns:1fr 1fr;width:100%}.class-management-detail>.panel-heading>.button,.class-management>.panel-heading>.button,.class-history .button{width:100%;min-height:44px}.class-change-dialog{padding:24px 18px}.class-change-dialog-actions{display:grid;grid-template-columns:1fr 1fr;gap:9px}.class-change-dialog-actions>.button{min-width:0;padding:10px}.class-change-comparison>section{padding:14px}.class-change-description>div{grid-template-columns:70px minmax(0,1fr)}}

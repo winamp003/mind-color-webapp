@@ -6,4 +6,5 @@ const env={...process.env,METADATA_SERVER_DETECTION:'none',NODE_ENV:'test',CHAT_
 async function run(args){await new Promise((accept,reject)=>{const child=spawn(process.execPath,args,{stdio:'inherit',env});child.on('error',reject);child.on('exit',code=>code===0?accept():reject(new Error('A Firebase test stage failed.')));});}
 await run(['--test','tests/rules/firestore.test.js']);
 await run(['scripts/seed-emulator.mjs']);
-await run([resolve('node_modules/@playwright/test/cli.js'),'test','--config','playwright.firebase.config.js']);
+const photoWebkit=process.argv[2]==='photo-webkit';
+await run([resolve('node_modules/@playwright/test/cli.js'),'test','--config',photoWebkit?'tests/photo-webkit.config.js':'playwright.firebase.config.js',...(photoWebkit?['--output',resolve('test-results','photo-webkit-'+Date.now())]:[])]);

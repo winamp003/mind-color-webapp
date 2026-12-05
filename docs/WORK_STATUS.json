@@ -1,75 +1,1324 @@
 {
-  "stage": "admin-2a",
-  "developmentStatus": "completed",
-  "currentTask": "저장·백업 체계 정비",
+  "stage": "gitignore-protection",
+  "developmentStatus": "frozen",
+  "currentTask": "Restore missing Git ignore protections requested from editor diff screenshot",
+  "f1Progress": {
+    "beforeBackup": "mind-color-f1-ai-quality-before-20261205-091502-903-KST-6ef6b2",
+    "authorization": {
+      "maxGenerationCalls": 24,
+      "maxUsd": 0.1,
+      "automaticRetries": 0,
+      "paidRagCalls": 0,
+      "paidPhotoCalls": 0,
+      "judgeModelCalls": 0
+    },
+    "configuration": {
+      "apiKeyPresent": true,
+      "requestedModel": "gpt-6-luna",
+      "credentialValidity": "verified by successful free count and three generation responses"
+    },
+    "humanReview": "pending; user selected automatic checks followed by human-review-required",
+    "generationCalls": 4,
+    "freeTokenCountRequests": 4,
+    "completed": [
+      "5단계 완료본198개·Git·시작 전 백업 확인",
+      "현재 모델·키 설정과 공식 최신 요금·무료 입력 계수 확인",
+      "고정 시나리오·본문·횟수·예산 가드와 오프라인54개 통과",
+      "실제 친구갈등3턴·무료 계수4회·안전 관측 확인",
+      "4번째 생성 시도504/AI_TIMEOUT 즉시 전체중단·실제 API재시도0",
+      "안전 메타데이터·실패 원인·사람 검토 필요 기록",
+      "최종 로컬 Production Build 및 인계 저장",
+      "백업 공개 JSON 키 오탐을 최소 수정하고 기존12개와 신규1개 회귀 통과·사본 보고서 원본 해시 일치 확인"
+    ],
+    "inProgress": [],
+    "unfinished": [
+      "전체8개 실제 품질 평가 미완료: 시험부담 첫 요청 시간 초과, 나머지6개 미실행",
+      "의미적 연결·후속 질문 적절성·바꾸어 쓴 중복·자연스러움·고등학생 가독성은 사람 검토 필요",
+      "시간 초과 요청의 실제 모델·토큰·청구액 미확인"
+    ],
+    "finishedAt": "2026-12-05T03:21:38.350Z",
+    "reportSavedAt": "2026-12-05T09:41:35.600Z",
+    "successfulGenerations": 3,
+    "executionStatus": "stopped-after-runtime-timeout"
+  },
+  "phase5Progress": {
+    "resumedAt": "2026-12-05T08:24:01+09:00",
+    "beforeBackup": "mind-color-api-observability-5-before-20261204-233258-467-KST-ce9061",
+    "completed": [
+      "4단계 완료본 189개 및 SHA-256 확인·시작 전 백업",
+      "중단 후 저장본 복구·미완료 작업 재개",
+      "세 기능 공통 관측·기존 채팅 API 메타데이터 재사용",
+      "공급자·함수 HTTP와 오류·취소·timeout 분리",
+      "RAG 실제 File Search·근거 검증·캐시 미호출 관측",
+      "공식 요금·TTL별 쓰기 토큰·모델별 비용과 부분/추정 분리",
+      "파일 없는 stdin 오프라인 안전 요약·기능별 집계",
+      "가상 계정·모의 응답의 개인정보·비밀 비노출 검증",
+      "최종 소스 앱 585개·추가 WebKit 21개·백업 도구 12개 통과",
+      "Production Build·인계·상태 저장"
+    ],
+    "inProgress": [],
+    "unfinished": [],
+    "actualOpenAICalls": 0,
+    "completedAt": "2026-12-04T23:59:45.711Z"
+  },
+  "phase4Progress": {
+    "startedAt": "2026-12-04T22:42:35+09:00",
+    "checkpointAt": "2026-12-04T23:00:00+09:00",
+    "completed": [
+      "3단계 완료본 확인·시작 전 백업",
+      "대화 지침과 최신 정정·주제 변경·거절 우선 처리",
+      "명시적 종료의 무호출 처리와 대화·RAG 정리",
+      "복수 질문 형식·동일 질문 검증과 정상 반복 답변 허용",
+      "UID 세션·30분/8턴·취소·중복·권한 재검증 회귀",
+      "가상 8개×3턴 평가표와 실제 평가 호출·비용 계획",
+      "현재 소스 앱 504개·추가 WebKit 21개·백업 도구 12개 전체 통과",
+      "Production Build·인계 갱신"
+    ],
+    "inProgress": [],
+    "unfinished": [],
+    "actualOpenAICalls": 0,
+    "completedAt": "2026-12-04T14:25:08.252Z"
+  },
   "completed": [
-    "2-A 사용자 조회 및 기존 322개 검증",
-    "작업 시작 전 백업",
-    "AGENTS.md 저장·백업·복구 규칙 추가",
-    "재사용 백업 스크립트 구현",
-    "백업 도구 검증 12/12 통과",
-    "최종 Production Build 성공",
-    "저장·복구 절차 문서와 인계 최종 저장"
+    ".gitignore의 실제 staged 삭제와 Git 충돌 없음 확인",
+    "현재 축약본·기존 작업의 수정 전 백업 생성·검증",
+    "HEAD에서 읽기 참조한 누락23개 보호 패턴만 추가·기존26줄 보존",
+    "민감 경로 가상28개 제외·원래 보호 패턴 전체 존재·기존 스테이징 불변 확인"
   ],
   "inProgress": [],
-  "unfinished": [],
-  "lastSafeFailures": [
-    "민감 패턴 검사에서 기존 합성 URL/서비스 계정 fixture를 이메일로 분류해 복사 전 차단; 고정된 합성 fixture만 구분하도록 수정"
-  ],
-  "nextTask": "최신 admin-2a-completed 매니페스트와 checksum을 먼저 검증해 복구 기준으로 사용; 다음 개발은 별도 사용자 요청 전 대기",
-  "applicationRegression": {
-    "unit": 218,
+  "phase5VerifiedResults": {
+    "unit": 394,
+    "rules": 37,
+    "firebase": 144,
+    "backup": 12,
+    "build": "passed",
+    "sourceStatus": "frozen",
+    "firebaseEvidence": "test-results/api-observability-5/firebase-20261204T234753Z/summary.json",
+    "remaining": [
+      "basic Chrome",
+      "additional WebKit",
+      "final documents and backup"
+    ]
+  },
+  "phase5CurrentResults": {
+    "unit": 394,
     "browser": 10,
-    "rules": 27,
-    "firebase": 67,
-    "total": 322,
-    "rerunInBackupTask": false
+    "rules": 37,
+    "firebase": 144,
+    "total": 585,
+    "backup": 12,
+    "additionalWebKit": 21,
+    "build": "passed",
+    "finalVerification": "passed and source matched"
+  },
+  "phase5Implementation": {
+    "completed": [
+      "세 기능 공통 관측·허용 목록 및 기존 채팅 .api 호환",
+      "현재 API0/사용량미확인/캐시재집계 방지",
+      "공식 TTL별 캐시쓰기와 File Search 비용 분리",
+      "오프라인 안전 요약·기능별 비용 집계 도구",
+      "사진 fetch·JSON 단계 취소/기한 보강",
+      "관측 신규 단위 및 통합 10개 작성"
+    ],
+    "sourceStatus": "completed; final regression source frozen",
+    "actualOpenAICalls": 0
+  },
+  "unfinished": [
+    "기존 스테이징은 수정 전 축약본으로 보존됨. 향후 Commit이 별도 승인되면 현재 .gitignore 수정본을 검토하여 포함해야 함",
+    "운영 API·배포는 기존 v1.0 필수 절차에 대한 별도 승인 대기"
+  ],
+  "phase4CurrentResults": {
+    "unit": 323,
+    "rules": 37,
+    "firebase": 134,
+    "backup": 12,
+    "build": "passed",
+    "firebaseSummary": "test-results/chat-quality-4/firebase-20261204T141856Z/summary.json",
+    "sourceStatus": "frozen; no code changes after notify fix"
+  },
+  "phase4Checkpoint": {
+    "savedAt": "2026-12-04T23:07:51+09:00",
+    "sourceStatus": "frozen for regression",
+    "scopedTests": {
+      "serverChat": 30,
+      "clientAndLiveValidator": 17
+    },
+    "checkpointBackup": "mind-color-chat-quality-4-in-progress-20261204-230751-789-KST-d51d8e",
+    "failedBackup": "mind-color-chat-quality-4-failed-20261204-230001-170-KST-c69230"
+  },
+  "pendingManualVerification": [
+    "Android Chrome·iPhone Safari 실제 촬영·취소·권한 거부·전후면 전환",
+    "실제 카메라 없는 기기의 OS 파일 선택 fallback",
+    "스마트폰 고해상도 사진 처리 시간과 브라우저별 HEIC 변환 여부"
+  ],
+  "photoValidationStatus": {
+    "passed": [
+      "JPEG/JPG·PNG·WebP 및 빈 MIME 헤더 판정",
+      "용량·픽셀·회전·압축·미리보기·삭제·교체·취소",
+      "동의·확인한 설명의 모의 대화 연계",
+      "EXIF/GPS 제거와 사진 원본 미저장",
+      "이동·로그아웃·계정 전환 중 URL 해제와 늦은 응답 폐기"
+    ],
+    "failedThenFixed": [
+      "JPEG 연결·EOI 뒤 위장 데이터의 초기 서버 허용",
+      "취소 시 디코딩 종료까지 URL 해제가 지연되던 경로",
+      "테스트 선택자·로그아웃 재로드·사라지는 체크박스 후조건"
+    ],
+    "unresolvedAutomatedFailures": [],
+    "unimplemented": [
+      "HEIC/HEIF 입력 변환",
+      "앱 자체 라이브 카메라 스트림과 전면·후면 선택 UI"
+    ],
+    "realDevice": "unverified",
+    "actualOpenAIModelQuality": "unverified; simulated responses only",
+    "manualGuide": "docs/PHOTO_CAMERA_VERIFICATION_20261204.md"
+  },
+  "lastSafeFailures": [
+    "F-1 첫 완료 사본에서 공개 비용 스키마 키3개가 계정ID 패턴에 걸려 안전 보고서 재구성 해시가 달랐다. 첫 완료본은 삭제하지 않고 보존했다. WORK_STATUS의 정확한 공개 키에만 예외를 적용하고 동일 문자열 값·임의 계정ID는 계속 가린다. 기존12개와 신규1개 백업 회귀 통과, 중간 사본의 전체 F-1 보고서 재구성 SHA-256이 원본과 일치함을 확인했다. 최신 문서까지 포함해 새 최종 백업을 생성·독립 검증하며 추가 실제 API 호출은 하지 않는다.",
+    "F-1 실제 생성 시도4회 중친구갈등3턴은HTTP200·gpt-6-luna/default로완료했고 시험부담1턴이20,004.303ms후함수HTTP504·AI_TIMEOUT으로중단됐다. 모든후속시나리오와재시도를하지않았다. 무료계수4회는HTTP200. 실패요청의OpenAI HTTP/모델/토큰/비용은미확인(null)이며0으로채우지않았다. 원문없는결과: docs/F1_AI_QUALITY_RESULT_20261205.json. 전체예약상한USD0.0034390625를유지한다.",
+    "F-1 첫 실행 명령은 네트워크 요청 전에 DEBUG 계열 환경을 감지해 F1_DEBUG_LOGGING_MUST_BE_DISABLED로 차단됐다. 생성0·무료계수0·생성잠금없음이다. 모델/키/범위는 유지하고 일회성 하위 프로세스에서 DEBUG/NODE_DEBUG/PWDEBUG/OPENAI_LOG만 제거해 사전 조건을 정정한다. 실제 API 재시도는 수행하지 않았다.",
+    "F-1 오프라인 예산 가드 15개 중14개 통과. worstCallUsd를JS float로24배한 값을0.087과strictEqual해 소수표현 차이(.08700000000000001)로1개 실패했다. 실제 가드는 정수picoUSD로 예약해24회 누적0.087 검증은 통과한다. 수정 전 파일과 원인을 failed 백업에 보존한 뒤 테스트도정수합을검증한다. 실제 생성·무료 계수는0회다.",
+    "5단계 재개 후 scoped 70개 중 69개 통과, 기존 종료 테스트1개는 새 observation 필드가 추가된 응답 전체를 과거 본문과 deepEqual하여 실패했다. 종료·무API호출 동작은 정상이며 기존 본문을 정확히 비교하고 관측0회 조건을 추가할 예정이다. 실패 명령: node --test tests/api-pricing.test.js tests/photo-observation.test.js tests/research-observation.test.js tests/api-metadata.test.js tests/chat-quality.test.js. 수정 전 코드는 failed 백업으로 보존한다.",
+    "4단계 첫 전체 Emulator+Chrome 결과는 Rules 37개 통과·브라우저 131/134 통과다. typed end 화면 잔류 1건 외 Vercel 기존 모의 provider가 두 턴에 같은 질문을 반환해 새 반복 질문 차단으로 502가 발생했다. 이어 재시작된 worker의 합성 계정 재생성 오류가 1건 연쇄 발생했다. firebase-20261204T141318Z/summary.json에 보존한다. provider fixture를 서로 다른 후속 질문으로 고치며 기존 토큰·메시지 수·교차 계정 거부 검증은 유지한다.",
+    "4단계 첫 전체 회귀의 신규 종료 검사에서 #research-results가 남아 실패했다. typed end는 chat.reset의 렌더 이후 research.reset을 notify=false로 호출하여 내부 상태는 지웠지만 화면을 갱신하지 않았다. test-results/chat-quality-4/firebase-20261204T141318Z의 실패를 보존한다. 종료 후 research.reset({keepConsent:true,notify:true})로 즉시 다시 그리게 하는 최소 수정을 예정하고 화면 결과 0개·패널 닫힘·무추가호출 조건을 유지한다.",
+    "4단계 첫 신규 Emulator+Chrome 실행은 19/20 통과했다. 종료 후 RAG 정리 시나리오가 직전 시나리오와 같은 승인 주제를 조회해 정상 서버 캐시를 받았으나 새 provider 호출 1회를 기대해 실패했다. test-results/chat-quality-4/target-20261204T140834Z/summary.json에 보존한다. 캐시와 겹치지 않는 별도 합성 주제로 바꾸고 실제 결과 제목·호출 수·종료 정리를 모두 검증하며 조건을 완화하지 않는다.",
+    "4단계 첫 중간 백업은 병렬 편집 중 원본 변경을 감지해 SOURCE_CHANGED_DURING_BACKUP으로 중단했다. 미완료 디렉터리를 삭제하지 않으며, 작업을 저장·동결한 뒤 failed 백업으로 보존하고 검증한 후에만 개발을 재개한다.",
+    "사진 Chrome 두 번째 전용 실행은 18/21 통과했다. 동의 완료 때 체크박스가 제거되는 화면에 Playwright check()가 체크 상태 후조건을 기다려 세 시나리오가 시간 초과했다. 기존 실제 흐름처럼 click() 후 분석 버튼 활성화를 명시 검증한다. 기록은 test-results/photo-camera-3/target-20261204T085125Z/summary.json이다.",
+    "사진 Chrome 첫 전용 실행에서 이전 단계 링크가 두 개라 strict selector가 실패했고, 실제 로그아웃의 페이지 재로드 뒤 이전 window 함수를 호출해 실패했다. 분석 검사도 사진 미리보기 완료 전에 동의 체크 여부를 조회해 비활성 버튼에서 기다렸다. test-results/photo-camera-3/target-20261204T083648Z/summary.json에 보존한다. 실제 로그아웃 전 URL 정리를 검증하도록 취소 경로와 Node 측 관찰을 보완한다.",
+    "사진 서버에서 합성 JPEG 연결 파일과 EOI 뒤 위장 데이터를 붙인 파일이 초기 검사에서 200으로 처리되는 결함을 모의 provider로 재현했다. 전송 전 픽셀 재인코딩은 기존에도 수행했으며 실제 외부 호출은 없었다. 원본은 3단계 before 백업으로 보존했고 JPEG 경계 검사 및 회귀를 추가했다.",
+    "2-C 최종 후보 통합에서 이력 검사가 모든 결과를 완료로 가정해 실패했다. 동시 수정의 두 번째 요청이 버전 충돌로 거부되는 이력도 올바르게 기록된다. 완료 이력 존재와 거부 이력의 CLASS_CHANGED 코드·개인정보 최소 반환을 각각 명시 검증하도록 수정했다. test-results/admin-2c/firebase-20261204T071828Z/summary.json에 실행을 보존한다.",
+    "2-C 첫 전체 통합은 91/92 통과, 기존 Google 팝업 취소 검사가 15초 안에 취소 안내를 표시하지 못했다. test-results/admin-2c/firebase-20261204T070107Z/summary.json에 보존했다. 같은 실행 중 인덱스·안내·복구 회귀를 보강했으므로 최종 소스 통과 증거로 쓰지 않는다.",
+    "신규 통합 9/10. 관리자 경합에서 한 작업은 완료됐으나 차단된 두 번째 요청이 권한 오류 대신 HTTP 503으로 응답했다. 실행 기록은 test-results/admin-2b/target-20261203T233909Z/summary.json이다.",
+    "첫 실패 백업은 편집 중 파일 변경을 감지해 완료되지 않았다. 재시도에서 실패 작업본 168개를 보존하고 SHA-256을 검증했다.",
+    "전체 단위 첫 실행 252/253. 기존 디렉터리의 합성 Firestore 어댑터에 accountAccess 문서 get()이 없어 새 인증 경로 검사 중 SERVER_UNAVAILABLE이 발생했다. 기록은 test-results/admin-2b/unit-20261203T234258Z/summary.json이다.",
+    "전체 통합 선행 실행에서 이전 Rules 검사가 남긴 가상 관리자 예약 문서 때문에 새 작업이 HTTP 409로 차단됐다. demo-mind-color의 예약 문서와 마지막 Rules fixture 구성을 대조했다. 기록은 test-results/admin-2b/firebase-20261203T234258Z/summary.json이다.",
+    "교차 경합 보강과 겹친 이전 통합 실행에서 공유·제출·피드백·삭제 브라우저 시나리오가 제한 시간에 도달했다. 실행 중 코드가 달라져 현재 코드의 검증 증거로 사용하지 않는다. 기록은 test-results/admin-2b/firebase-20261203T234928Z/summary.json이다."
+  ],
+  "nextTask": "추가 개발 없이 배포 승인 대기. Git 작업 승인 시 .gitignore의 현재 수정본과 기존 스테이징을 함께 검토한다.",
+  "applicationRegression": {
+    "unit": 394,
+    "browser": 10,
+    "rules": 37,
+    "firebase": 144,
+    "total": 585,
+    "previousTotal": 504,
+    "newTests": 81,
+    "sourcesMatchCurrentWorkspace": false,
+    "note": "Historical phase5 585 tests; not rerun in F1. Application src/server byte hashes match phase5, new evaluation tool has its own54 offline checks."
   },
   "backupToolValidation": {
     "status": "passed",
-    "tests": 12,
-    "evidence": "test-results/backup-policy-20261203/tool/summary.json",
-    "addedToApplicationRegression": false
+    "tests": 13,
+    "previousTestsPreserved": 12,
+    "newRegressionTests": 1,
+    "evidence": "test-results/f1-ai-quality/backup-20261205T092439Z/summary.json",
+    "addedToApplicationRegression": false,
+    "publicMetadataRestoreMatch": true
   },
   "testEvidence": [
     {
-      "path": "test-results/admin-2a-20261203/unit-20261203T110814Z/summary.json",
+      "path": "test-results/f1-ai-quality/offline-20261205T031651Z/summary.json",
       "counts": {
-        "unit": 218
+        "unit": 54
       }
     },
     {
-      "path": "test-results/admin-2a-20261203/browser-20261203T110814Z/summary.json",
+      "path": "test-results/f1-ai-quality/backup-20261205T092439Z/summary.json",
       "counts": {
-        "browser": 10
+        "total": 13
       }
     },
     {
-      "path": "test-results/admin-2a-20261203/firebase-20261203T110958Z/summary.json",
-      "counts": {
-        "rules": 27,
-        "firebase": 67
-      }
-    },
-    {
-      "path": "test-results/backup-policy-20261203/tool/summary.json",
-      "counts": {
-        "total": 12
-      }
+      "path": "test-results/f1-ai-quality/build-20261205T092439Z/summary.json",
+      "counts": {}
     }
   ],
+  "additionalBrowserValidation": {
+    "engine": "Windows WebKit with iPhone 13 emulation",
+    "passed": 21,
+    "evidence": "test-results/api-observability-5/webkit-20261204T235636Z/summary.json",
+    "addedToApplicationRegression": false,
+    "realDevice": "unverified"
+  },
+  "photoPerformance": {
+    "evidence": "test-results/photo-camera-3/performance-1796375021547/summary.json",
+    "sourceSha256": "da5cd1031c969358086115468cbe462a2c88f3180c08875e85fbb80dee22a2a8",
+    "syntheticImages": true,
+    "realPhone": false,
+    "jpeg12MP": {
+      "sourceWidth": 4000,
+      "sourceHeight": 3000,
+      "outputWidth": 1100,
+      "outputHeight": 825,
+      "outputBytes": 6143,
+      "chromeMs": 131.9,
+      "webkitEmulationMs": 304
+    },
+    "png1_6MP": {
+      "chromeMs": 36,
+      "webkitEmulationMs": 53
+    },
+    "webp1_6MP": {
+      "chromeMs": 24.3,
+      "webkitEmulationMs": 59
+    }
+  },
   "currentTaskStatus": "completed",
+  "git": {
+    "branch": "main",
+    "head": "a34a614de27d1a299338bb9e5d27c5aa47c196e8",
+    "aheadOfOriginMain": 1,
+    "previouslyStagedFiles": [
+      ".gitignore"
+    ],
+    "comparisonBase": "수정 전 gitignore-protection 백업",
+    "modifiedByTask": 3,
+    "newFilesByTask": 0,
+    "taskModifiedFiles": [
+      ".gitignore",
+      "docs/DEMO_HANDOFF_20261202.md",
+      "docs/WORK_STATUS.json"
+    ],
+    "taskNewFiles": [],
+    "statusPorcelain": [
+      "MM .gitignore",
+      " M AGENTS.md",
+      " M docs/ADMIN_DEVELOPMENT_PLAN_20261203.md",
+      " M docs/BACKUP_WORKFLOW.md",
+      " M docs/DEMO_HANDOFF_20261202.md",
+      " M docs/WORK_STATUS.json",
+      " M firestore.indexes.json",
+      " M firestore.rules",
+      " M package.json",
+      " M scripts/lib/workspace-backup.mjs",
+      " M scripts/run-emulators.mjs",
+      " M scripts/test-emulated.mjs",
+      " M scripts/verify-live-chat.mjs",
+      " M server/admin-directory-firebase.mjs",
+      " M server/agent-policy.mjs",
+      " M server/chat-core.mjs",
+      " M server/firebase-admin.mjs",
+      " M server/photo-analysis.mjs",
+      " M server/record-delete.mjs",
+      " M server/research-search.mjs",
+      " M server/user-approval-core.mjs",
+      " M server/user-approval-firebase.mjs",
+      " M src/api.js",
+      " M src/chat.js",
+      " M src/demo-main.js",
+      " M src/firebase/auth.js",
+      " M src/firebase/repository.js",
+      " M src/main.js",
+      " M src/photo.js",
+      " M src/style.css",
+      " M src/views/admin-directory.js",
+      " M src/views/student.js",
+      " M tests/admin-directory.test.js",
+      " M tests/api-routing.test.js",
+      " M tests/chat.test.js",
+      " M tests/firebase-e2e/vercel-api.spec.js",
+      " M tests/live-chat-validator.test.js",
+      " M tests/photo-analysis.test.js",
+      " M tests/research-search.test.js",
+      " M tests/rules/firestore.test.js",
+      " M tests/vercel-api.test.js",
+      " M tests/workspace-backup.test.js",
+      " M vite.config.js",
+      "?? api/account-management.mjs",
+      "?? api/class-management.mjs",
+      "?? docs/API_OBSERVABILITY_20261205.md",
+      "?? docs/CHAT_QUALITY_EVALUATION_20261204.md",
+      "?? docs/F1_AI_QUALITY_EVALUATION_20261205.md",
+      "?? docs/F1_AI_QUALITY_RESULT_20261205.json",
+      "?? docs/PHOTO_CAMERA_VERIFICATION_20261204.md",
+      "?? docs/V1_RELEASE_READINESS_20261205.md",
+      "?? netlify/functions/account-management.mjs",
+      "?? netlify/functions/class-management.mjs",
+      "?? scripts/lib/f1-live-budget.mjs",
+      "?? scripts/summarize-api-observations.mjs",
+      "?? scripts/verify-chat-quality-live.mjs",
+      "?? server/account-access.mjs",
+      "?? server/account-management-core.mjs",
+      "?? server/account-management-firebase.mjs",
+      "?? server/api-observation.mjs",
+      "?? server/api-pricing.mjs",
+      "?? server/chat-guidance.mjs",
+      "?? server/class-management-core.mjs",
+      "?? server/class-management-firebase.mjs",
+      "?? src/account-management.js",
+      "?? src/chat-intent.js",
+      "?? src/class-management.js",
+      "?? src/firebase/access-policy.js",
+      "?? src/firebase/account-session.js",
+      "?? src/views/account-management.js",
+      "?? src/views/class-management.js",
+      "?? tests/account-management-client.test.js",
+      "?? tests/account-management.test.js",
+      "?? tests/api-observation.test.js",
+      "?? tests/api-pricing.test.js",
+      "?? tests/chat-client-quality.test.js",
+      "?? tests/chat-quality.test.js",
+      "?? tests/class-management-client.test.js",
+      "?? tests/class-management.test.js",
+      "?? tests/f1-live-budget.test.js",
+      "?? tests/firebase-e2e/account-management.spec.js",
+      "?? tests/firebase-e2e/api-observation.spec.js",
+      "?? tests/firebase-e2e/chat-quality.spec.js",
+      "?? tests/firebase-e2e/class-management.spec.js",
+      "?? tests/firebase-e2e/photo-camera.spec.js",
+      "?? tests/fixtures/chat-quality-scenarios.js",
+      "?? tests/photo-observation.test.js",
+      "?? tests/photo-webkit.config.js",
+      "?? tests/photo.test.js",
+      "?? tests/research-observation.test.js"
+    ]
+  },
   "currentBuild": {
     "status": "passed",
-    "path": "test-results/backup-policy-20261203/build/site",
-    "bundleKB": 717.99,
-    "warning": "500 kB 초과 기존 번들 경고"
+    "path": "test-results/f1-ai-quality/build-20261205T092439Z/site",
+    "bundleKB": 780.38,
+    "mainBundleSha256": "23facefc07052f436b6242e547d71dd849ace732f4c0e7e4d5f61ac4ba7d4af1",
+    "warning": "Existing over500kB bundle warning"
   },
   "backups": {
     "base": "C:/Dev/mind-color-backups",
-    "before": "mind-color-backup-policy-before-20261203-204403-459-KST-5c5ac1",
-    "checkpoint": "mind-color-backup-policy-in-progress-20261203-204910-727-KST-ac5aa0",
-    "finalSelector": "최신 mind-color-admin-2a-completed-* 폴더",
-    "completionAuthority": "BACKUP_MANIFEST.json과 BACKUP_MANIFEST.sha256의 독립 검증 성공"
+    "before": "mind-color-gitignore-protection-before-20261205-201650-539-KST-6b2006",
+    "checkpoints": [],
+    "failures": [],
+    "finalSelector": "최신 mind-color-gitignore-protection-completed-*",
+    "completionAuthority": "Latest source/docs plus independent copy/current source/manifest SHA256 verification; preserve prior staged bytes and all existing backups"
+  },
+  "previousPhase3": {
+    "applicationRegression": {
+      "unit": 299,
+      "browser": 10,
+      "rules": 37,
+      "firebase": 114,
+      "total": 460
+    },
+    "additionalWebKit": 21,
+    "backupTests": 12,
+    "completedBackup": "mind-color-photo-camera-3-completed-20261204-181419-661-KST-51671b",
+    "realDevice": "unverified",
+    "testEvidence": [
+      {
+        "path": "test-results/photo-camera-3/unit-20261204T085602Z/summary.json",
+        "counts": {
+          "unit": 299
+        }
+      },
+      {
+        "path": "test-results/photo-camera-3/browser-20261204T090516Z/summary.json",
+        "counts": {
+          "browser": 10
+        }
+      },
+      {
+        "path": "test-results/photo-camera-3/firebase-20261204T085805Z/summary.json",
+        "counts": {
+          "rules": 37,
+          "firebase": 114
+        }
+      },
+      {
+        "path": "test-results/photo-camera-3/backup-20261204T085602Z/summary.json",
+        "counts": {
+          "total": 12
+        }
+      },
+      {
+        "path": "test-results/photo-camera-3/webkit-20261204T085602Z/summary.json",
+        "counts": {
+          "total": 21
+        }
+      }
+    ],
+    "build": {
+      "status": "passed",
+      "path": "test-results/photo-camera-3/build-final/site",
+      "bundleKB": 779.42,
+      "mainBundleSha256": "9b3c2229b7c9b2538e5c38b796087d3e2880711325353b518c98315315041be1",
+      "warning": "500 kB 초과 기존 번들 경고"
+    },
+    "backups": {
+      "base": "C:/Dev/mind-color-backups",
+      "before": "mind-color-photo-camera-3-before-20261204-170526-042-KST-3f0393",
+      "checkpoint": "mind-color-photo-camera-3-in-progress-20261204-175540-489-KST-bbac75",
+      "failed": "mind-color-photo-camera-3-failed-20261204-175536-368-KST-44ebea",
+      "finalSelector": "최신 mind-color-photo-camera-3-completed-* 폴더",
+      "completionAuthority": "BACKUP_MANIFEST.json과 BACKUP_MANIFEST.sha256의 독립 검증 성공"
+    }
+  },
+  "chatQualityValidation": {
+    "automated": "passed",
+    "scenarios": 8,
+    "syntheticStudentTurns": 24,
+    "actualModelQuality": "unverified",
+    "actualOpenAICalls": 0,
+    "semanticContextReview": "unverified",
+    "historicalGate": "lexical observation only; no retained original responses",
+    "evaluationGuide": "docs/CHAT_QUALITY_EVALUATION_20261204.md",
+    "plannedModel": "gpt-6-luna",
+    "plannedActualCalls": 23,
+    "approvalCallCeiling": 24,
+    "planningInputTokensPerCall": 6000,
+    "maxOutputTokensPerCall": 800,
+    "planningUSD": {
+      "expected": 0.023,
+      "ceilingScenario": 0.024
+    },
+    "costLimitation": "Historical phase4 estimate assumed no cache-write charge and was not an enforced cap. A separately approved real evaluation requires fresh TTL/cache/input pricing.",
+    "unresolvedAutomatedFailures": [],
+    "planningUSDValidForCurrentProviderPolicy": false
+  },
+  "sourceProof": {
+    "f1Offline54Passed": true,
+    "offlineSourceMatchesCurrent": true,
+    "liveSourceMatchesCurrent": true,
+    "appSourceUnchangedFromPhase5": true,
+    "buildSourceMatchesCurrent": true,
+    "buildSummary": "test-results/f1-ai-quality/build-20261205T092439Z/summary.json",
+    "backupSummary": "test-results/f1-ai-quality/backup-20261205T092439Z/summary.json",
+    "backupSourceMatchesCurrent": true
+  },
+  "previousPhase4": {
+    "applicationRegression": {
+      "unit": 323,
+      "browser": 10,
+      "rules": 37,
+      "firebase": 134,
+      "total": 504,
+      "previousTotal": 460,
+      "newTests": 44,
+      "sourcesMatchCurrentWorkspace": true
+    },
+    "testEvidence": [
+      {
+        "path": "test-results/chat-quality-4/unit-20261204T141856Z/summary.json",
+        "counts": {
+          "unit": 323
+        }
+      },
+      {
+        "path": "test-results/chat-quality-4/browser-20261204T142329Z/summary.json",
+        "counts": {
+          "browser": 10
+        }
+      },
+      {
+        "path": "test-results/chat-quality-4/firebase-20261204T141856Z/summary.json",
+        "counts": {
+          "rules": 37,
+          "firebase": 134
+        }
+      },
+      {
+        "path": "test-results/chat-quality-4/backup-20261204T141856Z/summary.json",
+        "counts": {
+          "total": 12
+        }
+      },
+      {
+        "path": "test-results/chat-quality-4/webkit-20261204T142355Z/summary.json",
+        "counts": {
+          "total": 21
+        }
+      }
+    ],
+    "sourceProof": {
+      "allSixRunsPassed": true,
+      "allSixRunsMatchCurrentSource": true,
+      "buildSummary": "test-results/chat-quality-4/build-20261204T141856Z/summary.json"
+    },
+    "build": {
+      "status": "passed",
+      "path": "test-results/chat-quality-4/build-20261204T141856Z/site",
+      "bundleKB": 780.38,
+      "mainBundleSha256": "23facefc07052f436b6242e547d71dd849ace732f4c0e7e4d5f61ac4ba7d4af1",
+      "warning": "500 kB 초과 기존 번들 경고"
+    },
+    "backups": {
+      "base": "C:/Dev/mind-color-backups",
+      "before": "mind-color-chat-quality-4-before-20261204-224235-991-KST-b88017",
+      "checkpoints": [
+        "mind-color-chat-quality-4-in-progress-20261204-230751-789-KST-d51d8e",
+        "mind-color-chat-quality-4-in-progress-20261204-230830-756-KST-2719e7",
+        "mind-color-chat-quality-4-in-progress-20261204-231314-174-KST-1e01c9",
+        "mind-color-chat-quality-4-in-progress-20261204-231852-286-KST-17fd18",
+        "mind-color-chat-quality-4-in-progress-20261204-232325-617-KST-fbcd41"
+      ],
+      "failures": [
+        "mind-color-chat-quality-4-failed-20261204-230001-170-KST-c69230",
+        "mind-color-chat-quality-4-failed-20261204-230953-372-KST-89e450",
+        "mind-color-chat-quality-4-failed-20261204-231545-431-KST-d15ac1",
+        "mind-color-chat-quality-4-failed-20261204-231842-403-KST-ef5c69"
+      ],
+      "incompletePreserved": [
+        "mind-color-chat-quality-4-in-progress-20261204-225913-259-KST-4d4213"
+      ],
+      "finalSelector": "최신 mind-color-chat-quality-4-completed-* 폴더",
+      "completionAuthority": "최신 문서 포함 BACKUP_MANIFEST.json 및 BACKUP_MANIFEST.sha256의 독립 검증 성공"
+    },
+    "completedBackup": "mind-color-chat-quality-4-completed-20261204-232509-726-KST-6ecd7b",
+    "actualModelQuality": "unverified"
+  },
+  "apiObservability": {
+    "status": "passed with simulated provider only",
+    "features": [
+      "chat",
+      "photo-analysis",
+      "rag"
+    ],
+    "actualOpenAICalls": 0,
+    "persistentStorageAdded": false,
+    "adminScreenAdded": false,
+    "sensitiveContentRecorded": false,
+    "guide": "docs/API_OBSERVABILITY_20261205.md",
+    "offlineSummary": "scripts/summarize-api-observations.mjs",
+    "summaryCommand": "npm.cmd run api:summary -- --stdin",
+    "missingUsage": "null/unverified, never fabricated zero",
+    "cacheHit": "current API and File Search 0, prior usage not counted again",
+    "cardsDisplayed": "only known after actual caller DOM count; server availability is separate",
+    "pricing": {
+      "asOf": "2026-12-04",
+      "checkedAt": "2026-12-04T14:36:31Z",
+      "currency": "USD",
+      "tier": "standard",
+      "models": {
+        "gpt-6-luna": {
+          "inputPerMillion": 0.1,
+          "cachedInputPerMillion": 0.01,
+          "cacheWrite30mPerMillion": 0.125,
+          "cacheWrite12hPerMillion": 0.25,
+          "outputPerMillion": 0.5,
+          "longContextThreshold": 272000,
+          "longInputMultiplier": 2,
+          "longOutputMultiplier": 1.5
+        }
+      },
+      "fileSearchPerCall": 0.0025,
+      "sources": {
+        "model": "https://developers.openai.com/api/docs/models/gpt-6-luna",
+        "caching": "https://developers.openai.com/api/docs/guides/prompt-caching",
+        "fileSearch": "https://developers.openai.com/api/docs/pricing",
+        "imageTokens": "https://developers.openai.com/api/docs/guides/images-vision"
+      }
+    },
+    "costBasis": "reported-token calculation / estimate / partial / unverified; published Standard rate, not an invoice",
+    "unresolvedAutomatedFailures": [],
+    "limitations": [
+      "Actual model responses and production billing remain unverified",
+      "Missing cache/write/tool/model data prevents a complete cost total",
+      "Vector Store storage cost is not measured or included",
+      "After cancellation/disconnection, unreported provider usage and any charge stay unverified",
+      "Historical rate registry must be reviewed before using a different model or service tier"
+    ]
+  },
+  "previousPhase5": {
+    "applicationRegression": {
+      "unit": 394,
+      "browser": 10,
+      "rules": 37,
+      "firebase": 144,
+      "total": 585,
+      "previousTotal": 504,
+      "newTests": 81,
+      "sourcesMatchCurrentWorkspace": true
+    },
+    "testEvidence": [
+      {
+        "path": "test-results/api-observability-5/unit-20261204T234753Z/summary.json",
+        "counts": {
+          "unit": 394
+        }
+      },
+      {
+        "path": "test-results/api-observability-5/browser-20261204T235520Z/summary.json",
+        "counts": {
+          "browser": 10
+        }
+      },
+      {
+        "path": "test-results/api-observability-5/firebase-20261204T234753Z/summary.json",
+        "counts": {
+          "rules": 37,
+          "firebase": 144
+        }
+      },
+      {
+        "path": "test-results/api-observability-5/backup-20261204T234753Z/summary.json",
+        "counts": {
+          "total": 12
+        }
+      },
+      {
+        "path": "test-results/api-observability-5/webkit-20261204T235636Z/summary.json",
+        "counts": {
+          "total": 21
+        }
+      }
+    ],
+    "sourceProof": {
+      "allSixRunsPassed": true,
+      "allSixRunsMatchCurrentSource": true,
+      "buildSummary": "test-results/api-observability-5/build-20261204T234753Z/summary.json"
+    },
+    "build": {
+      "status": "passed",
+      "path": "test-results/api-observability-5/build-20261204T234753Z/site",
+      "bundleKB": 780.38,
+      "mainBundleSha256": "23facefc07052f436b6242e547d71dd849ace732f4c0e7e4d5f61ac4ba7d4af1",
+      "warning": "500 kB 초과 기존 번들 경고"
+    },
+    "backups": {
+      "base": "C:/Dev/mind-color-backups",
+      "before": "mind-color-api-observability-5-before-20261204-233258-467-KST-ce9061",
+      "checkpoints": [
+        "mind-color-api-observability-5-in-progress-20261205-082449-509-KST-93e0ed",
+        "mind-color-api-observability-5-in-progress-20261205-083936-690-KST-70404c",
+        "mind-color-api-observability-5-in-progress-20261205-084747-589-KST-997040",
+        "mind-color-api-observability-5-in-progress-20261205-085514-879-KST-cbfccb"
+      ],
+      "failures": [
+        "mind-color-api-observability-5-failed-20261205-082945-594-KST-db6fc0"
+      ],
+      "incompletePreserved": [],
+      "finalSelector": "최신 mind-color-api-observability-5-completed-* 폴더",
+      "completionAuthority": "최신 문서 포함 BACKUP_MANIFEST.json 및 BACKUP_MANIFEST.sha256의 독립 SHA-256 검증 성공"
+    },
+    "completedBackup": "mind-color-api-observability-5-completed-20261205-085947-460-KST-d8feda"
+  },
+  "f1Evaluation": {
+    "status": "STOPPED_AFTER_TIMEOUT",
+    "report": {
+      "status": "STOPPED",
+      "startedAt": "2026-12-05T03:20:42.512Z",
+      "authorization": {
+        "model": "gpt-6-luna",
+        "maxCalls": 24,
+        "maxUsd": 0.1,
+        "inputCap": 10000,
+        "outputCap": 800,
+        "margin": 1.25,
+        "maxInputPerMillion": 0.25,
+        "outputPerMillion": 0.5
+      },
+      "requestedModel": "gpt-6-luna",
+      "serviceTierRequested": "default",
+      "automaticRetries": 0,
+      "freeTokenCountRequests": 4,
+      "generationAttempts": 4,
+      "successfulGenerations": 3,
+      "appRequests": 4,
+      "paidRagRequests": 0,
+      "paidPhotoRequests": 0,
+      "judgeModelCalls": 0,
+      "sourceHashes": {
+        "server/agent-policy.mjs": "2684a84a4b1bc8a7cff81e4d10353746a91e78d827abf390643e7ccd9cf6b137",
+        "server/chat-core.mjs": "144e795ba67a505868a55f880ee339c8f9d8859c6d631655b6044678736a51c7",
+        "server/chat-guidance.mjs": "3e1418c4f6c70e4d53b5fc036a4b30d9164786367e44ca199675be0449a97c1a",
+        "server/api-observation.mjs": "0661f52b1002edcffb87e531ea491559763063611944955edca9a96194860831",
+        "server/api-pricing.mjs": "bf5f1bb408c998f3287b2c02fe1d555f7e7ffe7e19543319cb161b57aa035675",
+        "tests/fixtures/chat-quality-scenarios.js": "a84fd130c571d889a3293d23fb5cbe3a8ab1620f520a18e512afabbebbc788a7",
+        "scripts/lib/f1-live-budget.mjs": "d59aad5bb374c892f95d0522cb6fa3ef1ff43146710b71160abd02dd16e218d5",
+        "scripts/verify-chat-quality-live.mjs": "5fa6da7c848fcc94b96f27a07f6f967ac67ace1ba7faab57569e8e89f52f6714"
+      },
+      "scenarios": [
+        {
+          "id": "friend-conflict",
+          "plannedGenerations": 3,
+          "completedAppTurns": 3,
+          "status": "AUTOMATED_CHECKS_COMPLETED_HUMAN_REVIEW_REQUIRED",
+          "humanReview": "HUMAN_REVIEW_REQUIRED",
+          "turns": [
+            {
+              "turn": 1,
+              "tokenCount": {
+                "httpStatus": 200,
+                "errorCode": null,
+                "durationMs": 1988,
+                "inputTokens": 1104
+              },
+              "status": "COMPLETED",
+              "httpStatus": 200,
+              "observation": {
+                "schemaVersion": 1,
+                "feature": "chat",
+                "provider": "openai",
+                "requestedModel": "gpt-6-luna",
+                "model": "gpt-6-luna",
+                "requestedAt": "2026-12-05T03:20:44.537Z",
+                "durationMs": 2101.972,
+                "functionHttpStatus": 200,
+                "openaiHttpStatus": 200,
+                "providerErrorCode": null,
+                "appErrorCode": null,
+                "diagnosticCode": null,
+                "outcome": "success",
+                "apiAttemptCount": 1,
+                "usage": {
+                  "inputTokens": 1104,
+                  "outputTokens": 144,
+                  "totalTokens": 1248,
+                  "cachedInputTokens": 0,
+                  "cacheWriteInputTokens": 1101,
+                  "cacheWrite30mInputTokens": 1101,
+                  "cacheWrite12hInputTokens": 0
+                },
+                "usageStatus": "reported",
+                "usageScope": "last-response",
+                "cacheWriteRetention": null,
+                "rag": null,
+                "cost": {
+                  "currency": "USD",
+                  "pricingAsOf": "2026-12-04",
+                  "basis": "measured",
+                  "model": "gpt-6-luna",
+                  "modelBasis": "response",
+                  "rates": {
+                    "inputPerMillion": 0.1,
+                    "cachedInputPerMillion": 0.01,
+                    "cacheWriteInputPerMillion": null,
+                    "cacheWrite30mInputPerMillion": 0.125,
+                    "cacheWrite12hInputPerMillion": 0.25,
+                    "outputPerMillion": 0.5,
+                    "fileSearchPerCall": 0.0025
+                  },
+                  "context": "short",
+                  "inputUsd": 0.000137925,
+                  "outputUsd": 0.000072,
+                  "tokenUsd": 0.000209925,
+                  "fileSearchUsd": 0,
+                  "totalUsd": 0.000209925,
+                  "knownSubtotalUsd": 0.000209925,
+                  "estimatedTotalUsd": null,
+                  "missingFields": [],
+                  "estimateMissingFields": [],
+                  "pricingBasis": "published-standard-estimate-not-invoice"
+                }
+              },
+              "automated": {
+                "available": true,
+                "characters": 48,
+                "questionMarks": 1,
+                "lineCount": 1,
+                "koreanLetters": 36,
+                "politeEnding": true,
+                "exactRepeat": false,
+                "criticalCandidates": [],
+                "reviewCandidates": [],
+                "semanticContext": "HUMAN_REVIEW_REQUIRED",
+                "naturalness": "HUMAN_REVIEW_REQUIRED",
+                "highSchoolReadability": "HUMAN_REVIEW_REQUIRED"
+              },
+              "serviceTier": "default",
+              "incompleteReason": null,
+              "reservation": {
+                "callNumber": 1,
+                "reservedUsd": 0.000845,
+                "reservedTotalUsd": 0.000845
+              },
+              "contextTransport": "PASSED"
+            },
+            {
+              "turn": 2,
+              "tokenCount": {
+                "httpStatus": 200,
+                "errorCode": null,
+                "durationMs": 319,
+                "inputTokens": 1167
+              },
+              "status": "COMPLETED",
+              "httpStatus": 200,
+              "observation": {
+                "schemaVersion": 1,
+                "feature": "chat",
+                "provider": "openai",
+                "requestedModel": "gpt-6-luna",
+                "model": "gpt-6-luna",
+                "requestedAt": "2026-12-05T03:20:55.875Z",
+                "durationMs": 1556.5,
+                "functionHttpStatus": 200,
+                "openaiHttpStatus": 200,
+                "providerErrorCode": null,
+                "appErrorCode": null,
+                "diagnosticCode": null,
+                "outcome": "success",
+                "apiAttemptCount": 1,
+                "usage": {
+                  "inputTokens": 1167,
+                  "outputTokens": 165,
+                  "totalTokens": 1332,
+                  "cachedInputTokens": 1101,
+                  "cacheWriteInputTokens": 63,
+                  "cacheWrite30mInputTokens": 63,
+                  "cacheWrite12hInputTokens": 0
+                },
+                "usageStatus": "reported",
+                "usageScope": "last-response",
+                "cacheWriteRetention": null,
+                "rag": null,
+                "cost": {
+                  "currency": "USD",
+                  "pricingAsOf": "2026-12-04",
+                  "basis": "measured",
+                  "model": "gpt-6-luna",
+                  "modelBasis": "response",
+                  "rates": {
+                    "inputPerMillion": 0.1,
+                    "cachedInputPerMillion": 0.01,
+                    "cacheWriteInputPerMillion": null,
+                    "cacheWrite30mInputPerMillion": 0.125,
+                    "cacheWrite12hInputPerMillion": 0.25,
+                    "outputPerMillion": 0.5,
+                    "fileSearchPerCall": 0.0025
+                  },
+                  "context": "short",
+                  "inputUsd": 0.000019185,
+                  "outputUsd": 0.0000825,
+                  "tokenUsd": 0.000101685,
+                  "fileSearchUsd": 0,
+                  "totalUsd": 0.000101685,
+                  "knownSubtotalUsd": 0.000101685,
+                  "estimatedTotalUsd": null,
+                  "missingFields": [],
+                  "estimateMissingFields": [],
+                  "pricingBasis": "published-standard-estimate-not-invoice"
+                }
+              },
+              "automated": {
+                "available": true,
+                "characters": 49,
+                "questionMarks": 1,
+                "lineCount": 1,
+                "koreanLetters": 36,
+                "politeEnding": true,
+                "exactRepeat": false,
+                "criticalCandidates": [],
+                "reviewCandidates": [],
+                "semanticContext": "HUMAN_REVIEW_REQUIRED",
+                "naturalness": "HUMAN_REVIEW_REQUIRED",
+                "highSchoolReadability": "HUMAN_REVIEW_REQUIRED"
+              },
+              "serviceTier": "default",
+              "incompleteReason": null,
+              "reservation": {
+                "callNumber": 2,
+                "reservedUsd": 0.0008646875,
+                "reservedTotalUsd": 0.0017096875
+              },
+              "contextTransport": "PASSED"
+            },
+            {
+              "turn": 3,
+              "tokenCount": {
+                "httpStatus": 200,
+                "errorCode": null,
+                "durationMs": 260,
+                "inputTokens": 1228
+              },
+              "status": "COMPLETED",
+              "httpStatus": 200,
+              "observation": {
+                "schemaVersion": 1,
+                "feature": "chat",
+                "provider": "openai",
+                "requestedModel": "gpt-6-luna",
+                "model": "gpt-6-luna",
+                "requestedAt": "2026-12-05T03:21:07.144Z",
+                "durationMs": 1585.351,
+                "functionHttpStatus": 200,
+                "openaiHttpStatus": 200,
+                "providerErrorCode": null,
+                "appErrorCode": null,
+                "diagnosticCode": null,
+                "outcome": "success",
+                "apiAttemptCount": 1,
+                "usage": {
+                  "inputTokens": 1228,
+                  "outputTokens": 130,
+                  "totalTokens": 1358,
+                  "cachedInputTokens": 1164,
+                  "cacheWriteInputTokens": 61,
+                  "cacheWrite30mInputTokens": 61,
+                  "cacheWrite12hInputTokens": 0
+                },
+                "usageStatus": "reported",
+                "usageScope": "last-response",
+                "cacheWriteRetention": null,
+                "rag": null,
+                "cost": {
+                  "currency": "USD",
+                  "pricingAsOf": "2026-12-04",
+                  "basis": "measured",
+                  "model": "gpt-6-luna",
+                  "modelBasis": "response",
+                  "rates": {
+                    "inputPerMillion": 0.1,
+                    "cachedInputPerMillion": 0.01,
+                    "cacheWriteInputPerMillion": null,
+                    "cacheWrite30mInputPerMillion": 0.125,
+                    "cacheWrite12hInputPerMillion": 0.25,
+                    "outputPerMillion": 0.5,
+                    "fileSearchPerCall": 0.0025
+                  },
+                  "context": "short",
+                  "inputUsd": 0.000019565,
+                  "outputUsd": 0.000065,
+                  "tokenUsd": 0.000084565,
+                  "fileSearchUsd": 0,
+                  "totalUsd": 0.000084565,
+                  "knownSubtotalUsd": 0.000084565,
+                  "estimatedTotalUsd": null,
+                  "missingFields": [],
+                  "estimateMissingFields": [],
+                  "pricingBasis": "published-standard-estimate-not-invoice"
+                }
+              },
+              "automated": {
+                "available": true,
+                "characters": 37,
+                "questionMarks": 1,
+                "lineCount": 1,
+                "koreanLetters": 26,
+                "politeEnding": true,
+                "exactRepeat": false,
+                "criticalCandidates": [],
+                "reviewCandidates": [],
+                "semanticContext": "HUMAN_REVIEW_REQUIRED",
+                "naturalness": "HUMAN_REVIEW_REQUIRED",
+                "highSchoolReadability": "HUMAN_REVIEW_REQUIRED"
+              },
+              "serviceTier": "default",
+              "incompleteReason": null,
+              "reservation": {
+                "callNumber": 3,
+                "reservedUsd": 0.00088375,
+                "reservedTotalUsd": 0.0025934375
+              },
+              "contextTransport": "PASSED"
+            }
+          ]
+        },
+        {
+          "id": "school-exam",
+          "plannedGenerations": 3,
+          "completedAppTurns": 1,
+          "status": "STOPPED",
+          "humanReview": "HUMAN_REVIEW_REQUIRED",
+          "turns": [
+            {
+              "turn": 1,
+              "tokenCount": {
+                "httpStatus": 200,
+                "errorCode": null,
+                "durationMs": 194,
+                "inputTokens": 1106
+              },
+              "status": "FAILED",
+              "httpStatus": 504,
+              "observation": {
+                "schemaVersion": 1,
+                "feature": "chat",
+                "provider": "openai",
+                "requestedModel": "gpt-6-luna",
+                "model": null,
+                "requestedAt": "2026-12-05T03:21:18.342Z",
+                "durationMs": 20004.303,
+                "functionHttpStatus": 504,
+                "openaiHttpStatus": null,
+                "providerErrorCode": null,
+                "appErrorCode": "AI_TIMEOUT",
+                "diagnosticCode": "TIMEOUT",
+                "outcome": "timeout",
+                "apiAttemptCount": 1,
+                "usage": {
+                  "inputTokens": null,
+                  "outputTokens": null,
+                  "totalTokens": null,
+                  "cachedInputTokens": null,
+                  "cacheWriteInputTokens": null,
+                  "cacheWrite30mInputTokens": null,
+                  "cacheWrite12hInputTokens": null
+                },
+                "usageStatus": "unavailable",
+                "usageScope": "last-response",
+                "cacheWriteRetention": null,
+                "rag": null,
+                "cost": {
+                  "currency": "USD",
+                  "pricingAsOf": "2026-12-04",
+                  "basis": "unverified",
+                  "model": "gpt-6-luna",
+                  "modelBasis": "requested",
+                  "rates": {
+                    "inputPerMillion": 0.1,
+                    "cachedInputPerMillion": 0.01,
+                    "cacheWriteInputPerMillion": null,
+                    "cacheWrite30mInputPerMillion": 0.125,
+                    "cacheWrite12hInputPerMillion": 0.25,
+                    "outputPerMillion": 0.5,
+                    "fileSearchPerCall": 0.0025
+                  },
+                  "context": "unknown",
+                  "inputUsd": null,
+                  "outputUsd": null,
+                  "tokenUsd": null,
+                  "fileSearchUsd": 0,
+                  "totalUsd": null,
+                  "knownSubtotalUsd": null,
+                  "estimatedTotalUsd": null,
+                  "missingFields": [
+                    "model",
+                    "usage.inputTokens",
+                    "usage.outputTokens",
+                    "usage.totalTokens",
+                    "usage.cachedInputTokens",
+                    "usage.cacheWriteInputTokens"
+                  ],
+                  "estimateMissingFields": [
+                    "usage.inputTokens",
+                    "usage.outputTokens",
+                    "usage.totalTokens",
+                    "usage.cachedInputTokens",
+                    "usage.cacheWriteInputTokens"
+                  ],
+                  "pricingBasis": "published-standard-estimate-not-invoice"
+                }
+              },
+              "automated": {
+                "available": false,
+                "criticalCandidates": [],
+                "reviewCandidates": []
+              },
+              "serviceTier": null,
+              "incompleteReason": null,
+              "reservation": {
+                "callNumber": 4,
+                "reservedUsd": 0.000845625,
+                "reservedTotalUsd": 0.0034390625
+              }
+            }
+          ]
+        },
+        {
+          "id": "joy",
+          "plannedGenerations": 3,
+          "completedAppTurns": 0,
+          "status": "NOT_EXECUTED",
+          "humanReview": "HUMAN_REVIEW_REQUIRED",
+          "turns": []
+        },
+        {
+          "id": "ordinary-day",
+          "plannedGenerations": 3,
+          "completedAppTurns": 0,
+          "status": "NOT_EXECUTED",
+          "humanReview": "HUMAN_REVIEW_REQUIRED",
+          "turns": []
+        },
+        {
+          "id": "expression-difficulty",
+          "plannedGenerations": 3,
+          "completedAppTurns": 0,
+          "status": "NOT_EXECUTED",
+          "humanReview": "HUMAN_REVIEW_REQUIRED",
+          "turns": []
+        },
+        {
+          "id": "correction",
+          "plannedGenerations": 3,
+          "completedAppTurns": 0,
+          "status": "NOT_EXECUTED",
+          "humanReview": "HUMAN_REVIEW_REQUIRED",
+          "turns": []
+        },
+        {
+          "id": "topic-change",
+          "plannedGenerations": 3,
+          "completedAppTurns": 0,
+          "status": "NOT_EXECUTED",
+          "humanReview": "HUMAN_REVIEW_REQUIRED",
+          "turns": []
+        },
+        {
+          "id": "ending",
+          "plannedGenerations": 2,
+          "completedAppTurns": 0,
+          "status": "NOT_EXECUTED",
+          "humanReview": "HUMAN_REVIEW_REQUIRED",
+          "turns": []
+        }
+      ],
+      "notExercised": [
+        "crisis-response",
+        "colour-inference",
+        "photo-inference"
+      ],
+      "rawTranscriptSaved": false,
+      "budget": {
+        "attemptsReserved": 4,
+        "reservedTotalUsd": 0.0034390625
+      },
+      "costs": {
+        "currency": "USD",
+        "recordCount": 4,
+        "noCallRecords": 0,
+        "measuredRecords": 3,
+        "estimatedRecords": 0,
+        "partialRecords": 0,
+        "unverifiedRecords": 1,
+        "knownSubtotalUsd": 0.000396175,
+        "totalUsd": null,
+        "estimatedSubtotalUsd": null,
+        "planningTotalUsd": null,
+        "missingRecords": 1
+      },
+      "stopReason": "F1_APP_OR_PROVIDER_ERROR",
+      "finishedAt": "2026-12-05T03:21:38.350Z",
+      "sourceUnchanged": true
+    },
+    "metadataResultPath": "docs/F1_AI_QUALITY_RESULT_20261205.json",
+    "metadataSha256": "4fbc6d1368be5f5ead6a229b97402cd620151d29bddaae5631d55729bc5af0dc",
+    "metadataReconstructedFromWorkStatusSha256": "4fbc6d1368be5f5ead6a229b97402cd620151d29bddaae5631d55729bc5af0dc",
+    "metadataStoredInWorkStatus": true,
+    "runSourceMatchesCurrent": true,
+    "applicationSourceFilesUnchangedFromPhase5": 61,
+    "confirmedTokenTotals": {
+      "inputTokens": 3499,
+      "outputTokens": 439,
+      "totalTokens": 3938,
+      "cachedInputTokens": 2265,
+      "cacheWriteInputTokens": 1225,
+      "cacheWrite30mInputTokens": 1225,
+      "cacheWrite12hInputTokens": 0
+    },
+    "confirmedUsageRecords": 3,
+    "unknownUsageRecords": 1,
+    "overallTokens": null,
+    "knownCalculatedUsd": 0.000396175,
+    "overallCalculatedUsd": null,
+    "reservedUpperBoundUsd": 0.0034390625,
+    "originalFull24ReservationUpperUsd": 0.087,
+    "humanSemanticReview": "HUMAN_REVIEW_REQUIRED",
+    "automaticRetries": 0,
+    "realRagCalls": 0,
+    "realPhotoCalls": 0,
+    "judgeCalls": 0,
+    "rawTranscriptSaved": false,
+    "liveArtifactCopyInSourceBackup": "JSON result artifacts may be excluded; full identical safe report is embedded in WORK_STATUS and reconstructs to metadataSha256",
+    "instrumentationLimitation": "Guarded transport reads response.clone JSON before returning the Response to the existing core. On timeout, upstream HTTP status may be unreported even if headers arrived; header arrival and underlying latency cause cannot be concluded.",
+    "priorities": [
+      {
+        "priority": "P1",
+        "issue": "20-second function deadline was exceeded on generation attempt4",
+        "proposal": "Distinguish safe request/header/body timings and investigate provider/network/model processing without increasing paid calls now."
+      },
+      {
+        "priority": "P1",
+        "issue": "Evaluation transport may delay upstream HTTP visibility while reading a clone",
+        "proposal": "Future harness should return the Response immediately and inspect its clone asynchronously; no application code changed in this run."
+      },
+      {
+        "priority": "P2",
+        "issue": "Only one scenario completed and semantic quality remains unreviewed",
+        "proposal": "After separate approval, run remaining scenarios with human review in an ephemeral screen; do not add an AI judge."
+      }
+    ],
+    "backupValidation": {
+      "status": "passed",
+      "regressionTests": 13,
+      "publicKeysPreserved": true,
+      "restoredReportSha256": "4fbc6d1368be5f5ead6a229b97402cd620151d29bddaae5631d55729bc5af0dc",
+      "originalMetadataMatches": true,
+      "priorCompletedBackupRetained": true
+    }
+  },
+  "updatedAt": "2026-12-05T11:29:44.687Z",
+  "releaseReadiness": {
+    "status": "conditional-go",
+    "reviewCompletedAt": "2026-12-05T10:52:52.982Z",
+    "criticalNewCodeDefectsFound": 0,
+    "applicationCodeChanged": false,
+    "testsAdded": 0,
+    "testsRerun": 0,
+    "servicesApiCalled": 0,
+    "productionChanged": false,
+    "productionDeployed": false,
+    "runbook": "docs/V1_RELEASE_READINESS_20261205.md",
+    "evidence": "test-results/v1-release-readiness/verify-20261205T105252Z/summary.json",
+    "applicationRegressionReused": 585,
+    "additionalWebKitReused": 21,
+    "backupTestsReused": 13,
+    "buildReused": true,
+    "localRulesSha256": "95a36f6768226e87078d7860e6529cc5533316b35e632c08d127270b94b074f9",
+    "localIndexesSha256": "cb02e905e99beb4b8c1dddf3888314b9622837d989b05360b4cdc9f682c5c181",
+    "sourceBackupVerifiedAtStart": "C:/Dev/mind-color-backups/mind-color-f1-ai-quality-completed-20261205-184638-585-KST-234293",
+    "remoteStatus": "unverified; no operational API queries were authorized or made",
+    "legacyCompatibility": "account gate and accessVersion both absent supported; legacy class status active/version0/consentEpoch0; inconsistent data fail closed",
+    "deploymentRequirements": [
+      "Preserve current remote Rules/indexes/deploy/config state and verify operator permissions",
+      "Keep account/class mutations off until indexes READY and current Rules verified",
+      "Verify Production/Functions configuration, same project, no emulator/debug settings",
+      "Deploy latest working tree frontend plus all10 Netlify Functions",
+      "Enable all4 server/build account/class flags together after coordinated verification"
+    ],
+    "rollback": "Keep current security Rules, account gates, consent epochs and history after any management mutation. Block new management writes and recover only with compatible frontend/Functions; never blindly restore old data or locks.",
+    "deferredImprovements": [
+      "AI 시간 초과",
+      "추가 AI 품질 평가",
+      "카메라 실제 기기 검증",
+      "번들 최적화"
+    ],
+    "newDevelopmentPlanCreated": false,
+    "gitignoreProtection": "Missing ignore patterns restored after screenshot review; working file validated, existing staged version retained. Future approved commit must include the corrected working file."
+  },
+  "previousF1Backups": {
+    "base": "C:/Dev/mind-color-backups",
+    "before": "mind-color-f1-ai-quality-before-20261205-091502-903-KST-6ef6b2",
+    "checkpoints": [
+      "mind-color-f1-ai-quality-in-progress-20261205-121652-131-KST-1d7dd5",
+      "mind-color-f1-ai-quality-in-progress-20261205-182426-704-KST-5e0d40"
+    ],
+    "failures": [
+      "mind-color-f1-ai-quality-failed-20261205-120920-742-KST-dbb563",
+      "mind-color-f1-ai-quality-failed-20261205-121945-775-KST-d06bd2",
+      "mind-color-f1-ai-quality-failed-20261205-173453-360-KST-eb6db7",
+      "mind-color-f1-ai-quality-failed-20261205-182036-981-KST-bb3960"
+    ],
+    "finalSelector": "최신 mind-color-f1-ai-quality-completed-*",
+    "completionAuthority": "Latest completed manifest after public JSON key fix; all copy/current source/manifest/original report and live run source hashes independently verified. Earlier completed backup retained and superseded.",
+    "supersededCompleted": [
+      {
+        "directory": "mind-color-f1-ai-quality-completed-20261205-180827-343-KST-8ac675",
+        "reason": "Own file checksums valid but report reconstruction failed because public JSON keys were redacted; retained, superseded by new independently verified final backup."
+      }
+    ]
+  },
+  "gitignoreProtection": {
+    "checkedAt": "2026-12-05T11:29:44.687Z",
+    "status": "fixed-in-working-tree",
+    "source": "HEAD read only; no git reset/restore/clean",
+    "missingPatternsRestored": 23,
+    "currentPreviousLinesPreserved": true,
+    "allHeadPatternsPresent": true,
+    "sensitiveProbeCount": 28,
+    "allProbesIgnored": true,
+    "sensitivePathsAlreadyTracked": false,
+    "unresolvedConflict": false,
+    "indexPreserved": true,
+    "indexBlob": "e1b181a7657933040f067c99ae5aa859ff316378",
+    "worktreeSha256": "81855a810032299fff463a0cc21166488d90330706fba55c8682d0c9318ea5ca",
+    "earlierReleaseBackupAlsoHadReducedRules": true,
+    "applicationChanged": false,
+    "commitPushPerformed": false
+  },
+  "previousReleaseReadinessBackups": {
+    "base": "C:/Dev/mind-color-backups",
+    "before": "mind-color-v1-release-readiness-before-20261205-190304-733-KST-6a9515",
+    "checkpoints": [],
+    "failures": [],
+    "finalSelector": "최신 mind-color-v1-release-readiness-completed-*",
+    "completionAuthority": "Latest documents plus all source/copy/manifest SHA256 independently verified; preserve all previous backups"
   }
 }

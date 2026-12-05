@@ -37,6 +37,17 @@ test('document account identifiers and non-fixture emails are redacted only in c
  assert.equal(readFileSync(join(f.root,'AGENTS.md'),'utf8'),text);assert.equal(copy.includes(id),false);assert.equal(copy.includes(email),false);assert.match(copy,/REDACTED_ACCOUNT_ID/);assert.equal(result.redactedFiles,1);
  const m=JSON.parse(readFileSync(join(result.output,'BACKUP_MANIFEST.json'),'utf8')),row=m.files.find(r=>r.path==='AGENTS.md');assert.notEqual(row.sourceSha256,row.sha256);assert.deepEqual(row.redactions,{accountIdentifiers:1,emails:1});
 });
+
+test('public cost schema keys survive while equal values and arbitrary account IDs remain redacted',()=>{
+ const f=fixture(),account='A1'.repeat(14);
+ const original={sourceProof:{appSourceUnchangedFromPhase5:true},rates:{cacheWrite30mInputPerMillion:0.125,cacheWrite12hInputPerMillion:0.25},account,accounts:{[account]:'protected'},publicNameAsValue:'cacheWrite30mInputPerMillion',quotedNameAsValue:'"cacheWrite12hInputPerMillion": protected'};
+ f.put('docs/WORK_STATUS.json',JSON.stringify(original,null,2)+'\n');
+ const result=createWorkspaceBackup(f.options),copy=JSON.parse(readFileSync(join(result.output,'docs/WORK_STATUS.json'),'utf8'));
+ assert.deepEqual(copy.sourceProof,original.sourceProof);assert.deepEqual(copy.rates,original.rates);
+ assert.equal(copy.account,'[REDACTED_ACCOUNT_ID]');assert.equal(copy.accounts['[REDACTED_ACCOUNT_ID]'],'protected');assert.equal(copy.publicNameAsValue,'[REDACTED_ACCOUNT_ID]');assert.equal(copy.quotedNameAsValue,'"[REDACTED_ACCOUNT_ID]": protected');
+ assert.equal(JSON.stringify(copy).includes(account),false);assert.deepEqual(JSON.parse(readFileSync(join(f.root,'docs/WORK_STATUS.json'),'utf8')),original);
+ assert.equal(verifyWorkspaceBackup(result.output,{backupRoot:f.backupRoot}).verified,true);
+});
 test('a secret-shaped input or an unapproved email blocks copying without printing its value',()=>{
  for(const value of [['s','k','-'].join('')+'x'.repeat(40),['person','school.example.edu'].join('@')]){
   const f=fixture();f.put('src/leak.js',JSON.stringify(value));

@@ -1,0 +1,112 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createClassManagementController,bindClassManagement} from '../src/class-management.js';
+import {renderClassManagement,syncClassManagementDialog} from '../src/views/class-management.js';
+
+const id='33333333-3333-4333-8333-333333333333';
+const room={id:'class-one',name:'가상 학급',year:2026,grade:5,section:'A',status:'active',version:3};
+const student=(uid,overrides={})=>({uid,displayName:'가상 학생 '+uid,email:uid+'@example.test',role:'student',disabled:false,enrollments:[],...overrides});
+const tick=()=>new Promise(resolve=>setImmediate(resolve));
+function fixture(handler=()=>null,hooks={}){
+ const sent=[];const controller=createClassManagementController({getToken:async()=> 'synthetic-token',makeRequestId:()=>id,...hooks,fetchImpl:async(url,options)=>{
+  const body=JSON.parse(options.body);sent.push({url,body,signal:options.signal});const result=await handler(body,options);if(result)return result;
+  if(body.action==='list')return Response.json({classes:[room],total:1,page:body.page||1,pageCount:1});
+  if(body.action==='detail')return Response.json({classroom:{...room,id:body.classId},members:[student('student-one')]});
+  if(body.action==='candidates')return Response.json({users:[student('student-one'),student('student-two')].map(user=>({...user,role:body.role})),classes:[room,{...room,id:'class-old',name:'이전 학급'}]});
+  if(body.action==='preview')return Response.json({review:'c'.repeat(64),before:body.change.kind==='create'?null:room,after:body.change});
+  if(body.action==='history')return Response.json({operations:[]});
+  return Response.json({operation:{id:body.requestId,status:'completed',actorUid:'synthetic-admin',classId:body.change.classId||room.id,type:body.change.kind,reason:body.reason,before:null,after:body.change,createdAt:'2026-12-04T00:00:00.000Z'}});
+ }});return {controller,sent};
+}
+async function prepareCreate(controller){controller.startCreate();controller.setEditor('name','새 가상 학급');controller.setEditor('year','2026');controller.setEditor('grade','5');controller.setEditor('section','A');controller.setReason('class-setup');await controller.previewClass();}
+
+test('a restarted client recovers a stored operation through its ID without reconstructing or repeating a change',async()=>{
+ const {controller,sent}=fixture(body=>{
+  const operation={id,actorUid:'synthetic-admin',classId:room.id,type:'update',reason:'class-correction',createdAt:'2026-12-04T00:00:00Z'};
+  if(body.action==='history')return Response.json({operations:[{...operation,status:'processing'}]});
+  if(body.action==='recover')return Response.json({operation:{...operation,status:'completed'}});
+ });
+ await controller.loadHistory();
+ assert.match(renderClassManagement(controller.state),/class-recover/);
+ assert.equal(await controller.recover(id),true);
+ assert.deepEqual(sent.find(item=>item.body.action==='recover').body,{action:'recover',operationId:id});
+ assert.equal(sent.some(item=>item.body.action==='apply'),false);
+});
+
+test('class creation sends numeric year/grade and string section only after reason, preview and confirmation',async()=>{
+ const applied=[],{controller,sent}=fixture(()=>null,{onApplied:value=>applied.push(value)});
+ controller.startCreate();assert.equal(await controller.previewClass(),false);assert.equal(sent.length,0);assert.equal(await controller.apply(),false);
+ await prepareCreate(controller);assert.equal(await controller.apply(),false);assert.equal(controller.openConfirmation(),true);assert.equal(await controller.apply(),true);await tick();
+ const request=sent.find(item=>item.body.action==='apply');assert.match(request.url,/class-management$/);assert.deepEqual(request.body,{action:'apply',change:{kind:'create',name:'새 가상 학급',year:2026,grade:5,section:'A'},reason:'class-setup',review:'c'.repeat(64),requestId:id});
+ assert.equal(applied.length,1);assert.equal(controller.state.uncertain,false);assert.match(controller.state.notice,/서버에서 확인/);
+});
+
+test('class updates include the selected class version and clear previous preview after editing',async()=>{
+ const {controller,sent}=fixture();await controller.selectClass(room.id);controller.startEdit();controller.setEditor('name','수정 학급');controller.setEditor('status','inactive');controller.setReason('term-ended');await controller.previewClass();
+ const preview=sent.find(item=>item.body.action==='preview').body;assert.equal(preview.change.kind,'update');assert.equal(preview.change.classId,room.id);assert.equal(preview.change.version,3);assert.equal(preview.change.status,'inactive');
+ controller.setEditor('section','B');assert.equal(controller.state.preview,null);assert.equal(controller.openConfirmation(),false);
+});
+
+test('multi-student assignment includes selected candidates once and excludes disabled or unselected accounts',async()=>{
+ const {controller,sent}=fixture(body=>body.action==='candidates'?Response.json({users:[student('a'),student('b'),student('blocked',{disabled:true}),student('not-selected')],classes:[room]}):null);
+ await controller.selectClass(room.id);await controller.searchCandidates();controller.toggleCandidate('a',true);controller.toggleCandidate('b',true);controller.toggleCandidate('a',true);controller.toggleCandidate('blocked',true);controller.toggleCandidate('unknown',true);controller.setReason('class-setup');await controller.previewMembership();
+ const change=sent.filter(item=>item.body.action==='preview').at(-1).body.change;assert.deepEqual(change,{kind:'membership',classId:room.id,version:3,role:'student',uids:['a','b'],mode:'assign'});
+ controller.setCandidateRole('teacher');assert.deepEqual(controller.state.selectedUids,[]);assert.equal(controller.state.preview,null);
+});
+
+test('student transfer requires a distinct source and preserves selected immutable IDs in the preview',async()=>{
+ const {controller,sent}=fixture();await controller.selectClass(room.id);controller.setMembershipMode('move');await controller.searchCandidates();controller.toggleCandidate('student-two',true);controller.setReason('student-transfer');
+ assert.equal(await controller.previewMembership(),false);controller.setFromClass(room.id);assert.equal(await controller.previewMembership(),false);controller.setFromClass('class-old');assert.equal(await controller.previewMembership(),true);
+ assert.equal(sent.filter(item=>item.body.action==='preview').at(-1).body.change.fromClassId,'class-old');controller.setMembershipMode('remove');assert.equal(controller.state.preview,null);assert.deepEqual(controller.state.selectedUids,[]);
+});
+
+test('duplicate apply clicks are suppressed and uncertain transport retries retain the exact request',async()=>{
+ let resolveFetch,calls=0;const {controller,sent}=fixture(body=>{
+  if(body.action==='apply'&&++calls===1)return new Promise((resolve,reject)=>{resolveFetch=()=>reject(Error('private transport error'));});return null;
+ });await prepareCreate(controller);controller.openConfirmation();const first=controller.apply();assert.equal(await controller.apply(),false);await tick();resolveFetch();assert.equal(await first,false);
+ assert.equal(controller.state.uncertain,true);assert.doesNotMatch(controller.state.error,/private/);controller.setEditor('name','다른 이름');assert.equal(controller.state.editor.name,'새 가상 학급');
+ assert.equal(await controller.retry(),true);await tick();const applies=sent.filter(item=>item.body.action==='apply');assert.equal(applies.length,2);assert.deepEqual(applies[0].body,applies[1].body);
+});
+
+test('late detail and preview results cannot restore data after reset',async()=>{
+ for(const action of ['detail','preview']){
+  let finish,signal;const {controller}=fixture((body,options)=>body.action===action?new Promise(resolve=>{finish=resolve;signal=options.signal;}):null);
+  let request;if(action==='detail')request=controller.selectClass(room.id);else{controller.startCreate();controller.setEditor('name','가상 학급');controller.setEditor('year','2026');controller.setEditor('grade','5');controller.setEditor('section','1');controller.setReason('class-setup');request=controller.previewClass();}
+  await tick();controller.reset();assert.equal(signal.aborted,true);finish(Response.json(action==='detail'?{classroom:room,members:[]}:{review:'c'.repeat(64),before:null,after:room}));await request;
+  assert.equal(controller.state.classroom,null);assert.equal(controller.state.preview,null);assert.equal(controller.state.editor,null);assert.equal(controller.state.busy,false);
+ }
+});
+
+test('a late old class selection cannot overwrite a more recent selected class',async()=>{
+ const pending=[],{controller}=fixture(body=>body.action==='detail'?new Promise(resolve=>pending.push({body,resolve})):null);
+ const old=controller.selectClass('class-old');await tick();const current=controller.selectClass('class-current');await tick();pending[1].resolve(Response.json({classroom:{...room,id:'class-current'},members:[]}));await current;
+ pending[0].resolve(Response.json({classroom:{...room,id:'class-old'},members:[]}));await old;assert.equal(controller.state.classroom.id,'class-current');
+});
+
+test('access denial clears roster, candidates, history and previews while business errors remain safe',async()=>{
+ let deny=false;const denied=[],{controller}=fixture(body=>deny?Response.json({code:'ADMIN_REQUIRED',message:'private error detail'},{status:403}):null,{onAccessDenied:code=>denied.push(code)});
+ await controller.selectClass(room.id);await controller.searchCandidates();deny=true;await controller.loadHistory();
+ assert.deepEqual(denied,['ADMIN_REQUIRED']);assert.equal(controller.state.classroom,null);assert.deepEqual(controller.state.members,[]);assert.deepEqual(controller.state.candidates,[]);assert.deepEqual(controller.state.operations,[]);assert.doesNotMatch(controller.state.error,/private/);
+});
+
+test('list search and filters remain request-only state without account or storage fields',async()=>{
+ const {controller,sent}=fixture();controller.setListQuery(' 가상 ');await controller.setFilter('section','A');await controller.setFilter('year','2026');
+ const request=sent.at(-1).body;assert.equal(request.action,'list');assert.equal(request.query,'가상');assert.equal(request.year,2026);assert.equal(request.section,'A');assert.equal(request.page,1);assert.equal('role' in request,false);assert.equal('uid' in request,false);
+});
+
+test('class views escape metadata and provide a modal confirmation without immediate writes',()=>{
+ const html=renderClassManagement({classes:[{...room,name:'<script>class</script>'}],filters:{year:'',grade:'',section:'',status:'all'},selectedUids:[],reason:'class-setup',preview:{before:null,after:{name:'<img src=x>',uids:['<uid>']}},confirming:true,
+  operations:[{id:'op',actorUid:'<actor>',classId:'<class>',type:'create',reason:'class-setup',status:'completed',createdAt:'2026-12-04T00:00:00.000Z'}],historyLoaded:true});
+ assert.doesNotMatch(html,/<script>|<img src=x>/);assert.match(html,/&lt;script&gt;class/);assert.match(html,/&lt;uid&gt;/);assert.match(html,/&lt;actor&gt;/);assert.match(html,/<dialog id="class-change-confirm-dialog"/);assert.match(html,/data-action="class-apply"/);
+ const ids=[...html.matchAll(/\bid="([^"]+)"/g)].map(match=>match[1]);assert.equal(new Set(ids).size,ids.length);
+});
+
+test('native class dialog uses showModal and Escape invokes cancellation once',()=>{
+ const original=globalThis.document;let cancel,shown=0,cancelled=0;const dialog={open:false,addEventListener:(name,handler)=>{cancel=handler;},showModal(){this.open=true;shown++;},close(){this.open=false;}};
+ try{globalThis.document={getElementById:()=>dialog};syncClassManagementDialog({confirming:true},{onCancel:()=>cancelled++});assert.equal(shown,1);cancel({defaultPrevented:false,preventDefault(){}});assert.equal(cancelled,1);}finally{if(original===undefined)delete globalThis.document;else globalThis.document=original;}
+});
+
+test('class event bindings attach once to a stable parent and detach all handlers',()=>{
+ const added=[],removed=[];const root={addEventListener:(...args)=>added.push(args),removeEventListener:(...args)=>removed.push(args)};
+ const unbind=bindClassManagement(root,{});assert.deepEqual(added.map(([name])=>name),['input','change','click','submit','cancel']);unbind();assert.equal(removed.length,added.length);for(let i=0;i<added.length;i++)assert.deepEqual(removed[i],added[i]);
+});

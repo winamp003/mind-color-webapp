@@ -16,6 +16,39 @@ const a=()=>dbFor('student-a','student'),b=()=>dbFor('student-b','student'),teac
 before(async()=>{const hostValue=process.env.FIRESTORE_EMULATOR_HOST;if(!hostValue||!/^(127\.0\.0\.1|localhost):\d+$/.test(hostValue))throw Error('Explicit local Firestore emulator required.');const [host,port]=hostValue.split(':');env=await initializeTestEnvironment({projectId:'demo-mind-color',firestore:{host,port:Number(port),rules:readFileSync(new URL('../../firestore.rules',import.meta.url),'utf8')}});});
 beforeEach(async()=>{await env.clearFirestore();await env.withSecurityRulesDisabled(async context=>{const db=context.firestore(),batch=writeBatch(db);for(const uid of ['student-a','student-b','teacher-approved','teacher-unapproved','teacher-other','admin'])batch.set(doc(db,`users/${uid}`),{displayName:uid,createdAt:Timestamp.fromMillis(1),updatedAt:Timestamp.fromMillis(1)});batch.set(doc(db,`classes/${CID}`),{name:'가상 학급'});batch.set(doc(db,'classes/class-other'),{name:'다른 학급'});for(const [uid,role,status] of [['student-a','student','active'],['student-b','student','active'],['teacher-approved','teacher','active'],['teacher-unapproved','teacher','pending']])batch.set(doc(db,`classes/${CID}/members/${uid}`),{role,status,displayName:uid});batch.set(doc(db,'classes/class-other/members/teacher-other'),{role:'teacher',status:'active',displayName:'다른 교사'});batch.set(doc(db,`users/student-a/enrollments/${CID}`),{classId:CID,className:'가상 학급',role:'student',status:'active'});batch.set(doc(db,`classes/${CID}/activities/${AID}`),{title:'색으로 전하는 하루',description:'자신의 말로 표현해요.',dueDate:'2026-12-05'});batch.set(doc(db,privatePath('student-a')),content());batch.set(doc(db,privatePath('student-a','private-only')),content('student-a',{title:'나만의 비공개'}));batch.set(doc(db,privatePath('student-b','private-b')),content('student-b'));batch.set(doc(db,sharePath()),{...content(),recordId:'private-a'});batch.set(doc(db,submissionPath()),{...content(),recordId:'private-a',active:true});await batch.commit();});});
 after(async()=>{await env?.cleanup();});
+
+test('managed classes hide historical consent from newly assigned teachers and require epoch-filtered queries',async()=>{
+ await env.withSecurityRulesDisabled(async ctx=>updateDoc(doc(ctx.firestore(),`classes/${CID}`),{consentEpoch:2,status:'active'}));
+ await assertFails(getDoc(doc(teacher(),sharePath())));
+ await assertFails(getDocs(collection(teacher(),`classes/${CID}/sharedRecords`)));
+ const hidden=await assertSucceeds(getDocs(query(collection(teacher(),`classes/${CID}/sharedRecords`),where('teacherEpoch','==',2))));assert.equal(hidden.size,0);
+ await assertSucceeds(getDoc(doc(a(),sharePath())));
+ await assertFails(updateDoc(doc(a(),sharePath()),{updatedAt:serverTimestamp()}));
+ await assertSucceeds(updateDoc(doc(a(),sharePath()),{teacherEpoch:2,updatedAt:serverTimestamp()}));
+ await assertSucceeds(getDoc(doc(teacher(),sharePath())));
+});
+test('old submission snapshots remain immutable after a teacher change and can still be withdrawn',async()=>{
+ await env.withSecurityRulesDisabled(async ctx=>updateDoc(doc(ctx.firestore(),`classes/${CID}`),{consentEpoch:1}));
+ await assertFails(getDoc(doc(teacher(),submissionPath())));
+ await assertSucceeds(updateDoc(doc(a(),submissionPath()),{active:false,updatedAt:serverTimestamp()}));
+ await assertFails(updateDoc(doc(a(),submissionPath()),{active:true,updatedAt:serverTimestamp()}));
+ await assertFails(updateDoc(doc(a(),submissionPath()),{teacherEpoch:1,updatedAt:serverTimestamp()}));
+ await assertSucceeds(getDoc(doc(a(),submissionPath())));
+});
+test('inactive classes reject old-token teacher reads and new student sharing while preserving own records',async()=>{
+ await env.withSecurityRulesDisabled(async ctx=>updateDoc(doc(ctx.firestore(),`classes/${CID}`),{status:'inactive'}));
+ await assertFails(getDoc(doc(teacher(),sharePath())));
+ await assertFails(getDocs(collection(teacher(),`classes/${CID}/members`)));
+ await assertFails(updateDoc(doc(a(),sharePath()),{updatedAt:serverTimestamp()}));
+ await assertSucceeds(getDoc(doc(a(),privatePath('student-a'))));
+ await assertSucceeds(deleteDoc(doc(a(),sharePath())));
+});
+test('class audit records remain server-only even for administrators',async()=>{
+ for(const db of [a(),teacher(),dbFor('admin','admin')]){
+  await assertFails(getDocs(collection(db,'classOperations')));
+  await assertFails(setDoc(doc(db,'classOperations','forged'),{actorUid:'admin',status:'completed'}));
+ }
+});
 test('로그인하지 않은 사용자의 개인 기록·공유·제출 접근을 거부한다',async()=>{const db=env.unauthenticatedContext().firestore();await assertFails(getDoc(doc(db,privatePath('student-a'))));await assertFails(getDocs(collection(db,`classes/${CID}/sharedRecords`)));await assertFails(getDoc(doc(db,submissionPath())));await assertFails(setDoc(doc(db,privatePath('student-a','new')),fresh()));});
 test('학생 A가 학생 B의 개인 기록을 읽거나 수정할 수 없다',async()=>{const db=a();await assertFails(getDoc(doc(db,privatePath('student-b','private-b'))));await assertFails(updateDoc(doc(db,privatePath('student-b','private-b')),{body:'가로챈 기록',updatedAt:serverTimestamp()}));await assertFails(getDocs(collection(db,'privateRecords/student-b/records')));});
 test('학생은 자신의 개인 기록을 생성·조회·수정할 수 있다',async()=>{const db=a(),ref=doc(db,privatePath('student-a','new-own'));await assertSucceeds(setDoc(ref,fresh()));await assertSucceeds(getDoc(ref));await assertSucceeds(updateDoc(ref,{body:'내가 고쳐 쓴 이야기',updatedAt:serverTimestamp()}));const result=await assertSucceeds(getDoc(ref));assert.equal(result.data().body,'내가 고쳐 쓴 이야기');await assertSucceeds(getDocs(collection(db,'privateRecords/student-a/records')));});
@@ -72,5 +105,80 @@ test('research catalog is blocked for all Firestore browser roles',async()=>{
   await assertFails(getDoc(doc(db,path)));
   await assertFails(getDocs(collection(db,'researchCatalog/fixture-store/papers')));
   await assertFails(setDoc(doc(db,path),{state:'withdrawn'}));
+ }
+});
+
+const managedDb=(uid,role,version='rules-access-v1',authTime=101)=>env.authenticatedContext(uid,{role,accessVersion:version,auth_time:authTime}).firestore();
+async function gate(uid,value){await env.withSecurityRulesDisabled(context=>setDoc(doc(context.firestore(),'accountAccess/'+uid),value));}
+const openGate=(role,extra={})=>({blocked:false,version:'rules-access-v1',role,minAuthTime:100,...extra});
+
+test('managed student access requires the current version, role and a login after the cutoff',async()=>{
+ await gate('student-a',openGate('student'));
+ const current=managedDb('student-a','student');await assertSucceeds(getDoc(doc(current,privatePath('student-a'))));
+ await assertSucceeds(setDoc(doc(current,privatePath('student-a','managed-new')),fresh()));
+ await assertSucceeds(updateDoc(doc(current,privatePath('student-a','managed-new')),{body:'새 로그인으로 수정한 가상 기록',updatedAt:serverTimestamp()}));
+ await assertSucceeds(getDocs(collection(current,'privateRecords/student-a/records')));
+ for(const db of [a(),managedDb('student-a','student','old-version'),managedDb('student-a','teacher'),managedDb('student-a','student','rules-access-v1',100),managedDb('student-a','student','rules-access-v1',99)]){
+  await assertFails(getDoc(doc(db,privatePath('student-a'))));await assertFails(setDoc(doc(db,privatePath('student-a','stale-new')),fresh()));
+ }
+ await assertFails(getDoc(doc(current,privatePath('student-b','private-b'))));
+});
+
+test('a blocked account loses profile, enrollment, record and class access while retaining only its own gate observation',async()=>{
+ await gate('student-a',openGate('student',{blocked:true}));
+ for(const db of [a(),managedDb('student-a','student')]){
+  for(const path of ['users/student-a','users/student-a/enrollments/'+CID,privatePath('student-a'),sharePath(),submissionPath(),'classes/'+CID,'classes/'+CID+'/members/student-a'])await assertFails(getDoc(doc(db,path)));
+  await assertFails(getDocs(collection(db,'privateRecords/student-a/records')));await assertFails(updateDoc(doc(db,privatePath('student-a')),{body:'차단 우회',updatedAt:serverTimestamp()}));
+  const observed=await assertSucceeds(getDoc(doc(db,'accountAccess/student-a')));assert.equal(observed.data().blocked,true);
+ }
+});
+
+test('managed teacher and administrator gates also protect existing class and directory permissions',async()=>{
+ await gate('teacher-approved',openGate('teacher'));await gate('admin',openGate('admin'));
+ const t=managedDb('teacher-approved','teacher'),owner=managedDb('admin','admin');
+ await assertSucceeds(getDoc(doc(t,sharePath())));await assertSucceeds(getDocs(query(collection(t,`classes/${CID}/activities/${AID}/submissions`),where('active','==',true))));
+ await assertSucceeds(getDoc(doc(owner,'users/student-a')));await assertSucceeds(getDocs(collection(owner,'classes')));await assertFails(getDoc(doc(owner,privatePath('student-a'))));
+ for(const uid of ['teacher-approved','admin'])await gate(uid,openGate(uid==='admin'?'admin':'teacher',{blocked:true}));
+ await assertFails(getDoc(doc(t,sharePath())));await assertFails(getDocs(collection(t,`classes/${CID}/sharedRecords`)));await assertFails(getDoc(doc(owner,'users/student-a')));await assertFails(getDocs(collection(owner,'classes')));
+ await assertSucceeds(getDoc(doc(t,'accountAccess/teacher-approved')));await assertSucceeds(getDoc(doc(owner,'accountAccess/admin')));
+});
+
+test('missing or malformed managed gates fail closed while the explicit legacy case remains available',async()=>{
+ await assertSucceeds(getDoc(doc(a(),privatePath('student-a'))));
+ await assertFails(getDoc(doc(managedDb('student-a','student'),privatePath('student-a'))));
+ for(const value of [
+  {},openGate('student',{blocked:'false'}),openGate('student',{version:1}),openGate('student',{role:'teacher'}),openGate(null),openGate('student',{minAuthTime:'100'}),
+  {blocked:false,version:'rules-access-v1',role:'student'},
+ ]){
+  await gate('student-a',value);await assertFails(getDoc(doc(managedDb('student-a','student'),privatePath('student-a'))));await assertFails(getDoc(doc(a(),privatePath('student-a'))));
+ }
+});
+
+test('all browser roles can only get their own gate and cannot forge, remove or enumerate access decisions',async()=>{
+ await gate('student-a',openGate('student',{blocked:true}));await gate('student-b',openGate('student'));await gate('admin',openGate('admin'));
+ const contexts=[a(),b(),teacher(),dbFor('admin','admin'),managedDb('admin','admin'),env.authenticatedContext('student-a').firestore(),env.unauthenticatedContext().firestore()];
+ for(const db of contexts){
+  await assertFails(getDocs(collection(db,'accountAccess')));await assertFails(setDoc(doc(db,'accountAccess/forged'),openGate('admin')));
+  await assertFails(updateDoc(doc(db,'accountAccess/student-a'),{blocked:false,role:'admin'}));await assertFails(deleteDoc(doc(db,'accountAccess/student-a')));
+ }
+ await assertSucceeds(getDoc(doc(env.authenticatedContext('student-a').firestore(),'accountAccess/student-a')));
+ for(const db of [b(),teacher(),dbFor('admin','admin'),managedDb('admin','admin'),env.unauthenticatedContext().firestore()])await assertFails(getDoc(doc(db,'accountAccess/student-a')));
+});
+
+test('account operations and the global administration lock remain server-only for every browser role',async()=>{
+ const paths=['accountOperations/rules-operation','adminLocks/account-management'];
+ await env.withSecurityRulesDisabled(async context=>{for(const path of paths)await setDoc(doc(context.firestore(),path),{status:'completed',uid:'student-a'});});
+ try{
+  for(const db of [a(),teacher(),dbFor('admin','admin'),env.authenticatedContext('student-a').firestore(),env.unauthenticatedContext().firestore()]){
+   for(const path of paths){await assertFails(getDoc(doc(db,path)));await assertFails(setDoc(doc(db,path),{status:'forged'}));await assertFails(updateDoc(doc(db,path),{status:'forged'}));await assertFails(deleteDoc(doc(db,path)));}
+   await assertFails(getDocs(collection(db,'accountOperations')));await assertFails(getDocs(collection(db,'adminLocks')));
+  }
+ }finally{
+  // These two synthetic fixtures share the emulator with the subsequent UI suite.
+  await env.withSecurityRulesDisabled(async context=>{
+   const db=context.firestore(),batch=writeBatch(db);
+   for(const path of paths)batch.delete(doc(db,path));
+   await batch.commit();
+  });
  }
 });
