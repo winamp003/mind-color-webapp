@@ -19,14 +19,13 @@ Thumbs.db
 .env.local
 service-account*.json
 *-adminsdk-*.json
-
 .netlify/
 
-# Local administrator target and inspected review (no credentials)
+# Local administrator files
 .admin-*.local.json
+.admin-credential-path.local
 
 # Explicit local administrator and Firebase credential protection
-.admin-credential-path.local
 *firebase-adminsdk*.json
 *service-account*.json
 *service_account*.json
@@ -37,7 +36,6 @@ application_default_credentials.json
 # Local Vercel metadata and non-secret server example
 .vercel/
 !.env.server.example
-
 
 # Local API tokens, credential exports, and private key material
 *.pem
