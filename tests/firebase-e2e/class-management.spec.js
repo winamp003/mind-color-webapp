@@ -395,6 +395,11 @@ for(const width of [360,768,1440])test('new class inline Korean IME registration
   await page.locator('#class-change-apply').click();expect((await saved).status()).toBe(200);
   await expect.poll(async()=>(await db.doc('users/'+who.uid+'/enrollments/'+classId).get()).data()?.status).toBe('active');
   await expect(page.locator('#class-roster')).toContainText(who.displayName);
+  expect((await db.doc('users/'+who.uid+'/enrollments/'+classId).get()).data().classId).toBe(classId);
+  const directory=await fetch(origin+'/.netlify/functions/admin-directory',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json',Authorization:'Bearer '+await token('admin')},body:JSON.stringify({action:'list',query:who.email,refresh:true})});
+  expect(directory.status).toBe(200);const row=(await directory.json()).users.find(user=>user.uid===who.uid);
+  expect(row.membershipStatus).toBe('verified');expect(row.classes.some(item=>item.id===classId)).toBe(true);
+
  }
   await expect(teacher.locator('#class-selector')).toHaveValue(classId);
   await expect(teacher.locator('#teacher-student-list tr[data-student-id="'+account('teacher-invalid').uid+'"]')).toBeVisible();

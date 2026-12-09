@@ -125,7 +125,7 @@ export function firebaseClassManagementDependencies({servicesFactory=getFirebase
      for(const row of plan.members){
       const status=change.mode==='remove'?'inactive':'active';
       tx.set(target.collection('members').doc(row.uid),{role:change.role,status,displayName:row.displayName,updatedAt:now},{merge:true});
-      tx.set(db.collection('users').doc(row.uid).collection('enrollments').doc(plan.classId),{className:plan.current.name,role:change.role,status,updatedAt:now},{merge:true});
+      tx.set(db.collection('users').doc(row.uid).collection('enrollments').doc(plan.classId),{classId:plan.classId,className:plan.current.name,role:change.role,status,updatedAt:now},{merge:true});
       if(plan.source){
        tx.update(classRef(db,plan.source.id).collection('members').doc(row.uid),{status:'inactive',updatedAt:now});
        tx.update(db.collection('users').doc(row.uid).collection('enrollments').doc(plan.source.id),{status:'inactive',updatedAt:now});

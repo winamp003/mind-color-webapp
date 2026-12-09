@@ -19,7 +19,7 @@ export function firebaseDirectoryDependencies({servicesFactory=getFirebaseAdminS
    let needsReview=false;const valid=[];
    for(const document of enrollments.docs){
     const value=document.data();
-    if(!segment(document.id)||!value||value.classId!==document.id||!['student','teacher'].includes(value.role)||!['active','inactive'].includes(value.status)){needsReview=true;continue;}
+    if(!segment(document.id)||!value||(value.classId!==undefined&&value.classId!==document.id)||!['student','teacher'].includes(value.role)||!['active','inactive'].includes(value.status)){needsReview=true;continue;}
     valid.push({id:document.id,role:value.role,status:value.status});
    }
    const refs=valid.flatMap(value=>[db.collection('classes').doc(value.id).collection('members').doc(uid),db.collection('classes').doc(value.id)]);

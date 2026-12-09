@@ -171,3 +171,20 @@ test('concurrent queries share the entire two-page Auth scan, including its in-f
  const [all,teachers]=await Promise.all([initial,concurrent]);assert.equal(all.status,200);assert.equal(teachers.status,200);assert.equal(all.data.counts.total,1005);assert.equal(teachers.data.filteredTotal,5);assert.equal(all.data.snapshotId,teachers.data.snapshotId);assert.equal(f.state.classes.length,15);
  assert.deepEqual(f.state.scans,[{size:1000,cursor:undefined},{size:1000,cursor:'shared-page-two'}]);
 });
+
+test('directory recognizes server-created legacy enrollment paths without accepting mismatched IDs or roles',async()=>{
+ for(const role of ['student','teacher']){
+  const store=metadataStore({
+   ['users/member/enrollments/class-a']:{role,status:'active'},
+   ['classes/class-a']:{name:'한글 학급'},
+   ['classes/class-a/members/member']:{role,status:'active'},
+  });
+  const deps=firebaseDirectoryDependencies({servicesFactory:()=>({db:store.db})});
+  assert.deepEqual(await deps.readClasses('member',role),{classes:[{id:'class-a',name:'한글 학급'}],membershipStatus:'verified'});
+  store.values.get('users/member/enrollments/class-a').classId='another-class';
+  assert.deepEqual(await deps.readClasses('member',role),{classes:[],membershipStatus:'needs-review'});
+  delete store.values.get('users/member/enrollments/class-a').classId;
+  store.values.get('classes/class-a/members/member').role=role==='teacher'?'student':'teacher';
+  assert.deepEqual(await deps.readClasses('member',role),{classes:[],membershipStatus:'needs-review'});
+ }
+});
