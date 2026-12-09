@@ -8,6 +8,9 @@ const states=new Set(['before','in-progress','completed','failed']);
 const rootFiles=new Set(['AGENTS.md','README.md','.gitignore','.vercelignore','package.json','package-lock.json','firebase.json','firestore.indexes.json','firestore.rules','index.html','netlify.toml','vercel.json','vite.config.js','playwright.config.js','playwright.firebase.config.js','playwright.production.config.js']);
 const sourceDirs=new Set(['src','server','api','netlify','scripts','tests','docs','public']);
 const codeExtensions=/\.(?:js|mjs|md|css|html|toml|rules|svg)$/i;
+// One licensed, immutable public font required to reproduce Korean worksheet PDFs.
+// Never accept arbitrary binary files or a different font at this path.
+const binarySources=new Map([['server/assets/fonts/NanumGothic-Regular.ttf','76f45ef4a6bcff344c837c95a7dcc26e017e38b5846d5ae0cdcb5b86be2e2d31']]);
 const publicWorkStatusKeys=new Set(['appSourceUnchangedFromPhase5','cacheWrite30mInputPerMillion','cacheWrite12hInputPerMillion']);
 const blocked=/(^|\/)(?:\.[^/]+|node_modules|dist|test-results|playwright-report|coverage|logs?|data|datasets?|exports?|uploads?|photos?|privateRecords|student[-_](?:data|records|roster|photos))(?:\/|$)|(?:^|\/)(?:[^/]*(?:credential|service[-_]?account|adminsdk|api[-_]?key)[^/]*|[^/]+\.(?:pem|key|p12|pfx|token|secret|log|csv|pdf|png|jpe?g|webp|gif|zip))$/i;
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
@@ -31,12 +34,17 @@ function noLinks(path){
 function sourceFile(root,path){safePath(path);const p=resolve(root,path);if(!inside(root,p)||!inside(realpathSync(root),noLinks(p))||!lstatSync(p).isFile())fail('UNSAFE_SOURCE');return p;}
 export function includedSource(path){
  safePath(path);
+ if(binarySources.has(path))return true;
  if(rootFiles.has(path))return true;
  if(/(?:^|\/)(?:student[-_](?:data|records|roster|photos)|private[-_]student|학생.*(?:개인정보|명단|개인기록|사진))[^/]*(?:\/|$)/i.test(path))return false;
  if(blocked.test(path)||!sourceDirs.has(path.split('/')[0]))return false;
  return codeExtensions.test(path)||path==='docs/WORK_STATUS.json';
 }
 function privateText(bytes,path){
+ if(binarySources.has(path)){
+  if(hash(bytes)!==binarySources.get(path))fail('UNSAFE_SOURCE');
+  return {bytes,redactions:{accountIdentifiers:0,emails:0}};
+ }
  const text=bytes.toString('utf8');
  if(!Buffer.from(text,'utf8').equals(bytes))fail('NON_TEXT_SOURCE');
  // Boundaries avoid matching ordinary words such as disk-space in a URL.
@@ -147,6 +155,7 @@ export function verifyWorkspaceBackup(folder,{backupRoot=BACKUP_ROOT}={}){
  for(const row of manifest.files){
   safePath(row.path);const key=row.path.toLowerCase();if(paths.has(key)||!includedSource(row.path)||!Number.isSafeInteger(row.bytes)||row.bytes<0||!/^[a-f0-9]{64}$/.test(row.sha256))fail('INVALID_MANIFEST');paths.add(key);
   const file=sourceFile(folder,row.path),data=readFileSync(file);if(data.length!==row.bytes||hash(data)!==row.sha256)fail('COPY_HASH_MISMATCH');
+  if(binarySources.has(row.path)&&hash(data)!==binarySources.get(row.path))fail('UNSAFE_SOURCE');
  }
  function walk(dir,prefix=''){for(const item of readdirSync(dir,{withFileTypes:true})){const path=prefix+item.name;noLinks(resolve(dir,item.name));if(item.isDirectory())walk(resolve(dir,item.name),path+'/');else actual.push(path);}}
  walk(folder);

@@ -18,6 +18,22 @@ function rewriteManifest(output,edit){
  const path=join(output,'BACKUP_MANIFEST.json'),data=JSON.parse(readFileSync(path,'utf8'));edit(data);
  const bytes=JSON.stringify(data,null,2)+'\n';writeFileSync(path,bytes);writeFileSync(join(output,'BACKUP_MANIFEST.sha256'),sha(bytes)+'\n');
 }
+
+test('the licensed worksheet font is backed up exactly while arbitrary fonts remain excluded',()=>{
+ const f=fixture(),path='server/assets/fonts/NanumGothic-Regular.ttf';
+ const font=readFileSync(new URL('../server/assets/fonts/NanumGothic-Regular.ttf',import.meta.url));
+ f.put(path,font);f.put('server/assets/fonts/unknown.ttf',font);
+ const result=createWorkspaceBackup(f.options);
+ assert.equal(result.verified,true);assert.equal(result.files,4);
+ assert.deepEqual(readFileSync(join(result.output,path)),font);
+ assert.equal(includedSource('server/assets/fonts/unknown.ttf'),false);
+ assert.equal(existsSync(join(result.output,'server/assets/fonts/unknown.ttf')),false);
+});
+
+test('a replacement font cannot bypass the public binary backup exception',()=>{
+ const f=fixture();f.put('server/assets/fonts/NanumGothic-Regular.ttf',Buffer.from('unverified replacement'));
+ assert.throws(()=>createWorkspaceBackup(f.options),error=>error.code==='UNSAFE_SOURCE');
+});
 test('backup includes modified and untracked sources, instructions and handoff with KST naming',()=>{
  const f=fixture();f.put('src/new.js','export const next=true;');f.inventory.changes=[{status:' M',path:'src/main.js'},{status:'??',path:'src/new.js'}];
  const result=createWorkspaceBackup(f.options);assert.equal(result.verified,true);assert.equal(result.files,4);assert.match(result.output,/mind-color-admin-2a-completed-20261204-000000-000-KST-/);

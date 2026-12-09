@@ -1,4 +1,4 @@
-import {collection,doc,getDocFromServer,getDocsFromServer,onSnapshot,query,where,writeBatch,serverTimestamp,setDoc} from 'firebase/firestore';
+import {collection,doc,getDocFromServer,getDocsFromServer,onSnapshot,query,where,writeBatch,serverTimestamp,setDoc,disableNetwork,enableNetwork} from 'firebase/firestore';
 import {encodeRecordContent,decodeRecordContent} from '../domain.js';
 const blankAssignment=()=>({id:'',title:'등록된 수행평가가 없어요',description:'승인된 학급에 활동이 등록되면 제출할 수 있어요.',dueDate:''});
 const fields=['title','body','color','colorName','emotions','date'];
@@ -122,8 +122,14 @@ export function createFirebaseRepository({db,uid,role,onChange=()=>{},onError=()
   },classUnsubs,version,true));
   await Promise.all([classReady,membershipReady,sharedReady,rosterReady,...submissionReady]);notify();
  }
- async function refresh(){
-  if(stopped)return;
+ async function refresh({resumeNetwork=false}={}){
+  if(stopped)return false;
+  if(resumeNetwork&&role==='teacher'){
+   const resumedVersion=classVersion;
+   // Complete the pair even after a session change; the SDK instance is shared.
+   await disableNetwork(db);await enableNetwork(db);
+   if(stopped||resumedVersion!==classVersion)return false;
+  }
   if(role==='student'){
    const privateSnapshot=await getDocsFromServer(collection(db,'privateRecords',uid,'records'));
    if(stopped)return;originals=fillMap(privateSnapshot);
@@ -146,12 +152,17 @@ export function createFirebaseRepository({db,uid,role,onChange=()=>{},onError=()
   }));
   if(stopped||version!==classVersion)return;
   submissions=new Map(loaded.flat().map(record=>[JSON.stringify([record.activityId,record.id]),record]));
+  if(role==='teacher'){
+   const students=await getDocsFromServer(query(collection(db,'classes',id,'members'),where('role','==','student'),where('status','==','active')));
+   if(stopped||version!==classVersion)return;
+   roster=students.docs.map((item,index)=>({id:item.id,name:item.data().displayName||'학생',number:item.data().number||index+1}));
+  }
   const targets=[...shared.values()].map(sharedTarget).concat([...submissions.values()].filter(record=>record.active).map(submissionTarget));
   await Promise.all(targets.map(async target=>{
    try{const result=await readFeedback(target,id);if(stopped||version!==classVersion)return;if(result.data)feedbacks.set(target.id,result.data);else feedbacks.delete(target.id);}
    catch(error){if(stopped||version!==classVersion)return;feedbacks.delete(target.id);if(error.code!=='permission-denied')report(error);}
   }));
-  if(!stopped&&version===classVersion)changed();
+  if(!stopped&&version===classVersion){changed();return true;}return false;
  }
  async function save(draft){
   if(stopped||role!=='student')throw Error('학생 본인의 기록만 저장할 수 있습니다.');

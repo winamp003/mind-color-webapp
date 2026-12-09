@@ -20,6 +20,7 @@ test.afterAll(async () => {
   if (auth) await auth.deleteUser(target.uid);
   if (app) await deleteApp(app);
 });
+async function openAccountMenu(page){const menu=page.locator('.account-menu');if(!await menu.evaluate(node=>node.open))await menu.locator('summary').click();await expect(menu).toHaveJSProperty('open',true);}
 async function signIn(page) {
   await page.goto('/#/login');
   await expect(page.getByRole('heading', {name: '오늘의 마음색에 로그인'})).toBeVisible();
@@ -44,7 +45,7 @@ test('단일 계정 claim 등록 후 재로그인하면 프로필 문서 없이 
   expect((await auth.getUser(target.uid)).customClaims.role).toBe('admin');
   await page.getByRole('button', {name: '권한 다시 확인', exact: true}).click();
   await expect(page.locator('.account-role')).toHaveText('운영자');
-  await page.getByRole('button', {name: '로그아웃', exact: true}).click();
+  await openAccountMenu(page);await page.getByRole('button', {name: '로그아웃', exact: true}).click();
   await signIn(page);
   await expect(page.locator('.account-role')).toHaveText('운영자');
   await expect(page.getByRole('heading', {name: '운영자 공간', exact: true})).toBeVisible();

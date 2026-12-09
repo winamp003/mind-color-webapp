@@ -2,7 +2,7 @@ import {calculateApiCost} from './api-pricing.mjs';
 
 export const PROVIDER_ERROR_CODES=new Set(['invalid_api_key','model_not_found','insufficient_quota','rate_limit_exceeded','credit_balance_exhausted','organization_spend_limit_exceeded','project_spend_limit_exceeded','organization_usage_limit_exceeded','slow_down','unsupported_parameter','unsupported_value','invalid_request_error','context_length_exceeded','permission_denied','model_not_available','billing_hard_limit_reached','organization_deactivated','account_deactivated','unclassified_provider_error']);
 export const ACCOUNT_LIMIT_CODES=new Set(['insufficient_quota','credit_balance_exhausted','billing_hard_limit_reached','organization_spend_limit_exceeded','project_spend_limit_exceeded','organization_usage_limit_exceeded']);
-const FEATURES=new Set(['chat','photo-analysis','rag']);
+const FEATURES=new Set(['chat','photo-analysis','rag','worksheet-generation']);
 const OUTCOMES=new Set(['success','failure','cancelled','timeout','no-evidence']);
 const DIAGNOSTICS=new Set(['API_KEY_AUTHENTICATION','RESOURCE_PERMISSION','CREDIT_OR_ACCOUNT_LIMIT','RATE_LIMIT','NOT_CONFIGURED','TIMEOUT','CANCELLED','NETWORK_FAILURE','INVALID_AI_OUTPUT','EVIDENCE_VERIFICATION_FAILED','NO_EVIDENCE','AUTH_REQUIRED','FORBIDDEN','LOCAL_QUOTA','INVALID_REQUEST','SERVER_UNAVAILABLE','UNKNOWN_PROVIDER_ERROR']);
 const APP_CODES=new Set(['AUTH_REQUIRED','FORBIDDEN','INVALID_REQUEST','INVALID_IMAGE','INVALID_SESSION','CONSENT_REQUIRED','NOT_CONFIGURED','SESSION_LIMIT','REQUEST_TOO_LARGE','QUOTA_EXCEEDED','AI_RATE_LIMIT','AI_ACCOUNT_LIMIT','AI_TIMEOUT','INVALID_AI_OUTPUT','AI_UNAVAILABLE','SERVER_UNAVAILABLE','RESEARCH_UNAVAILABLE']);

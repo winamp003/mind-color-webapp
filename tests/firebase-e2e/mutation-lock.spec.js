@@ -79,14 +79,14 @@ for(const outcome of ['success','failure','network'])test('pending delete surviv
  }finally{pending.release();await ref.delete();}
 });
 test('pending save keeps its snapshot and one write through token and storage rerenders',async({page})=>{
- await login(page,'b');await page.locator('[data-action="start"]').click();await page.locator('.color-option').first().click();await page.locator('[data-action="next-color"]').click();await page.locator('[data-action="next-emotion"]').click();await page.locator('[data-action="next-photo"]').click();
- const title='잠금 저장 '+crypto.randomUUID(),body='저장 전 확인한 가상 초안';await page.locator('#journal-title').fill(title);await page.locator('#journal-body').fill(body);await page.locator('#journal-form button[type="submit"]').click();await page.locator('[data-action="skip-assist"]').click();
+ await login(page,'b');await page.locator('.activity-card[data-activity="write"]').click();
+ const title='잠금 저장 '+crypto.randomUUID(),body='저장 전 확인한 가상 초안';await page.locator('#journal-title').fill(title);await page.locator('#journal-body').fill(body);
  await page.evaluate(async()=>{const helper=await import('/tests/firebase-e2e/helpers/browser-session.js');await helper.setRecordNetwork(false);});
  try{
-  await page.evaluate(()=>{const form=document.querySelector('#journal-save-form');form.requestSubmit();form.requestSubmit();});await assertLocked(page);await tokenRerender(page,'b');await storageRerender(page);await blockedNavigation(page,'#/student/review');
-  await page.evaluate(()=>{const form=document.querySelector('#journal-save-form');form.requestSubmit();form.requestSubmit();});await expect(page.locator('.record-body')).toHaveText(body);
+  await page.evaluate(()=>{const form=document.querySelector('#journal-save-form');form.requestSubmit();form.requestSubmit();});await assertLocked(page);await tokenRerender(page,'b');await storageRerender(page);await blockedNavigation(page,'#/student/write');
+  await page.evaluate(()=>{const form=document.querySelector('#journal-save-form');form.requestSubmit();form.requestSubmit();});await expect(page.locator('#journal-body')).toHaveValue(body);
  }finally{await page.evaluate(async()=>{const helper=await import('/tests/firebase-e2e/helpers/browser-session.js');await helper.setRecordNetwork(true);});}
- await expect(page).toHaveURL(/student\/record\/[^/]+$/);await assertUnlocked(page);
+ await expect(page).toHaveURL(/student\/home$/);await assertUnlocked(page);
  const records=await db.collection('privateRecords/'+students.b.uid+'/records').where('title','==',title).get();expect(records.size).toBe(1);expect(records.docs[0].data().body).toBe(body);await records.docs[0].ref.delete();
 });
 test('an old deletion response cannot unlock a different student pending mutation',async({page})=>{

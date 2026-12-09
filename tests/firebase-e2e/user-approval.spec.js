@@ -48,7 +48,7 @@ test('administrator approves one UID; forced refresh opens student UI and preser
   expect((await db.doc('users/'+pendingUid).get()).exists).toBe(false);
   await student.locator('[data-action="refresh-role"]').click();await expect(student.locator('.account-role')).toHaveText('학생');
   await expect(student.locator('.access-error')).toHaveCount(0);
-  await student.goto('/#/student/write');await expect(student.locator('#journal-form')).toBeVisible();
+  await student.goto('/#/student/write');await expect(student.locator('#journal-save-form[data-activity="write"]')).toBeVisible();await expect(student.locator('#journal-form')).toHaveCount(0);
   const denied=await api(student,{action:'list'});expect(denied.status).toBe(403);
  }finally{await student.close();}
 });

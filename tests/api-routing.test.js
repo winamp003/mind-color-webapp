@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {apiEndpoint,resolveApiProvider,assertPublicEnvironmentSafe} from '../src/api.js';
 import {validateAdminEnvironment} from '../server/firebase-admin.mjs';
 test('API routes use fixed same-origin paths on both hosts including administrator approval',()=>{
- for(const action of ['chat','admin-users','student-start','photo-analyze','research-search','research-admin','record-delete','admin-directory','account-management','class-management']){
+ for(const action of ['chat','admin-users','student-start','photo-analyze','research-search','research-admin','record-delete','admin-directory','account-management','class-management','learning-worksheets']){
   assert.equal(apiEndpoint(action,'netlify'),'/.netlify/functions/'+action);
   assert.equal(apiEndpoint(action,'vercel'),'/api/'+action);
  }

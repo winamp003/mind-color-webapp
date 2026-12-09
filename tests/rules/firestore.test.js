@@ -27,6 +27,39 @@ test('managed classes hide historical consent from newly assigned teachers and r
  await assertSucceeds(updateDoc(doc(a(),sharePath()),{teacherEpoch:2,updatedAt:serverTimestamp()}));
  await assertSucceeds(getDoc(doc(teacher(),sharePath())));
 });
+
+test('worksheet deliveries are readable only by the assigned active student and never browser-writable',async()=>{
+ const path='learningDeliveries/student-a/items/approved-worksheet';
+ await env.withSecurityRulesDisabled(async context=>setDoc(doc(context.firestore(),path),{studentUid:'student-a',classId:CID,active:true,publicVersion:{title:'SYNTHETIC_PUBLIC_WORKSHEET'},basicVersion:{title:'SYNTHETIC_BASE_WORKSHEET'}}));
+ await assertSucceeds(getDoc(doc(a(),path)));
+ await assertSucceeds(getDocs(query(collection(a(),'learningDeliveries/student-a/items'),where('studentUid','==','student-a'),where('classId','==',CID),where('active','==',true))));
+ for(const db of [b(),teacher(),dbFor('admin','admin'),env.unauthenticatedContext().firestore()])await assertFails(getDoc(doc(db,path)));
+ for(const db of [a(),b(),teacher(),dbFor('admin','admin')]){
+  await assertFails(setDoc(doc(db,'learningDeliveries/student-a/items/forged'),{studentUid:'student-a',classId:CID,active:true}));
+  await assertFails(updateDoc(doc(db,path),{active:false}));await assertFails(deleteDoc(doc(db,path)));
+ }
+ await env.withSecurityRulesDisabled(async context=>updateDoc(doc(context.firestore(),path),{active:false}));await assertFails(getDoc(doc(a(),path)));
+});
+
+test('worksheet originals, plans, research reviews and operations remain server-only for every role',async()=>{
+ const paths=['learningWorksheets/private-review','learningWorksheetAssets/private-original','learningWorksheetOperations/private-operation'];
+ await env.withSecurityRulesDisabled(async context=>{for(const path of paths)await setDoc(doc(context.firestore(),path),{privateMarker:'SYNTHETIC_TEACHER_REVIEW_ONLY'});});
+ for(const db of [a(),b(),teacher(),dbFor('admin','admin'),env.unauthenticatedContext().firestore()])for(const path of paths){await assertFails(getDoc(doc(db,path)));await assertFails(setDoc(doc(db,path+'-forged'),{privateMarker:'forged'}));}
+});
+
+test('worksheet access closes on class membership revocation while student originals remain protected',async()=>{
+ const path='learningDeliveries/student-a/items/approved-worksheet';
+ await env.withSecurityRulesDisabled(async context=>{const db=context.firestore();await setDoc(doc(db,path),{studentUid:'student-a',classId:CID,active:true,publicVersion:{title:'SYNTHETIC_PUBLIC_WORKSHEET'}});await updateDoc(doc(db,`classes/${CID}/members/student-a`),{status:'inactive'});});
+ await assertFails(getDoc(doc(a(),path)));await assertSucceeds(getDoc(doc(a(),privatePath('student-a'))));await assertFails(getDoc(doc(teacher(),privatePath('student-a'))));await assertFails(getDoc(doc(dbFor('admin','admin'),privatePath('student-a'))));
+});
+
+test('separate worksheet emotion consent can be read only by its owner and changed only through the trusted server',async()=>{
+ const path=`learningConsents/student-a/classes/${CID}`;
+ await env.withSecurityRulesDisabled(async context=>setDoc(doc(context.firestore(),path),{uid:'student-a',classId:CID,enabled:true,sourceId:'private-a',preferences:[],version:1}));
+ await assertSucceeds(getDoc(doc(a(),path)));
+ for(const db of [b(),teacher(),dbFor('admin','admin'),env.unauthenticatedContext().firestore()])await assertFails(getDoc(doc(db,path)));
+ for(const db of [a(),b(),teacher(),dbFor('admin','admin')]){await assertFails(updateDoc(doc(db,path),{enabled:false}));await assertFails(setDoc(doc(db,`learningConsents/student-b/classes/${CID}`),{enabled:true}));}
+});
 test('old submission snapshots remain immutable after a teacher change and can still be withdrawn',async()=>{
  await env.withSecurityRulesDisabled(async ctx=>updateDoc(doc(ctx.firestore(),`classes/${CID}`),{consentEpoch:1}));
  await assertFails(getDoc(doc(teacher(),submissionPath())));

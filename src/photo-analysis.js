@@ -26,6 +26,11 @@ export function createPhotoAnalysisController({getToken,onChange,fetchImpl=(...a
   get confirmedDescription(){return state.phase==='confirmed'?state.description:'';},
   clear,
   cancel(options){if(state.phase==='loading')clear(options);},
+  writeDescription(){
+   generation++;active?.abort();active=null;
+   state={...idle(),phase:'review'};
+   onChange();
+  },
   setConsent(value){
    if(state.phase!=='idle'&&state.phase!=='error')return;
    state.consent=value===true;

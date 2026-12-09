@@ -14,7 +14,7 @@ export const API_PRICING=freeze({
   imageTokens:'https://developers.openai.com/api/docs/guides/images-vision'},
 });
 
-const features=new Set(['chat','photo-analysis','rag']);
+const features=new Set(['chat','photo-analysis','rag','worksheet-generation']);
 const integer=value=>Number.isSafeInteger(value)&&value>=0;
 const rate=value=>typeof value==='number'&&Number.isFinite(value)&&value>=0;
 const money=value=>Number.isFinite(value)?Number(value.toFixed(12)):null;

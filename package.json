@@ -14,7 +14,7 @@
     "test:photo:webkit": "node scripts/run-emulators.mjs photo-webkit",
     "emulators": "node scripts/run-emulators.mjs start",
     "seed:emulator": "node scripts/seed-emulator.mjs",
-    "test:unit": "node --test tests/domain.test.js tests/config.test.js tests/chat.test.js tests/chat-quality.test.js tests/chat-client-quality.test.js tests/admin-bootstrap.test.js tests/user-approval.test.js tests/student-start.test.js tests/live-chat-validator.test.js tests/api-metadata.test.js tests/api-observation.test.js tests/api-pricing.test.js tests/runtime-interop.test.js tests/firebase-diagnostics.test.js tests/api-routing.test.js tests/vercel-api.test.js tests/local-env.test.js tests/photo-analysis.test.js tests/photo-observation.test.js tests/ai-consent.test.js tests/research-search.test.js tests/research-observation.test.js tests/research-admin.test.js tests/research-sources.test.js tests/research-registration.test.js tests/record-delete.test.js tests/admin-directory.test.js tests/admin-directory-client.test.js tests/account-management.test.js tests/account-management-client.test.js tests/class-management.test.js tests/class-management-client.test.js tests/photo.test.js",
+    "test:unit": "node --test tests/domain.test.js tests/config.test.js tests/chat.test.js tests/chat-quality.test.js tests/chat-client-quality.test.js tests/admin-bootstrap.test.js tests/user-approval.test.js tests/student-start.test.js tests/live-chat-validator.test.js tests/api-metadata.test.js tests/api-observation.test.js tests/api-pricing.test.js tests/runtime-interop.test.js tests/firebase-diagnostics.test.js tests/api-routing.test.js tests/vercel-api.test.js tests/local-env.test.js tests/photo-analysis.test.js tests/photo-observation.test.js tests/ai-consent.test.js tests/research-search.test.js tests/research-observation.test.js tests/research-admin.test.js tests/research-sources.test.js tests/research-registration.test.js tests/record-delete.test.js tests/admin-directory.test.js tests/admin-directory-client.test.js tests/account-management.test.js tests/account-management-client.test.js tests/class-management.test.js tests/class-management-client.test.js tests/photo.test.js tests/student-home.test.js tests/student-activities.test.js tests/activity-research.test.js tests/teacher-dashboard.test.js tests/teacher-support-demo.test.js tests/learning-research.test.js tests/learning-worksheet.test.js tests/learning-worksheet-client.test.js tests/worksheet-import.test.js tests/worksheet-pdf.test.js tests/learning-research-live.test.js tests/learning-registration.test.js tests/learning-generation-live.test.js tests/learning-live-flow.test.js tests/learning-live-verifier.test.js",
     "firebase:check": "node scripts/check-firebase.mjs",
     "admin:inspect": "node scripts/bootstrap-admin.mjs --inspect",
     "admin:apply": "node scripts/bootstrap-admin.mjs --apply",
@@ -29,10 +29,12 @@
     "dev:netlify": "node --env-file-if-exists=.env.server.local scripts/dev-netlify.mjs",
     "local:check": "node --env-file-if-exists=.env.server.local scripts/check-local-env.mjs",
     "research:papers": "node --env-file-if-exists=.env.server.local scripts/register-research-papers.mjs",
-    "local:secret": "node scripts/create-session-secret.mjs"
+    "local:secret": "node scripts/create-session-secret.mjs",
+    "learning:papers": "node --env-file-if-exists=.env.server.local scripts/register-learning-papers.mjs",
+    "learning:verify": "node --env-file-if-exists=.env.server.local scripts/verify-learning-live.mjs"
   },
   "engines": {
-    "node": ">=22.12.0"
+    "node": ">=22.13.0"
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^6.0.0",
@@ -41,10 +43,14 @@
     "vite": "^8.4.0"
   },
   "dependencies": {
+    "@pdf-lib/fontkit": "1.1.1",
+    "fast-xml-parser": "5.12.1",
     "firebase": "^13.4.0",
     "firebase-admin": "^14.5.1",
     "jpeg-js": "0.4.4",
-    "openai": "7.66.0"
+    "openai": "7.66.0",
+    "pdf-lib": "1.17.1",
+    "pdfjs-dist": "6.5.438"
   },
   "overrides": {
     "@grpc/grpc-js@<1.13.6": "^1.13.6",

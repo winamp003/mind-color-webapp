@@ -4,7 +4,8 @@
 [functions]
   directory = "netlify/functions"
   node_bundler = "esbuild"
-  external_node_modules = ["firebase-admin"]
+  external_node_modules = ["firebase-admin", "pdfjs-dist"]
+  included_files = ["server/assets/fonts/NanumGothic-Regular.ttf", "server/assets/fonts/OFL.md"]
 [dev]
   framework = "vite"
   command = "npm run dev -- --port 5173 --strictPort"

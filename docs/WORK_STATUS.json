@@ -1,7 +1,7 @@
 {
-  "stage": "gitignore-protection",
-  "developmentStatus": "frozen",
-  "currentTask": "Restore missing Git ignore protections requested from editor diff screenshot",
+  "stage": "production-release-submission",
+  "developmentStatus": "production-build-passed-release-in-progress",
+  "currentTask": "최종 운영 배포 및 대학원 과제 제출 결과물 완성",
   "f1Progress": {
     "beforeBackup": "mind-color-f1-ai-quality-before-20261205-091502-903-KST-6ef6b2",
     "authorization": {
@@ -80,10 +80,11 @@
     "completedAt": "2026-12-04T14:25:08.252Z"
   },
   "completed": [
-    ".gitignore의 실제 staged 삭제와 Git 충돌 없음 확인",
-    "현재 축약본·기존 작업의 수정 전 백업 생성·검증",
-    "HEAD에서 읽기 참조한 누락23개 보호 패턴만 추가·기존26줄 보존",
-    "민감 경로 가상28개 제외·원래 보호 패턴 전체 존재·기존 스테이징 불변 확인"
+    "기존 생성3회 실제 요청해시·응답·스키마·토큰 분석",
+    "서버 검증 사실 전달/교사 허용 필드 검사 보완·관련38테스트 통과",
+    "기존 RAG 근거 재사용·추가 실제 생성1회 성공",
+    "AI 문구 직접 수정 없이 개별/최종 교사 승인·PDF·학생 열람",
+    "한글/수식/표/이미지 PDF 시각 확인·Production Build/브라우저 진입 통과"
   ],
   "inProgress": [],
   "phase5VerifiedResults": {
@@ -124,8 +125,7 @@
     "actualOpenAICalls": 0
   },
   "unfinished": [
-    "기존 스테이징은 수정 전 축약본으로 보존됨. 향후 Commit이 별도 승인되면 현재 .gitignore 수정본을 검토하여 포함해야 함",
-    "운영 API·배포는 기존 v1.0 필수 절차에 대한 별도 승인 대기"
+    "별도 승인 후 운영 환경 설정·운영 배포 및 실제 학교 운영 점검"
   ],
   "phase4CurrentResults": {
     "unit": 323,
@@ -174,6 +174,20 @@
     "manualGuide": "docs/PHOTO_CAMERA_VERIFICATION_20261204.md"
   },
   "lastSafeFailures": [
+    "이번현재소스필요회귀189개/Build모두통과·실제API0. 이전검증실패/중간백업동시저장실패는별도실패·미완료백업보존. 기존765개전체는재실행하지않고과거결과로유지.",
+    "등록모의12/14의Windows링크fixture/불확실오류분류수정후14통과. 초기core31/32는undefined signal인자계약수정. 新통합37/41→19/22는정적기준한국어이름오탐과모의Responses role/status누락수정. 마지막검증기12/13은API로보내지않는reviewedBy UID를privacy전체JSON검사가오탐해실전송본문만대조하도록수정. 통합9/9재통과. 중간백업1회동시저장감지실패는별도미완료폴더보존후동결재백업성공.",
+    "이번최종현재소스765개모두통과·Build성공.이전148/158및repair10/12실패는원본요약/실패백업보존.최초3건은옛계정메뉴/주제선택검사계약.추가명단복구·관리자폼입력유실은실제결함으로수정.",
+    "전체회귀156통과2실패(교사SDK재연결준비경합/360px대화동의DOM준비경합),실패374210백업.조건완화없이네트워크재개순서와DOM대기수정.",
+    "전체158개148통과10실패;실패백업c74d54. 후속12개10통과2실패;실패백업c47357. UI가정·명단복구·관리자입력보존·정렬동의어를수정하고최종전체검증대기.",
+    "최종안정화테스트이행스크립트의app.spec 정규식슬래시저장구문오류. 런타임테스트전실패이며24개선언은보존했다. failed092457-c87dd0백업후new RegExp표기로정정·node--check통과.",
+    "최종현재소스:단위525/Chrome24/Rules41/선택Auth+Firestore+Chrome19/Build통과. 직전선택18/19의신규실제UI실패는초기목록로딩중샘플버튼무시였으며처리중fieldset비활성화후실제등록검사를통과했다. browser-20261206T220728Z는webServer시작대기초과로실행0개,같은기간긴시각공백원인미확정. 이후현재소스단위는약12초로525개재통과했다. 전체회귀과거UI3실패는미해결로분리한다.",
+    "최종현재소스:단위525/Chrome24/Rules41/선택Auth+Firestore+Chrome19/Build통과. 직전선택18/19의신규실제UI실패는초기목록로딩중샘플버튼무시였으며처리중fieldset비활성화후실제등록검사를통과했다. browser-20261206T220728Z는webServer시작대기초과로실행0개,같은기간긴시각공백원인미확정. 이후현재소스단위는약12초로525개재통과했다. 전체회귀과거UI3실패는미해결로분리한다.",
+    "3차 첫 선택 Emulator/Chrome19개 중17통과·2실패: 모의생성 중 동의철회가 같은 Firestore 트랜잭션의 잠금과 교착되어45초초과, 실제UI 신규검사는 로그인폼 준비 전 evaluate로실패. test-results/learning-worksheets-3/target-20261206T220333Z에 보존. 로컬모의생성을트랜잭션밖으로이동하고 최종저장전권한/학급/동의버전/자기표현/판본을다시검사한다. 로그인폼가시성을기다리며 기존보안조건을유지한다.",
+    "3차 전체 회귀 시도: Rules41개 통과 후 기존 Emulator/Chrome157개 중35개 결과에서32통과·3실패를 확인하고 중단했다. admin-bootstrap/admin-directory의 닫힌 계정메뉴 로그아웃 선택자와 api-observation의 이전 화면 가정을 포함한다. 전체 통과로 취급하지 않는다. 최초단위45개4실패와 신규브라우저정규식구문실패도 각각 failed 백업에 보존했고 수정후단위521개·Chrome24개·PDF14개는 통과했다. 현재 학습지와 기존 권한/기록에 직접 관련된 선택 검증으로 범위를 명시한다.",
+    "3차 재개 첫 단위45개 중41개 통과·4개 실패. PDF.js 6의 document.destroy 미지원으로 원본 PDF 추출2개와 PDF 검증2개가 실패했다. 실제 API0회. 실패 소스와 상태를 failed 백업에 보존 후 loading task destroy로 정정한다. 화면 연결 검토에서 폼 기본 제출·교사 분기·파일 읽기 epoch·동의철회 잔류도 확인했다.",
+    "두 번째 선택 검증은 단위92개·P1/독립저장 Emulator8개·Build 통과, Chrome29개 중26개 통과·3개 실패다. AI 빈 활동 종료 후 재진입시 ended 상태 초기화 누락으로 입력이 비활성, 체험 기록 목록 renderStudent에 검색/필터 props 전달 누락, 관리자360px 학급 생성 미리보기 후 가로 넘침이다. 실패 당시 소스를 먼저 백업하고 세 실제 UI 결함만 수정한다. 테스트 조건·권한·데이터 보존 검증을 완화하지 않는다. 최종 원인: 관리자 학급 미리보기 자체가 아니라 앞서 생성된 계정 이력표의 절대위치 보조 라벨이 viewport 밖으로 빠졌다. table-wrap의 containing block을 지정해 수정했다.",
+    "첫 1차완성 검증: 단위92개 중91개 통과, Dialog 순차버튼 부재 검사1개가 본문 안내의 이전에까지 /다음|이전/으로 매칭해 실패했다. 실제3개 선택버튼을 정확히 검증하는 방식으로 수정할 예정이다. Chrome29개와 선택 Emulator8개는 기존5187 시안서버와 Vite의 프로젝트 중복 dev 실행 제한 때문에 webServer 시작에서 차단되어 실제 케이스0개 실행됐다. 설치된 Vite CLI의 --bypass-lock 지원을 확인했으며 포트/모의설정이 분리된 테스트 전용 구성에만 적용한다. 앱 권한·데이터 조건을 완화하지 않는다. Build는 성공했다.",
+    "1차 UI 결합 중 root/chat·student record editor·demo entry의 node-e 도구 명령 일부가 PowerShell 템플릿/따옴표 파싱에서 실행 전 실패했다. 해당 실패 명령은 파일을 쓰지 않았고 실제 API도0회였다. 고정 .tools mjs와 apply_patch로 수정해 원문 매칭/구문을 확인한다. 애플리케이션 테스트 실패와 구분한다. 에이전트1개는 workspace credits 중단 후 사용자의 이어서 진행 요청으로 저장본부터 재개했다.",
     "F-1 첫 완료 사본에서 공개 비용 스키마 키3개가 계정ID 패턴에 걸려 안전 보고서 재구성 해시가 달랐다. 첫 완료본은 삭제하지 않고 보존했다. WORK_STATUS의 정확한 공개 키에만 예외를 적용하고 동일 문자열 값·임의 계정ID는 계속 가린다. 기존12개와 신규1개 백업 회귀 통과, 중간 사본의 전체 F-1 보고서 재구성 SHA-256이 원본과 일치함을 확인했다. 최신 문서까지 포함해 새 최종 백업을 생성·독립 검증하며 추가 실제 API 호출은 하지 않는다.",
     "F-1 실제 생성 시도4회 중친구갈등3턴은HTTP200·gpt-6-luna/default로완료했고 시험부담1턴이20,004.303ms후함수HTTP504·AI_TIMEOUT으로중단됐다. 모든후속시나리오와재시도를하지않았다. 무료계수4회는HTTP200. 실패요청의OpenAI HTTP/모델/토큰/비용은미확인(null)이며0으로채우지않았다. 원문없는결과: docs/F1_AI_QUALITY_RESULT_20261205.json. 전체예약상한USD0.0034390625를유지한다.",
     "F-1 첫 실행 명령은 네트워크 요청 전에 DEBUG 계열 환경을 감지해 F1_DEBUG_LOGGING_MUST_BE_DISABLED로 차단됐다. 생성0·무료계수0·생성잠금없음이다. 모델/키/범위는 유지하고 일회성 하위 프로세스에서 DEBUG/NODE_DEBUG/PWDEBUG/OPENAI_LOG만 제거해 사전 조건을 정정한다. 실제 API 재시도는 수행하지 않았다.",
@@ -194,51 +208,53 @@
     "전체 통합 선행 실행에서 이전 Rules 검사가 남긴 가상 관리자 예약 문서 때문에 새 작업이 HTTP 409로 차단됐다. demo-mind-color의 예약 문서와 마지막 Rules fixture 구성을 대조했다. 기록은 test-results/admin-2b/firebase-20261203T234258Z/summary.json이다.",
     "교차 경합 보강과 겹친 이전 통합 실행에서 공유·제출·피드백·삭제 브라우저 시나리오가 제한 시간에 도달했다. 실행 중 코드가 달라져 현재 코드의 검증 증거로 사용하지 않는다. 기록은 test-results/admin-2b/firebase-20261203T234928Z/summary.json이다."
   ],
-  "nextTask": "추가 개발 없이 배포 승인 대기. Git 작업 승인 시 .gitignore의 현재 수정본과 기존 스테이징을 함께 검토한다.",
+  "nextTask": "현재 로컬 완성본 결과 인계. 별도 승인 전 운영 배포/Firebase 변경 없음.",
   "applicationRegression": {
-    "unit": 394,
-    "browser": 10,
-    "rules": 37,
-    "firebase": 144,
-    "total": 585,
-    "previousTotal": 504,
-    "newTests": 81,
-    "sourcesMatchCurrentWorkspace": false,
-    "note": "Historical phase5 585 tests; not rerun in F1. Application src/server byte hashes match phase5, new evaluation tool has its own54 offline checks."
+    "previous765": "preserved; not rerun",
+    "thisTaskUnit": 38,
+    "actualAiBrowserFlow": 1,
+    "productionEntryBrowser": 1
   },
   "backupToolValidation": {
     "status": "passed",
-    "tests": 13,
-    "previousTestsPreserved": 12,
-    "newRegressionTests": 1,
-    "evidence": "test-results/f1-ai-quality/backup-20261205T092439Z/summary.json",
+    "tests": 15,
+    "evidence": "test-results/learning-worksheets-3/backup-20261206T215843Z/summary.json",
+    "rerunThisTask": false,
+    "sourceUnchangedSinceThisRun": true,
     "addedToApplicationRegression": false,
-    "publicMetadataRestoreMatch": true
+    "note": "15개 이전통과·백업라이브러리/도구/테스트가시작백업과동일해불필요재실행생략"
   },
   "testEvidence": [
     {
-      "path": "test-results/f1-ai-quality/offline-20261205T031651Z/summary.json",
+      "path": "test-results/learning-generation-fix-20261209/evidence-unit/summary.json",
       "counts": {
-        "unit": 54
+        "unit": 38,
+        "total": 38
       }
     },
     {
-      "path": "test-results/f1-ai-quality/backup-20261205T092439Z/summary.json",
+      "path": "test-results/learning-generation-fix-20261209/evidence-browser/summary.json",
       "counts": {
-        "total": 13
+        "browser": 1,
+        "total": 1
       }
     },
     {
-      "path": "test-results/f1-ai-quality/build-20261205T092439Z/summary.json",
+      "path": "test-results/learning-generation-fix-20261209/evidence-production-browser/summary.json",
+      "counts": {
+        "browser": 1,
+        "total": 1
+      }
+    },
+    {
+      "path": "test-results/learning-generation-fix-20261209/evidence-build/summary.json",
       "counts": {}
     }
   ],
   "additionalBrowserValidation": {
-    "engine": "Windows WebKit with iPhone 13 emulation",
-    "passed": 21,
-    "evidence": "test-results/api-observability-5/webkit-20261204T235636Z/summary.json",
-    "addedToApplicationRegression": false,
-    "realDevice": "unverified"
+    "status": "not-rerun-for-this-task",
+    "historicalWebKitTests": 21,
+    "realCamera": "unverified"
   },
   "photoPerformance": {
     "evidence": "test-results/photo-camera-3/performance-1796375021547/summary.json",
@@ -263,130 +279,155 @@
       "webkitEmulationMs": 59
     }
   },
-  "currentTaskStatus": "completed",
+  "currentTaskStatus": "completed-local",
   "git": {
     "branch": "main",
-    "head": "a34a614de27d1a299338bb9e5d27c5aa47c196e8",
-    "aheadOfOriginMain": 1,
-    "previouslyStagedFiles": [
-      ".gitignore"
+    "head": "72712134f39c8434d7673a71098933e30e2e162c",
+    "aheadOfOriginMain": 0,
+    "behindOriginMain": 0,
+    "statusPorcelain": [
+      "M AGENTS.md",
+      " M docs/DEMO_HANDOFF_20261202.md",
+      " M docs/WORK_STATUS.json",
+      " M firestore.rules",
+      " M netlify.toml",
+      " M package-lock.json",
+      " M package.json",
+      " M scripts/lib/workspace-backup.mjs",
+      " M server/api-observation.mjs",
+      " M server/api-pricing.mjs",
+      " M src/api.js",
+      " M src/demo-main.js",
+      " M src/demo-repository.js",
+      " M src/entry.js",
+      " M src/firebase/repository.js",
+      " M src/main.js",
+      " M src/photo-analysis.js",
+      " M src/views/auth.js",
+      " M src/views/chat.js",
+      " M src/views/research.js",
+      " M src/views/student.js",
+      " M src/views/teacher.js",
+      " M tests/api-routing.test.js",
+      " M tests/e2e/student-flow.spec.js",
+      " M tests/firebase-e2e/admin-bootstrap.spec.js",
+      " M tests/firebase-e2e/admin-directory.spec.js",
+      " M tests/firebase-e2e/api-observation.spec.js",
+      " M tests/firebase-e2e/app.spec.js",
+      " M tests/firebase-e2e/chat-quality.spec.js",
+      " M tests/firebase-e2e/google-auth.spec.js",
+      " M tests/firebase-e2e/mutation-lock.spec.js",
+      " M tests/firebase-e2e/photo-camera.spec.js",
+      " M tests/firebase-e2e/research-http.spec.js",
+      " M tests/firebase-e2e/research-ux.spec.js",
+      " M tests/firebase-e2e/student-start.spec.js",
+      " M tests/firebase-e2e/user-approval.spec.js",
+      " M tests/rules/firestore.test.js",
+      " M tests/workspace-backup.test.js",
+      " M vite.config.js",
+      "?? api/learning-worksheets.mjs",
+      "?? docs/FINAL_STABILIZATION_20261207.md",
+      "?? docs/LEARNING_LIVE_APPROVAL_20261207.md",
+      "?? docs/LEARNING_LIVE_CONNECTION_20261207.md",
+      "?? docs/LEARNING_LIVE_VALIDATION_20261208.md",
+      "?? docs/LEARNING_REGISTRATION_20261207.md",
+      "?? docs/LEARNING_RESEARCH_EVIDENCE_20261206.md",
+      "?? docs/LEARNING_TEACHER_CRITERIA_REVIEW_20261207.md",
+      "?? docs/LEARNING_TEACHER_CRITERIA_REVIEW_20261208.md",
+      "?? docs/LEARNING_WORKSHEETS_20261206.md",
+      "?? docs/TEACHER_DASHBOARD_20261206.md",
+      "?? docs/UI_REFRESH_COMPLETION_20261206.md",
+      "?? docs/UI_REFRESH_PLAN_20261205.md",
+      "?? docs/WORKSHEET_PDF_IMPORT_20261206.md",
+      "?? netlify/functions/learning-worksheets.mjs",
+      "?? scripts/prepare-learning-research.mjs",
+      "?? scripts/register-learning-papers.mjs",
+      "?? scripts/verify-learning-live.mjs",
+      "?? scripts/verify-worksheet-pdf.mjs",
+      "?? server/assets/",
+      "?? server/learning-ai-policy.mjs",
+      "?? server/learning-criteria-documents.mjs",
+      "?? server/learning-generation-live.mjs",
+      "?? server/learning-research-catalog.mjs",
+      "?? server/learning-research-live.mjs",
+      "?? server/learning-worksheet-core.mjs",
+      "?? server/learning-worksheet-demo.mjs",
+      "?? server/learning-worksheet-dev-plugin.mjs",
+      "?? server/learning-worksheet-firebase.mjs",
+      "?? server/learning-worksheet-memory.mjs",
+      "?? server/worksheet-import.mjs",
+      "?? server/worksheet-pdf.mjs",
+      "?? src/activity-research.js",
+      "?? src/demo-activities-main.js",
+      "?? src/demo-research-catalog.js",
+      "?? src/demo-research.js",
+      "?? src/demo-role-data.js",
+      "?? src/demo-role-views.js",
+      "?? src/learning-worksheets.js",
+      "?? src/login-preview.js",
+      "?? src/student-activities.js",
+      "?? src/teacher-dashboard.js",
+      "?? src/teacher-support-demo.js",
+      "?? src/ui-preview.css",
+      "?? src/views/learning-worksheets.js",
+      "?? src/views/shell.js",
+      "?? src/views/student-home.js",
+      "?? src/views/teacher-dashboard.js",
+      "?? src/views/teacher-support.js",
+      "?? tests/activity-research.test.js",
+      "?? tests/e2e/activity-research.spec.js",
+      "?? tests/e2e/helpers/",
+      "?? tests/e2e/learning-worksheets.spec.js",
+      "?? tests/e2e/role-preview.spec.js",
+      "?? tests/e2e/teacher-dashboard.spec.js",
+      "?? tests/e2e/ui-preview.spec.js",
+      "?? tests/firebase-e2e/learning-worksheets.spec.js",
+      "?? tests/firebase-e2e/teacher-dashboard.spec.js",
+      "?? tests/firebase-e2e/ui-activities.spec.js",
+      "?? tests/fixtures/worksheet-sample.mjs",
+      "?? tests/learning-criteria-flow.test.js",
+      "?? tests/learning-criteria-live.test.js",
+      "?? tests/learning-criteria-priority.test.js",
+      "?? tests/learning-criteria-registration.test.js",
+      "?? tests/learning-generation-live.test.js",
+      "?? tests/learning-live-flow.test.js",
+      "?? tests/learning-live-verifier.test.js",
+      "?? tests/learning-registration.test.js",
+      "?? tests/learning-research-live.test.js",
+      "?? tests/learning-research.test.js",
+      "?? tests/learning-worksheet-client.test.js",
+      "?? tests/learning-worksheet.test.js",
+      "?? tests/student-activities.test.js",
+      "?? tests/student-home.test.js",
+      "?? tests/teacher-dashboard.test.js",
+      "?? tests/teacher-support-demo.test.js",
+      "?? tests/worksheet-import.test.js",
+      "?? tests/worksheet-pdf.test.js"
     ],
-    "comparisonBase": "수정 전 gitignore-protection 백업",
-    "modifiedByTask": 3,
-    "newFilesByTask": 0,
-    "taskModifiedFiles": [
-      ".gitignore",
+    "stagedByTask": false,
+    "commitsByTask": 0,
+    "pushesByTask": 0,
+    "comparisonBase": "mind-color-learning-criteria-live-validation-before-20261208-150609-760-KST-1fac0f",
+    "changedExistingFilesSinceResume": [
+      "AGENTS.md",
       "docs/DEMO_HANDOFF_20261202.md",
       "docs/WORK_STATUS.json"
     ],
-    "taskNewFiles": [],
-    "statusPorcelain": [
-      "MM .gitignore",
-      " M AGENTS.md",
-      " M docs/ADMIN_DEVELOPMENT_PLAN_20261203.md",
-      " M docs/BACKUP_WORKFLOW.md",
-      " M docs/DEMO_HANDOFF_20261202.md",
-      " M docs/WORK_STATUS.json",
-      " M firestore.indexes.json",
-      " M firestore.rules",
-      " M package.json",
-      " M scripts/lib/workspace-backup.mjs",
-      " M scripts/run-emulators.mjs",
-      " M scripts/test-emulated.mjs",
-      " M scripts/verify-live-chat.mjs",
-      " M server/admin-directory-firebase.mjs",
-      " M server/agent-policy.mjs",
-      " M server/chat-core.mjs",
-      " M server/firebase-admin.mjs",
-      " M server/photo-analysis.mjs",
-      " M server/record-delete.mjs",
-      " M server/research-search.mjs",
-      " M server/user-approval-core.mjs",
-      " M server/user-approval-firebase.mjs",
-      " M src/api.js",
-      " M src/chat.js",
-      " M src/demo-main.js",
-      " M src/firebase/auth.js",
-      " M src/firebase/repository.js",
-      " M src/main.js",
-      " M src/photo.js",
-      " M src/style.css",
-      " M src/views/admin-directory.js",
-      " M src/views/student.js",
-      " M tests/admin-directory.test.js",
-      " M tests/api-routing.test.js",
-      " M tests/chat.test.js",
-      " M tests/firebase-e2e/vercel-api.spec.js",
-      " M tests/live-chat-validator.test.js",
-      " M tests/photo-analysis.test.js",
-      " M tests/research-search.test.js",
-      " M tests/rules/firestore.test.js",
-      " M tests/vercel-api.test.js",
-      " M tests/workspace-backup.test.js",
-      " M vite.config.js",
-      "?? api/account-management.mjs",
-      "?? api/class-management.mjs",
-      "?? docs/API_OBSERVABILITY_20261205.md",
-      "?? docs/CHAT_QUALITY_EVALUATION_20261204.md",
-      "?? docs/F1_AI_QUALITY_EVALUATION_20261205.md",
-      "?? docs/F1_AI_QUALITY_RESULT_20261205.json",
-      "?? docs/PHOTO_CAMERA_VERIFICATION_20261204.md",
-      "?? docs/V1_RELEASE_READINESS_20261205.md",
-      "?? netlify/functions/account-management.mjs",
-      "?? netlify/functions/class-management.mjs",
-      "?? scripts/lib/f1-live-budget.mjs",
-      "?? scripts/summarize-api-observations.mjs",
-      "?? scripts/verify-chat-quality-live.mjs",
-      "?? server/account-access.mjs",
-      "?? server/account-management-core.mjs",
-      "?? server/account-management-firebase.mjs",
-      "?? server/api-observation.mjs",
-      "?? server/api-pricing.mjs",
-      "?? server/chat-guidance.mjs",
-      "?? server/class-management-core.mjs",
-      "?? server/class-management-firebase.mjs",
-      "?? src/account-management.js",
-      "?? src/chat-intent.js",
-      "?? src/class-management.js",
-      "?? src/firebase/access-policy.js",
-      "?? src/firebase/account-session.js",
-      "?? src/views/account-management.js",
-      "?? src/views/class-management.js",
-      "?? tests/account-management-client.test.js",
-      "?? tests/account-management.test.js",
-      "?? tests/api-observation.test.js",
-      "?? tests/api-pricing.test.js",
-      "?? tests/chat-client-quality.test.js",
-      "?? tests/chat-quality.test.js",
-      "?? tests/class-management-client.test.js",
-      "?? tests/class-management.test.js",
-      "?? tests/f1-live-budget.test.js",
-      "?? tests/firebase-e2e/account-management.spec.js",
-      "?? tests/firebase-e2e/api-observation.spec.js",
-      "?? tests/firebase-e2e/chat-quality.spec.js",
-      "?? tests/firebase-e2e/class-management.spec.js",
-      "?? tests/firebase-e2e/photo-camera.spec.js",
-      "?? tests/fixtures/chat-quality-scenarios.js",
-      "?? tests/photo-observation.test.js",
-      "?? tests/photo-webkit.config.js",
-      "?? tests/photo.test.js",
-      "?? tests/research-observation.test.js"
-    ]
+    "allPriorWorkingTreePreserved": true
   },
   "currentBuild": {
     "status": "passed",
-    "path": "test-results/f1-ai-quality/build-20261205T092439Z/site",
-    "bundleKB": 780.38,
-    "mainBundleSha256": "23facefc07052f436b6242e547d71dd849ace732f4c0e7e4d5f61ac4ba7d4af1",
-    "warning": "Existing over500kB bundle warning"
+    "path": "test-results/learning-live-connection/build-20261208T221157Z/summary.json",
+    "outDir": "test-results\\learning-live-connection\\build-20261208T221157Z\\site",
+    "productionAssetBrowser": "passed",
+    "productionDeployed": false
   },
   "backups": {
     "base": "C:/Dev/mind-color-backups",
-    "before": "mind-color-gitignore-protection-before-20261205-201650-539-KST-6b2006",
-    "checkpoints": [],
-    "failures": [],
-    "finalSelector": "최신 mind-color-gitignore-protection-completed-*",
-    "completionAuthority": "Latest source/docs plus independent copy/current source/manifest SHA256 verification; preserve prior staged bytes and all existing backups"
+    "policy": "one final backup only this task",
+    "before": "prior backups preserved; no repeated checkpoint backup",
+    "finalSelector": "mind-color-generation-fix-completed-*",
+    "independentEvidence": "test-results/learning-generation-fix-20261209/independent-backup/summary.json"
   },
   "previousPhase3": {
     "applicationRegression": {
@@ -472,14 +513,20 @@
     "planningUSDValidForCurrentProviderPolicy": false
   },
   "sourceProof": {
-    "f1Offline54Passed": true,
-    "offlineSourceMatchesCurrent": true,
-    "liveSourceMatchesCurrent": true,
-    "appSourceUnchangedFromPhase5": true,
-    "buildSourceMatchesCurrent": true,
-    "buildSummary": "test-results/f1-ai-quality/build-20261205T092439Z/summary.json",
-    "backupSummary": "test-results/f1-ai-quality/backup-20261205T092439Z/summary.json",
-    "backupSourceMatchesCurrent": true
+    "recordedAt": "2026-12-08T22:57:59.031Z",
+    "hashes": {
+      "server/learning-generation-live.mjs": "7b5c144b061e5d86260980d9daadb1f111274006c9a2a33d4098736b3a898b05",
+      "server/learning-worksheet-core.mjs": "dd7f50557a41d74fac4b0ec017750a5c27fa83b45b66052725ee2c3ceff4647d",
+      "server/learning-criteria-documents.mjs": "b2b8e7b0b7b7248d8f6db91d250b7f525674ce6701f5da90f9d8b25980b40a8e",
+      "scripts/verify-learning-live.mjs": "97b66749dd33ebb4acbad48c11cb425baf7d962febe6f1e0a442c657da1c9512",
+      "src/learning-worksheets.js": "fb7ba8459bdb6a3c17f5fc2e5fdc664fe9d0c155e52ccbaa581b4c18483fa430",
+      "src/views/learning-worksheets.js": "69535387f43f7b670f10ce6cec38413dc528a43a1c4984fcf9f354173204ed3e",
+      "server/worksheet-pdf.mjs": "dcdd671364f9b30f0a36fdbbf84fb770be19543f2a6a5e7769c4cf86046f0d37",
+      "tests/learning-generation-live.test.js": "d6630aa35b042c514d481690cb7693951c1f554f15d20a3d3546b5f6ac6812b8",
+      "tests/learning-criteria-priority.test.js": "1fd3114d25bc06a0466806cd095696c1524e3e7bae6a8510227271ec19ad2ffe",
+      "tests/learning-live-verifier.test.js": "e5ce819ebf15224c01eccdd41cd0337ebce0dc0591f88cbb1900fbed57b245ff",
+      "tests/learning-generation-authorization.test.js": "f0b99a855b3d906572230eff35ef43a31145198079dd3cfc66567e67a9cf5f5c"
+    }
   },
   "previousPhase4": {
     "applicationRegression": {
@@ -1234,7 +1281,7 @@
       "priorCompletedBackupRetained": true
     }
   },
-  "updatedAt": "2026-12-05T11:29:44.687Z",
+  "updatedAt": "2026-12-07T10:06:51.974Z",
   "releaseReadiness": {
     "status": "conditional-go",
     "reviewCompletedAt": "2026-12-05T10:52:52.982Z",
@@ -1320,5 +1367,2520 @@
     "failures": [],
     "finalSelector": "최신 mind-color-v1-release-readiness-completed-*",
     "completionAuthority": "Latest documents plus all source/copy/manifest SHA256 independently verified; preserve all previous backups"
+  },
+  "previousTaskSnapshot": {
+    "stage": "gitignore-protection",
+    "developmentStatus": "frozen",
+    "currentTask": "Restore missing Git ignore protections requested from editor diff screenshot",
+    "completed": [
+      ".gitignore의 실제 staged 삭제와 Git 충돌 없음 확인",
+      "현재 축약본·기존 작업의 수정 전 백업 생성·검증",
+      "HEAD에서 읽기 참조한 누락23개 보호 패턴만 추가·기존26줄 보존",
+      "민감 경로 가상28개 제외·원래 보호 패턴 전체 존재·기존 스테이징 불변 확인"
+    ],
+    "unfinished": [
+      "기존 스테이징은 수정 전 축약본으로 보존됨. 향후 Commit이 별도 승인되면 현재 .gitignore 수정본을 검토하여 포함해야 함",
+      "운영 API·배포는 기존 v1.0 필수 절차에 대한 별도 승인 대기"
+    ],
+    "git": {
+      "branch": "main",
+      "head": "a34a614de27d1a299338bb9e5d27c5aa47c196e8",
+      "aheadOfOriginMain": 1,
+      "previouslyStagedFiles": [
+        ".gitignore"
+      ],
+      "comparisonBase": "수정 전 gitignore-protection 백업",
+      "modifiedByTask": 3,
+      "newFilesByTask": 0,
+      "taskModifiedFiles": [
+        ".gitignore",
+        "docs/DEMO_HANDOFF_20261202.md",
+        "docs/WORK_STATUS.json"
+      ],
+      "taskNewFiles": [],
+      "statusPorcelain": [
+        "MM .gitignore",
+        " M AGENTS.md",
+        " M docs/ADMIN_DEVELOPMENT_PLAN_20261203.md",
+        " M docs/BACKUP_WORKFLOW.md",
+        " M docs/DEMO_HANDOFF_20261202.md",
+        " M docs/WORK_STATUS.json",
+        " M firestore.indexes.json",
+        " M firestore.rules",
+        " M package.json",
+        " M scripts/lib/workspace-backup.mjs",
+        " M scripts/run-emulators.mjs",
+        " M scripts/test-emulated.mjs",
+        " M scripts/verify-live-chat.mjs",
+        " M server/admin-directory-firebase.mjs",
+        " M server/agent-policy.mjs",
+        " M server/chat-core.mjs",
+        " M server/firebase-admin.mjs",
+        " M server/photo-analysis.mjs",
+        " M server/record-delete.mjs",
+        " M server/research-search.mjs",
+        " M server/user-approval-core.mjs",
+        " M server/user-approval-firebase.mjs",
+        " M src/api.js",
+        " M src/chat.js",
+        " M src/demo-main.js",
+        " M src/firebase/auth.js",
+        " M src/firebase/repository.js",
+        " M src/main.js",
+        " M src/photo.js",
+        " M src/style.css",
+        " M src/views/admin-directory.js",
+        " M src/views/student.js",
+        " M tests/admin-directory.test.js",
+        " M tests/api-routing.test.js",
+        " M tests/chat.test.js",
+        " M tests/firebase-e2e/vercel-api.spec.js",
+        " M tests/live-chat-validator.test.js",
+        " M tests/photo-analysis.test.js",
+        " M tests/research-search.test.js",
+        " M tests/rules/firestore.test.js",
+        " M tests/vercel-api.test.js",
+        " M tests/workspace-backup.test.js",
+        " M vite.config.js",
+        "?? api/account-management.mjs",
+        "?? api/class-management.mjs",
+        "?? docs/API_OBSERVABILITY_20261205.md",
+        "?? docs/CHAT_QUALITY_EVALUATION_20261204.md",
+        "?? docs/F1_AI_QUALITY_EVALUATION_20261205.md",
+        "?? docs/F1_AI_QUALITY_RESULT_20261205.json",
+        "?? docs/PHOTO_CAMERA_VERIFICATION_20261204.md",
+        "?? docs/V1_RELEASE_READINESS_20261205.md",
+        "?? netlify/functions/account-management.mjs",
+        "?? netlify/functions/class-management.mjs",
+        "?? scripts/lib/f1-live-budget.mjs",
+        "?? scripts/summarize-api-observations.mjs",
+        "?? scripts/verify-chat-quality-live.mjs",
+        "?? server/account-access.mjs",
+        "?? server/account-management-core.mjs",
+        "?? server/account-management-firebase.mjs",
+        "?? server/api-observation.mjs",
+        "?? server/api-pricing.mjs",
+        "?? server/chat-guidance.mjs",
+        "?? server/class-management-core.mjs",
+        "?? server/class-management-firebase.mjs",
+        "?? src/account-management.js",
+        "?? src/chat-intent.js",
+        "?? src/class-management.js",
+        "?? src/firebase/access-policy.js",
+        "?? src/firebase/account-session.js",
+        "?? src/views/account-management.js",
+        "?? src/views/class-management.js",
+        "?? tests/account-management-client.test.js",
+        "?? tests/account-management.test.js",
+        "?? tests/api-observation.test.js",
+        "?? tests/api-pricing.test.js",
+        "?? tests/chat-client-quality.test.js",
+        "?? tests/chat-quality.test.js",
+        "?? tests/class-management-client.test.js",
+        "?? tests/class-management.test.js",
+        "?? tests/f1-live-budget.test.js",
+        "?? tests/firebase-e2e/account-management.spec.js",
+        "?? tests/firebase-e2e/api-observation.spec.js",
+        "?? tests/firebase-e2e/chat-quality.spec.js",
+        "?? tests/firebase-e2e/class-management.spec.js",
+        "?? tests/firebase-e2e/photo-camera.spec.js",
+        "?? tests/fixtures/chat-quality-scenarios.js",
+        "?? tests/photo-observation.test.js",
+        "?? tests/photo-webkit.config.js",
+        "?? tests/photo.test.js",
+        "?? tests/research-observation.test.js"
+      ]
+    },
+    "backups": {
+      "base": "C:/Dev/mind-color-backups",
+      "before": "mind-color-gitignore-protection-before-20261205-201650-539-KST-6b2006",
+      "checkpoints": [],
+      "failures": [],
+      "finalSelector": "최신 mind-color-gitignore-protection-completed-*",
+      "completionAuthority": "Latest source/docs plus independent copy/current source/manifest SHA256 verification; preserve prior staged bytes and all existing backups"
+    }
+  },
+  "uiRefresh": {
+    "scope": "first-design-review",
+    "requestedAt": "2026-12-05",
+    "updatedAt": "2026-12-06T05:02:02.263Z",
+    "nativeCossAdapter": true,
+    "officialReactComponentsMounted": false,
+    "reactTailwindAdded": false,
+    "serverRulesChanged": false,
+    "realApiCalls": 0,
+    "productionChanged": false,
+    "previewRoutes": [
+      "/?demo=student",
+      "/?demo=login"
+    ],
+    "planningDocument": "docs/UI_REFRESH_PLAN_20261205.md",
+    "reviewRequiredBeforeRemainingScreens": false,
+    "futurePhasesImplemented": false,
+    "status": "first-phase-completed",
+    "previewBaseURL": "http://127.0.0.1:5187",
+    "studentURL": "http://127.0.0.1:5187/?demo=student",
+    "loginURL": "http://127.0.0.1:5187/?demo=login",
+    "visualEvidence": "test-results/ui-refresh-1-preview/visual-20261205T171719Z",
+    "syntheticScreenshots": [
+      "student-home-360.png",
+      "login-360.png",
+      "student-home-768.png",
+      "login-768.png",
+      "student-home-1440.png",
+      "student-home-saved-1440.png",
+      "login-1440.png"
+    ],
+    "verifiedWidths": [
+      360,
+      768,
+      1440
+    ],
+    "keyboardVerified": true,
+    "scopedChecksPassed": 76,
+    "newTests": 21,
+    "coreSourcePreserved": true,
+    "coreProtectedFileCount": 51,
+    "knownAutomatedFailures": [],
+    "remainingRagWork": "활동별 선택 진입 완료. 고정주제·명시동의/검색·기존 승인근거 코어 유지.",
+    "teacherAdminDetail": "기존 상세 기능에 공통 디자인 적용 완료. 새 대시보드·위기 알림 미구현."
+  },
+  "previousSourceProof": {
+    "f1Offline54Passed": true,
+    "offlineSourceMatchesCurrent": true,
+    "liveSourceMatchesCurrent": true,
+    "appSourceUnchangedFromPhase5": true,
+    "buildSourceMatchesCurrent": true,
+    "buildSummary": "test-results/f1-ai-quality/build-20261205T092439Z/summary.json",
+    "backupSummary": "test-results/f1-ai-quality/backup-20261205T092439Z/summary.json",
+    "backupSourceMatchesCurrent": true
+  },
+  "previousUiPreview": {
+    "stage": "ui-refresh-1-preview",
+    "developmentStatus": "awaiting-design-review",
+    "completed": [
+      "시작 전 백업·현재 사용자 Commit 기준 작업 보존",
+      "COSS 공식 구조 검토·React/Tailwind 없는 네이티브 어댑터 적용",
+      "학생 홈5개 자유 활동·실제 저장 완료·사진 임시 보관 구분",
+      "공통 상단 메뉴·하단 설정·로그인 화면과 DEV 전용 무클라우드 시안",
+      "변경 범위 단위52·기본Chrome19·P1 Emulator5 통과·Production Build 성공",
+      "360·768·1440px·키보드·외부 요청0·가상화면7개 시각 확인",
+      "최신 인계·상태 저장 및 디자인 확인 대기"
+    ],
+    "testEvidence": [
+      {
+        "path": "test-results/ui-refresh-1-preview/unit-20261205T171317Z/summary.json",
+        "counts": {
+          "unit": 52
+        }
+      },
+      {
+        "path": "test-results/ui-refresh-1-preview/browser-20261205T171323Z/summary.json",
+        "counts": {
+          "browser": 19
+        }
+      },
+      {
+        "path": "test-results/ui-refresh-1-preview/target-20261205T171321Z/summary.json",
+        "counts": {
+          "firebase": 5
+        }
+      },
+      {
+        "path": "test-results/ui-refresh-1-preview/build-20261205T171319Z/summary.json",
+        "counts": {}
+      }
+    ],
+    "applicationRegression": {
+      "scope": "changed-ui-only",
+      "unit": 52,
+      "browser": 19,
+      "firebaseTarget": 5,
+      "total": 76,
+      "newUnitTests": 12,
+      "newBrowserTests": 9,
+      "fullRegressionRun": false,
+      "fullRegressionRequiredBeforeDeployment": true,
+      "standaloneRulesSuiteRun": false
+    },
+    "sourceProof": {
+      "allFourRunsPassed": true,
+      "allFourRunsMatchCurrentSource": true,
+      "protectedFiles": 51,
+      "protectedFilesUnchanged": true,
+      "dependenciesAndLockUnchanged": true,
+      "buildSummary": "test-results/ui-refresh-1-preview/build-20261205T171319Z/summary.json",
+      "externalRequestsObserved": 0
+    },
+    "currentBuild": {
+      "status": "passed",
+      "path": "test-results/ui-refresh-1-preview/build-20261205T171319Z/site",
+      "bundleKB": 780.32,
+      "mainBundleSha256": "776a740fb0239491cd0919edcddbb41cd049ba03d6a249d1b5af9fe2166fee14",
+      "warning": "Existing over500kB bundle warning; optimization outside this preview"
+    },
+    "backups": {
+      "base": "C:/Dev/mind-color-backups",
+      "before": "mind-color-ui-refresh-1-preview-before-20261205-221011-346-KST-dd05b3",
+      "checkpoints": [
+        "mind-color-ui-refresh-1-preview-in-progress-20261206-021259-833-KST-e075f9"
+      ],
+      "failures": [],
+      "finalSelector": "최신 mind-color-ui-refresh-1-preview-completed-*",
+      "completionAuthority": "Latest documents and source/copy SHA256 independent verification"
+    },
+    "uiRefresh": {
+      "scope": "first-design-review",
+      "requestedAt": "2026-12-05",
+      "updatedAt": "2026-12-05T23:14:40.363Z",
+      "nativeCossAdapter": true,
+      "officialReactComponentsMounted": false,
+      "reactTailwindAdded": false,
+      "serverRulesChanged": false,
+      "realApiCalls": 0,
+      "productionChanged": false,
+      "previewRoutes": [
+        "/?demo=student",
+        "/?demo=login"
+      ],
+      "planningDocument": "docs/UI_REFRESH_PLAN_20261205.md",
+      "reviewRequiredBeforeRemainingScreens": true,
+      "futurePhasesImplemented": false,
+      "status": "first-preview-ready",
+      "previewBaseURL": "http://127.0.0.1:5187",
+      "studentURL": "http://127.0.0.1:5187/?demo=student",
+      "loginURL": "http://127.0.0.1:5187/?demo=login",
+      "visualEvidence": "test-results/ui-refresh-1-preview/visual-20261205T171719Z",
+      "syntheticScreenshots": [
+        "student-home-360.png",
+        "login-360.png",
+        "student-home-768.png",
+        "login-768.png",
+        "student-home-1440.png",
+        "student-home-saved-1440.png",
+        "login-1440.png"
+      ],
+      "verifiedWidths": [
+        360,
+        768,
+        1440
+      ],
+      "keyboardVerified": true,
+      "scopedChecksPassed": 76,
+      "newTests": 21,
+      "coreSourcePreserved": true,
+      "coreProtectedFileCount": 51,
+      "knownAutomatedFailures": [],
+      "remainingRagWork": "Existing explicit consent/search core preserved. Activity-specific evidence entry points and full detailed screen skin await design confirmation.",
+      "teacherAdminDetail": "Common top shell applied; new dashboards/statistics/alerts are not implemented."
+    }
+  },
+  "uiRefreshCompletion": {
+    "status": "completed",
+    "designApprovedByUser": true,
+    "updatedAt": "2026-12-06T05:02:02.263Z",
+    "actualOpenAiCalls": 0,
+    "productionChanges": 0,
+    "vectorStoreChanges": 0,
+    "reactAdded": false,
+    "phase2Implemented": false,
+    "phase3Implemented": false,
+    "resumedAfterToolCreditInterruption": true,
+    "servicePolicy": "Existing API/Rules/claims retained; local demos and mocked providers only",
+    "referencePolicy": "Only fixed topic+consent is submitted; personal color/photo/description/writing never sent to search; exact existing3-paper bibliography copied only for explicitly labelled local demonstration",
+    "verificationStatus": "all-scoped-checks-passed-current-source",
+    "firstCheck": {
+      "unit": {
+        "total": 92,
+        "passed": 91,
+        "failed": 1
+      },
+      "browser": {
+        "planned": 29,
+        "executed": 0,
+        "reason": "VITE_PROJECT_DEV_LOCK"
+      },
+      "firebase": {
+        "planned": 8,
+        "executed": 0,
+        "reason": "VITE_PROJECT_DEV_LOCK"
+      },
+      "build": "passed"
+    },
+    "secondCheck": {
+      "unit": {
+        "passed": 92,
+        "total": 92
+      },
+      "browser": {
+        "passed": 26,
+        "failed": 3,
+        "total": 29
+      },
+      "firebase": {
+        "passed": 8,
+        "total": 8
+      },
+      "build": "passed"
+    },
+    "checkpointAt": "2026-12-06T04:54:54.979Z",
+    "knownAutomatedFailures": [],
+    "fixedDefects": [
+      "AI 활동 완료 후 재진입의 ended 상태",
+      "체험 기록 목록의 검색/필터 props 전달",
+      "관리자 모바일 이력표 보조 라벨의 viewport 넘침"
+    ],
+    "previewBaseURL": "http://127.0.0.1:5187",
+    "studentURL": "http://127.0.0.1:5187/?demo=student",
+    "teacherURL": "http://127.0.0.1:5187/?demo=teacher",
+    "adminURL": "http://127.0.0.1:5187/?demo=admin",
+    "loginURL": "http://127.0.0.1:5187/?demo=login",
+    "visualEvidence": "test-results/ui-refresh-1-complete/visual-20261206T045722Z",
+    "syntheticScreenshots": [
+      {
+        "file": "student-home-360.png",
+        "overflow": false
+      },
+      {
+        "file": "student-color-reference-360.png",
+        "overflow": false
+      },
+      {
+        "file": "student-completed-360.png",
+        "overflow": false
+      },
+      {
+        "file": "student-chat-360.png",
+        "overflow": false
+      },
+      {
+        "file": "teacher-home-360.png",
+        "overflow": false
+      },
+      {
+        "file": "admin-home-360.png",
+        "overflow": false
+      },
+      {
+        "file": "student-home-768.png",
+        "overflow": false
+      },
+      {
+        "file": "teacher-home-768.png",
+        "overflow": false
+      },
+      {
+        "file": "admin-home-768.png",
+        "overflow": false
+      },
+      {
+        "file": "student-home-1440.png",
+        "overflow": false
+      },
+      {
+        "file": "student-color-reference-1440.png",
+        "overflow": false
+      },
+      {
+        "file": "student-completed-1440.png",
+        "overflow": false
+      },
+      {
+        "file": "student-chat-1440.png",
+        "overflow": false
+      },
+      {
+        "file": "teacher-home-1440.png",
+        "overflow": false
+      },
+      {
+        "file": "admin-home-1440.png",
+        "overflow": false
+      }
+    ],
+    "verifiedWidths": [
+      360,
+      768,
+      1440
+    ],
+    "keyboardVerified": true,
+    "scopedChecksPassed": 129,
+    "protectedCoreFiles": 54,
+    "productionDemoMarkersAbsent": true,
+    "limitations": [
+      "실제 AI/RAG 응답 품질 및 스마트폰 카메라는 이번 미검증. 기존 별도 항목 보존.",
+      "색과 감정의 개별 대응을 논문 근거 없이 생성하지 않음.",
+      "탭 사진·설명과 완료된 AI 원문은 영구 저장하지 않음.",
+      "독립 Rules 전체/WebKit/전체585개 재실행 대신 변경 범위129개만 검증.",
+      "기존 번들 경고 유지."
+    ]
+  },
+  "previousUiCompletion": {
+    "stage": "ui-refresh-1-complete",
+    "completed": [
+      "작업전211개 백업·기존 미커밋/HEAD 보존",
+      "색·복수 감정·사진·글·AI 독립 활동·저장 후 홈·초안3선택 확인",
+      "기존 혼합 기록의 나머지 필드·비공개 권한·저장/삭제 잠금 보존",
+      "사진 탭 보관·AI 원문 종료시 삭제·실제 활동만 탭완료 표시",
+      "활동별 고정주제 선택 RAG·3논문 인용/한계·학생 설명 직접 확인",
+      "학생 상세·기록/공유·기존 교사/관리자 상단 메뉴와 공통 디자인",
+      "학생·교사·관리자 DEV 가상 체험·Firebase/AI 통신0",
+      "발견 UI 결함 최소 수정 및 실패 백업 보존",
+      "현재 소스 단위92·Chrome29·선택 Emulator8 총129개 통과·Build 성공",
+      "360/768/1440px·키보드·가상 캡처15개·넘침/페이지오류0 확인",
+      "인계/WORK_STATUS 최신 저장·최종 백업 및 독립 SHA-256 확인 절차"
+    ],
+    "applicationRegression": {
+      "scope": "changed-ui-only",
+      "unit": 92,
+      "browser": 29,
+      "firebaseTarget": 8,
+      "total": 129,
+      "fullRegressionRun": false,
+      "standaloneRulesSuiteRun": false,
+      "historicalFullRegression": 585,
+      "historicalResultsReusedOnlyForUnchangedCore": true
+    },
+    "testEvidence": [
+      {
+        "path": "test-results/ui-refresh-1-complete/unit-20261206T045617Z/summary.json",
+        "counts": {
+          "unit": 92
+        }
+      },
+      {
+        "path": "test-results/ui-refresh-1-complete/browser-20261206T045617Z/summary.json",
+        "counts": {
+          "browser": 29
+        }
+      },
+      {
+        "path": "test-results/ui-refresh-1-complete/target-20261206T045617Z/summary.json",
+        "counts": {
+          "firebase": 8
+        }
+      },
+      {
+        "path": "test-results/ui-refresh-1-complete/build-20261206T045617Z/summary.json",
+        "counts": {}
+      }
+    ],
+    "sourceProof": {
+      "allFourRunsPassed": true,
+      "allFourRunsMatchCurrentSource": true,
+      "protectedFiles": 54,
+      "protectedFilesUnchanged": true,
+      "dependenciesAndLockUnchanged": true,
+      "buildSummary": "test-results/ui-refresh-1-complete/build-20261206T045617Z/summary.json",
+      "externalRequestsObserved": 0,
+      "productionDemoMarkersAbsent": true,
+      "knownSecretPatternsAbsent": true,
+      "headUnchanged": true,
+      "existingSourceDeleted": false
+    },
+    "currentBuild": {
+      "status": "passed",
+      "path": "test-results/ui-refresh-1-complete/build-20261206T045617Z/site",
+      "bundleKB": 787.592,
+      "mainBundleSha256": "34332ad8836be5fdfed18b9ab6b00ded4a56dcf67c26fe809d3404eb25f172e8",
+      "warning": "기존 500kB 초과 번들 경고 유지. 최적화는 이번 범위 밖."
+    },
+    "backups": {
+      "base": "C:/Dev/mind-color-backups",
+      "before": "mind-color-ui-refresh-1-complete-before-20261206-103115-767-KST-d06496",
+      "checkpoints": [
+        "mind-color-ui-refresh-1-complete-in-progress-20261206-133543-633-KST-a3e245",
+        "mind-color-ui-refresh-1-complete-in-progress-20261206-134021-331-KST-3c11cc",
+        "mind-color-ui-refresh-1-complete-in-progress-20261206-135608-116-KST-b819a4"
+      ],
+      "failures": [
+        "mind-color-ui-refresh-1-complete-failed-20261206-133802-009-KST-6f62fe",
+        "mind-color-ui-refresh-1-complete-failed-20261206-134727-356-KST-f93555"
+      ],
+      "finalSelector": "최신 mind-color-ui-refresh-1-complete-completed-*",
+      "completionAuthority": "Only after independent copy/current-source/manifest checksum and preserved F1 metadata reconstruction checks. Exact final path/count/checksum are in final manifest and completion report."
+    },
+    "git": {
+      "branch": "main",
+      "head": "72712134f39c8434d7673a71098933e30e2e162c",
+      "aheadOfOriginMain": 1,
+      "previouslyStagedFiles": [],
+      "comparisonBase": "1차 UI 완성 시작 전 백업. 이전11개 수정+7개 신규 미커밋 모두 보존.",
+      "modifiedByTask": 19,
+      "newFilesByTask": 14,
+      "taskModifiedFiles": [
+        "AGENTS.md",
+        "docs/DEMO_HANDOFF_20261202.md",
+        "docs/WORK_STATUS.json",
+        "package.json",
+        "src/demo-main.js",
+        "src/demo-repository.js",
+        "src/entry.js",
+        "src/main.js",
+        "src/photo-analysis.js",
+        "src/views/chat.js",
+        "src/views/research.js",
+        "src/views/student.js",
+        "tests/e2e/student-flow.spec.js",
+        "tests/firebase-e2e/mutation-lock.spec.js",
+        "docs/UI_REFRESH_PLAN_20261205.md",
+        "src/ui-preview.css",
+        "src/views/student-home.js",
+        "tests/e2e/ui-preview.spec.js",
+        "tests/student-home.test.js"
+      ],
+      "taskNewFiles": [
+        "docs/UI_REFRESH_COMPLETION_20261206.md",
+        "src/activity-research.js",
+        "src/demo-activities-main.js",
+        "src/demo-research-catalog.js",
+        "src/demo-research.js",
+        "src/demo-role-data.js",
+        "src/demo-role-views.js",
+        "src/student-activities.js",
+        "tests/activity-research.test.js",
+        "tests/e2e/activity-research.spec.js",
+        "tests/e2e/helpers/local-preview.js",
+        "tests/e2e/role-preview.spec.js",
+        "tests/firebase-e2e/ui-activities.spec.js",
+        "tests/student-activities.test.js"
+      ],
+      "statusPorcelain": [
+        " M AGENTS.md",
+        " M docs/DEMO_HANDOFF_20261202.md",
+        " M docs/WORK_STATUS.json",
+        " M package.json",
+        " M src/demo-main.js",
+        " M src/demo-repository.js",
+        " M src/entry.js",
+        " M src/main.js",
+        " M src/photo-analysis.js",
+        " M src/views/auth.js",
+        " M src/views/chat.js",
+        " M src/views/research.js",
+        " M src/views/student.js",
+        " M tests/e2e/student-flow.spec.js",
+        " M tests/firebase-e2e/mutation-lock.spec.js",
+        "?? docs/UI_REFRESH_COMPLETION_20261206.md",
+        "?? docs/UI_REFRESH_PLAN_20261205.md",
+        "?? src/activity-research.js",
+        "?? src/demo-activities-main.js",
+        "?? src/demo-research-catalog.js",
+        "?? src/demo-research.js",
+        "?? src/demo-role-data.js",
+        "?? src/demo-role-views.js",
+        "?? src/login-preview.js",
+        "?? src/student-activities.js",
+        "?? src/ui-preview.css",
+        "?? src/views/shell.js",
+        "?? src/views/student-home.js",
+        "?? tests/activity-research.test.js",
+        "?? tests/e2e/activity-research.spec.js",
+        "?? tests/e2e/helpers/local-preview.js",
+        "?? tests/e2e/role-preview.spec.js",
+        "?? tests/e2e/ui-preview.spec.js",
+        "?? tests/firebase-e2e/ui-activities.spec.js",
+        "?? tests/student-activities.test.js",
+        "?? tests/student-home.test.js"
+      ],
+      "stagedByTask": false,
+      "allWorkingTreeModifiedFiles": [
+        "AGENTS.md",
+        "docs/DEMO_HANDOFF_20261202.md",
+        "docs/WORK_STATUS.json",
+        "package.json",
+        "src/demo-main.js",
+        "src/demo-repository.js",
+        "src/entry.js",
+        "src/main.js",
+        "src/photo-analysis.js",
+        "src/views/auth.js",
+        "src/views/chat.js",
+        "src/views/research.js",
+        "src/views/student.js",
+        "tests/e2e/student-flow.spec.js",
+        "tests/firebase-e2e/mutation-lock.spec.js"
+      ],
+      "allWorkingTreeNewFiles": [
+        "docs/UI_REFRESH_COMPLETION_20261206.md",
+        "docs/UI_REFRESH_PLAN_20261205.md",
+        "src/activity-research.js",
+        "src/demo-activities-main.js",
+        "src/demo-research-catalog.js",
+        "src/demo-research.js",
+        "src/demo-role-data.js",
+        "src/demo-role-views.js",
+        "src/login-preview.js",
+        "src/student-activities.js",
+        "src/ui-preview.css",
+        "src/views/shell.js",
+        "src/views/student-home.js",
+        "tests/activity-research.test.js",
+        "tests/e2e/activity-research.spec.js",
+        "tests/e2e/helpers/local-preview.js",
+        "tests/e2e/role-preview.spec.js",
+        "tests/e2e/ui-preview.spec.js",
+        "tests/firebase-e2e/ui-activities.spec.js",
+        "tests/student-activities.test.js",
+        "tests/student-home.test.js"
+      ]
+    }
+  },
+  "teacherDashboardProgress": {
+    "status": "completed",
+    "updatedAt": "2026-12-06T10:30:10.703Z",
+    "beforeBackup": "mind-color-teacher-dashboard-2-before-20261206-155753-571-KST-f90b6f",
+    "scope": "Live dashboard uses current authorized shared/submitted copies. Support alerts and student help are DEV-only, tab-memory simulations; no private monitoring or operational delivery.",
+    "actualApiCalls": 0,
+    "productionChanges": 0,
+    "phase3Implemented": false,
+    "completedAt": "2026-12-06T10:30:10.703Z",
+    "knownAutomatedFailures": [],
+    "verifiedTests": 51,
+    "studentSupportSummary": true,
+    "studentHelpMode": "DEV-only tab-memory; no delivery to a real teacher or another tab",
+    "operationalAlertsEnabled": false,
+    "privateMonitoringEnabled": false,
+    "teacherURL": "http://127.0.0.1:5187/?demo=teacher",
+    "studentHelpURL": "http://127.0.0.1:5187/?demo=student",
+    "visualEvidence": "test-results/teacher-dashboard-2/visual-20261206T100336Z",
+    "syntheticScreenshots": [
+      {
+        "file": "teacher-dashboard-360.png",
+        "overflow": false
+      },
+      {
+        "file": "teacher-student-360.png",
+        "overflow": false
+      },
+      {
+        "file": "teacher-support-360.png",
+        "overflow": false
+      },
+      {
+        "file": "student-help-360.png",
+        "overflow": false
+      },
+      {
+        "file": "teacher-dashboard-768.png",
+        "overflow": false
+      },
+      {
+        "file": "teacher-student-768.png",
+        "overflow": false
+      },
+      {
+        "file": "teacher-support-768.png",
+        "overflow": false
+      },
+      {
+        "file": "student-help-768.png",
+        "overflow": false
+      },
+      {
+        "file": "teacher-dashboard-1440.png",
+        "overflow": false
+      },
+      {
+        "file": "teacher-student-1440.png",
+        "overflow": false
+      },
+      {
+        "file": "teacher-support-1440.png",
+        "overflow": false
+      },
+      {
+        "file": "student-help-1440.png",
+        "overflow": false
+      }
+    ],
+    "verifiedWidths": [
+      360,
+      768,
+      1440
+    ],
+    "keyboardVerified": true,
+    "securityEvidence": [
+      "실제Rules에서 비담당학급·교사/관리자 privateRecords 접근 거부",
+      "공유/제출 개별철회 후 접근차단·원본/피드백 보존",
+      "담당membership철회 후 기존인증세션 UI숨김·SDK읽기거부",
+      "학급전환시 이전학생/선택사본/상세 제거"
+    ],
+    "limitations": [
+      "확인알림·학생도움요청은DEV모의이며실제전달/운영저장없음",
+      "실제사진설명공유스키마가없어운영학생상세에설명생성/복사하지않음",
+      "개별피드백사본의현재저장본을표시하며새로운버전이력저장소는추가하지않음",
+      "실제AI품질·실기기카메라·전체과거회귀는이번미검증",
+      "같은원본의서로다른기간사본은각기간집계에등장할수있음;기간내중복은제거"
+    ]
+  },
+  "previousTeacherDashboard": {
+    "stage": "teacher-dashboard-2",
+    "completed": [
+      "1차 완료본·HEAD·기존 모든 미커밋 보존 및 시작전225개 백업 검증",
+      "담당 학급 선택·일/주/월 집계·색/감정 실측분포·기간별 기록변화",
+      "학생별 동의 사본 상세·저장된 교사 피드백·기존 피드백 쓰기 연결",
+      "학생 상세 도움요청/후속 상태 요약 및 가상 확인목록 연결",
+      "DEV 가상 지원시나리오·직접도움요청·동의·철회·상태/사유/이력",
+      "실제알림·비공개감시·AI대화/원본사진 공유 비활성 유지",
+      "현재소스 단위34·Chrome13·Auth/Firestore Emulator4 총51개 통과",
+      "360/768/1440px·키보드·가상화면12개·외부호출/페이지오류/넘침0",
+      "최종 Production Build 성공·DEV지원/가상계정 비포함 정적 확인",
+      "최신 인계·WORK_STATUS 저장·최종 백업 및 독립검증 절차"
+    ],
+    "applicationRegression": {
+      "scope": "teacher-dashboard-changes-only",
+      "unit": 34,
+      "browser": 13,
+      "firebaseTarget": 4,
+      "total": 51,
+      "newUnitTests": 34,
+      "newBrowserTests": 7,
+      "newFirebaseTests": 4,
+      "fullRegressionRun": false,
+      "standaloneRulesSuiteRun": false
+    },
+    "testEvidence": [
+      {
+        "path": "test-results/teacher-dashboard-2/unit-20261206T073144Z/summary.json",
+        "counts": {
+          "unit": 34
+        }
+      },
+      {
+        "path": "test-results/teacher-dashboard-2/browser-20261206T073144Z/summary.json",
+        "counts": {
+          "browser": 13
+        }
+      },
+      {
+        "path": "test-results/teacher-dashboard-2/target-20261206T073144Z/summary.json",
+        "counts": {
+          "firebase": 4
+        }
+      },
+      {
+        "path": "test-results/teacher-dashboard-2/build-20261206T073144Z/summary.json",
+        "counts": {}
+      }
+    ],
+    "sourceProof": {
+      "allFourRunsPassed": true,
+      "allFourRunsMatchCurrentSource": true,
+      "protectedFiles": 54,
+      "protectedFilesUnchanged": true,
+      "dependenciesAndLockUnchanged": true,
+      "buildSummary": "test-results/teacher-dashboard-2/build-20261206T073144Z/summary.json",
+      "externalRequestsObserved": 0,
+      "productionDemoMarkersAbsent": true,
+      "knownSecretPatternsAbsent": true,
+      "headUnchanged": true,
+      "existingSourceDeleted": false
+    },
+    "currentBuild": {
+      "status": "passed",
+      "path": "test-results/teacher-dashboard-2/build-20261206T073144Z/site",
+      "bundleKB": 806.131,
+      "mainBundleSha256": "3f875be4f549f06966494f39c2f695aece6f5df63f9c01ec3b3b7caec308fd59",
+      "warning": "기존500kB초과 번들 경고 유지. 이번에 최적화하지 않음."
+    },
+    "backups": {
+      "base": "C:/Dev/mind-color-backups",
+      "before": "mind-color-teacher-dashboard-2-before-20261206-155753-571-KST-f90b6f",
+      "checkpoints": [
+        "mind-color-teacher-dashboard-2-in-progress-20261206-162534-698-KST-93bd45",
+        "mind-color-teacher-dashboard-2-in-progress-20261206-162720-895-KST-90ea8e",
+        "mind-color-teacher-dashboard-2-in-progress-20261206-163132-906-KST-f654ac"
+      ],
+      "failures": [],
+      "finalSelector": "최신 mind-color-teacher-dashboard-2-completed-*",
+      "completionAuthority": "Exact final path/count/checksum in final manifest and completion report; terminate only after independent copy/source/manifest SHA256 and preserved F1 report reconstruction checks."
+    },
+    "git": {
+      "branch": "main",
+      "head": "72712134f39c8434d7673a71098933e30e2e162c",
+      "aheadOfOriginMain": 1,
+      "previouslyStagedFiles": [],
+      "comparisonBase": "2차 시작전 백업. 이전1차의미커밋전부보존.",
+      "modifiedByTask": 12,
+      "newFilesByTask": 9,
+      "taskModifiedFiles": [
+        "AGENTS.md",
+        "docs/DEMO_HANDOFF_20261202.md",
+        "docs/WORK_STATUS.json",
+        "package.json",
+        "src/main.js",
+        "src/views/teacher.js",
+        "src/demo-activities-main.js",
+        "src/demo-role-data.js",
+        "src/demo-role-views.js",
+        "src/ui-preview.css",
+        "src/views/shell.js",
+        "tests/e2e/role-preview.spec.js"
+      ],
+      "taskNewFiles": [
+        "docs/TEACHER_DASHBOARD_20261206.md",
+        "src/teacher-dashboard.js",
+        "src/teacher-support-demo.js",
+        "src/views/teacher-dashboard.js",
+        "src/views/teacher-support.js",
+        "tests/e2e/teacher-dashboard.spec.js",
+        "tests/firebase-e2e/teacher-dashboard.spec.js",
+        "tests/teacher-dashboard.test.js",
+        "tests/teacher-support-demo.test.js"
+      ],
+      "statusPorcelain": [
+        " M AGENTS.md",
+        " M docs/DEMO_HANDOFF_20261202.md",
+        " M docs/WORK_STATUS.json",
+        " M package.json",
+        " M src/demo-main.js",
+        " M src/demo-repository.js",
+        " M src/entry.js",
+        " M src/main.js",
+        " M src/photo-analysis.js",
+        " M src/views/auth.js",
+        " M src/views/chat.js",
+        " M src/views/research.js",
+        " M src/views/student.js",
+        " M src/views/teacher.js",
+        " M tests/e2e/student-flow.spec.js",
+        " M tests/firebase-e2e/mutation-lock.spec.js",
+        "?? docs/TEACHER_DASHBOARD_20261206.md",
+        "?? docs/UI_REFRESH_COMPLETION_20261206.md",
+        "?? docs/UI_REFRESH_PLAN_20261205.md",
+        "?? src/activity-research.js",
+        "?? src/demo-activities-main.js",
+        "?? src/demo-research-catalog.js",
+        "?? src/demo-research.js",
+        "?? src/demo-role-data.js",
+        "?? src/demo-role-views.js",
+        "?? src/login-preview.js",
+        "?? src/student-activities.js",
+        "?? src/teacher-dashboard.js",
+        "?? src/teacher-support-demo.js",
+        "?? src/ui-preview.css",
+        "?? src/views/shell.js",
+        "?? src/views/student-home.js",
+        "?? src/views/teacher-dashboard.js",
+        "?? src/views/teacher-support.js",
+        "?? tests/activity-research.test.js",
+        "?? tests/e2e/activity-research.spec.js",
+        "?? tests/e2e/helpers/local-preview.js",
+        "?? tests/e2e/role-preview.spec.js",
+        "?? tests/e2e/teacher-dashboard.spec.js",
+        "?? tests/e2e/ui-preview.spec.js",
+        "?? tests/firebase-e2e/teacher-dashboard.spec.js",
+        "?? tests/firebase-e2e/ui-activities.spec.js",
+        "?? tests/student-activities.test.js",
+        "?? tests/student-home.test.js",
+        "?? tests/teacher-dashboard.test.js",
+        "?? tests/teacher-support-demo.test.js"
+      ],
+      "stagedByTask": false,
+      "allWorkingTreeModifiedFiles": [
+        "AGENTS.md",
+        "docs/DEMO_HANDOFF_20261202.md",
+        "docs/WORK_STATUS.json",
+        "package.json",
+        "src/demo-main.js",
+        "src/demo-repository.js",
+        "src/entry.js",
+        "src/main.js",
+        "src/photo-analysis.js",
+        "src/views/auth.js",
+        "src/views/chat.js",
+        "src/views/research.js",
+        "src/views/student.js",
+        "tests/e2e/student-flow.spec.js",
+        "tests/firebase-e2e/mutation-lock.spec.js"
+      ],
+      "allWorkingTreeNewFiles": [
+        "docs/UI_REFRESH_COMPLETION_20261206.md",
+        "docs/UI_REFRESH_PLAN_20261205.md",
+        "src/activity-research.js",
+        "src/demo-activities-main.js",
+        "src/demo-research-catalog.js",
+        "src/demo-research.js",
+        "src/demo-role-data.js",
+        "src/demo-role-views.js",
+        "src/login-preview.js",
+        "src/student-activities.js",
+        "src/ui-preview.css",
+        "src/views/shell.js",
+        "src/views/student-home.js",
+        "tests/activity-research.test.js",
+        "tests/e2e/activity-research.spec.js",
+        "tests/e2e/helpers/local-preview.js",
+        "tests/e2e/role-preview.spec.js",
+        "tests/e2e/ui-preview.spec.js",
+        "tests/firebase-e2e/ui-activities.spec.js",
+        "tests/student-activities.test.js",
+        "tests/student-home.test.js"
+      ]
+    }
+  },
+  "learningWorksheets": {
+    "status": "completed-local",
+    "updatedAt": "2026-12-06T13:24:53.676Z",
+    "beforeBackup": "mind-color-learning-worksheets-3-before-20261206-220510-256-KST-8210b4",
+    "actualOpenAiCalls": 0,
+    "vectorStoreChanges": 0,
+    "productionChanges": 0,
+    "sourcePolicy": "Existing emotion RAG preserved. New learning namespace prepared locally; three papers held for external reuse clearance. Synthetic provider output is explicitly mock evidence.",
+    "font": {
+      "path": "server/assets/fonts/NanumGothic-Regular.ttf",
+      "sha256": "76f45ef4a6bcff344c837c95a7dcc26e017e38b5846d5ae0cdcb5b86be2e2d31",
+      "license": "OFL-1.1"
+    },
+    "resumeBeforeBackup": "mind-color-learning-worksheets-3-before-20261207-063826-206-KST-0ef64f",
+    "integrationCheckpoint": "mind-color-learning-worksheets-3-in-progress-20261207-064032-878-KST-735df4",
+    "firstUnit": {
+      "total": 45,
+      "passed": 41,
+      "failed": 4,
+      "rawLogSaved": false
+    },
+    "interruptedFullRegression": {
+      "rulesPassed": 41,
+      "plannedBrowser": 157,
+      "observedBrowserPassed": 32,
+      "observedBrowserFailed": 3,
+      "status": "interrupted",
+      "summaryPath": "test-results/learning-worksheets-3/firebase-20261206T215622Z/partial-summary.json",
+      "note": "Earlier UI selectors; not a full regression pass."
+    },
+    "completedAt": "2026-12-07T00:06:34.548Z",
+    "finalCounts": {
+      "unit": 525,
+      "browser": 24,
+      "firebase": 19,
+      "rules": 41,
+      "total": 609
+    },
+    "scope": "local mock implementation; actual research generation is held",
+    "heldRealSources": 3,
+    "originalPdfHashesVerified": 3,
+    "consentRecovery": "only original content; prior derived supports and approvals withheld",
+    "mockGeneration": "outside transaction with final authority/consent/version recheck; paid providers remain disabled",
+    "pdf": {
+      "evidence": "test-results/learning-worksheets-3/pdf-20261206T235647Z/summary.json",
+      "samples": [
+        {
+          "kind": "basic",
+          "file": "basic-태양광_발전의_원리_학습지_v1.pdf",
+          "contentHash": "6604cfe9f7061b946c626003f5e6d0af312690eb2616c7aa9e09000c0b3107cd",
+          "bytesSha256": "b6f8e2db90997294b3e80587cde3993c8dd2e1f79106931704833f9449572447",
+          "pageCount": 3
+        },
+        {
+          "kind": "custom",
+          "file": "custom-태양광_발전의_원리_학습지_v1.pdf",
+          "contentHash": "0c2258e9b21b15634a905fe6deb2287fc073df13a4c0b373e995293b87cd9334",
+          "bytesSha256": "b5ed6b4025bf83f5182744dc99e483026f25ae5fe7aeb399f9d55d2cc71399be",
+          "pageCount": 3
+        }
+      ],
+      "visualPagesReviewed": 6,
+      "latestPngsByteIdenticalToReviewed": true,
+      "facetPrintedPageVisuallyVerified": "7166"
+    },
+    "build": "test-results/learning-worksheets-3/proof-build-20261207T000634Z/summary.json",
+    "finalBackupPolicy": "latest mind-color-learning-worksheets-3-completed-* with verified BACKUP_MANIFEST.json and BACKUP_MANIFEST.sha256; created after these documents",
+    "latestStabilization": "docs/FINAL_STABILIZATION_20261207.md",
+    "latestFullRegression": {
+      "unit": 525,
+      "browser": 41,
+      "rules": 41,
+      "firebase": 158,
+      "total": 765
+    },
+    "latestConnectionReport": "docs/LEARNING_LIVE_CONNECTION_20261207.md"
+  },
+  "previousLearningWorksheets": {
+    "stage": "learning-worksheets-3",
+    "developmentStatus": "completed-local-with-full-regression-gap",
+    "applicationRegression": {
+      "scope": "all-unit-plus-selected-browser-emulator-and-rules",
+      "status": "passed-for-scoped-tests",
+      "counts": {
+        "unit": 525,
+        "browser": 24,
+        "firebase": 19,
+        "rules": 41,
+        "total": 609
+      },
+      "fullRegressionRun": false,
+      "fullRegressionAttempt": "interrupted-after-3-failures-in-earlier-UI-tests",
+      "unresolvedScopedFailures": 0
+    },
+    "testEvidence": [
+      {
+        "path": "test-results/learning-worksheets-3/proof-unit-20261207T000634Z/summary.json",
+        "counts": {
+          "unit": 525
+        }
+      },
+      {
+        "path": "test-results/learning-worksheets-3/proof-browser-20261207T000634Z/summary.json",
+        "counts": {
+          "browser": 24
+        }
+      },
+      {
+        "path": "test-results/learning-worksheets-3/proof-target-20261207T000634Z/summary.json",
+        "counts": {
+          "firebase": 19
+        }
+      },
+      {
+        "path": "test-results/learning-worksheets-3/proof-rules-20261207T000634Z/summary.json",
+        "counts": {
+          "rules": 41
+        }
+      },
+      {
+        "path": "test-results/learning-worksheets-3/proof-build-20261207T000634Z/summary.json",
+        "counts": {}
+      }
+    ],
+    "sourceProof": {
+      "allFiveScopedRunsPassed": true,
+      "allFiveScopedRunsMatchCurrentSource": true,
+      "sourceFiles": 216,
+      "preservedCoreFiles": 57,
+      "preservedCoreUnchanged": true,
+      "dependenciesAndLockUnchanged": false,
+      "productionDevMarkersAbsent": true,
+      "headUnchanged": true,
+      "existingSourceDeleted": false
+    },
+    "currentBuild": {
+      "status": "passed",
+      "path": "test-results/learning-worksheets-3/build-20261206T235615Z/site",
+      "mainBundleBytes": 839504,
+      "mainBundleSha256": "cfbbb1ec050ec967bcd870f6a8fe41d15abb4bd4825c7386fa556ad1215c1b41",
+      "warning": "기존 500kB 초과 번들 경고 유지. 이번 작업에서는 최적화하지 않음."
+    },
+    "backups": {
+      "base": "C:/Dev/mind-color-backups",
+      "originalBefore": "mind-color-learning-worksheets-3-before-20261206-220510-256-KST-8210b4",
+      "before": "mind-color-learning-worksheets-3-before-20261207-063826-206-KST-0ef64f",
+      "checkpoints": [
+        "mind-color-learning-worksheets-3-in-progress-20261206-222454-077-KST-63a22c",
+        "mind-color-learning-worksheets-3-in-progress-20261207-064032-878-KST-735df4",
+        "mind-color-learning-worksheets-3-in-progress-20261207-065410-993-KST-8c1800",
+        "mind-color-learning-worksheets-3-in-progress-20261207-065619-050-KST-61c43b",
+        "mind-color-learning-worksheets-3-in-progress-20261207-070330-161-KST-cf44d5",
+        "mind-color-learning-worksheets-3-in-progress-20261207-070725-858-KST-8181bf",
+        "mind-color-learning-worksheets-3-in-progress-20261207-085611-262-KST-07f219"
+      ],
+      "failures": [
+        "mind-color-learning-worksheets-3-failed-20261207-064305-723-KST-d229e8",
+        "mind-color-learning-worksheets-3-failed-20261207-065537-961-KST-48b864",
+        "mind-color-learning-worksheets-3-failed-20261207-065858-978-KST-bf24d0",
+        "mind-color-learning-worksheets-3-failed-20261207-070541-956-KST-ab9794",
+        "mind-color-learning-worksheets-3-failed-20261207-084922-640-KST-64c862",
+        "mind-color-learning-worksheets-3-failed-20261207-085037-365-KST-34233c"
+      ],
+      "finalSelector": "latest mind-color-learning-worksheets-3-completed-* with verified BACKUP_MANIFEST.json and BACKUP_MANIFEST.sha256; created after these documents"
+    },
+    "git": {
+      "branch": "main",
+      "head": "72712134f39c8434d7673a71098933e30e2e162c",
+      "aheadOfOriginMain": 0,
+      "behindOriginMain": 0,
+      "statusPorcelain": [
+        "M AGENTS.md",
+        " M docs/DEMO_HANDOFF_20261202.md",
+        " M docs/WORK_STATUS.json",
+        " M firestore.rules",
+        " M netlify.toml",
+        " M package-lock.json",
+        " M package.json",
+        " M scripts/lib/workspace-backup.mjs",
+        " M src/api.js",
+        " M src/demo-main.js",
+        " M src/demo-repository.js",
+        " M src/entry.js",
+        " M src/main.js",
+        " M src/photo-analysis.js",
+        " M src/views/auth.js",
+        " M src/views/chat.js",
+        " M src/views/research.js",
+        " M src/views/student.js",
+        " M src/views/teacher.js",
+        " M tests/api-routing.test.js",
+        " M tests/e2e/student-flow.spec.js",
+        " M tests/firebase-e2e/mutation-lock.spec.js",
+        " M tests/rules/firestore.test.js",
+        " M tests/workspace-backup.test.js",
+        " M vite.config.js",
+        "?? api/learning-worksheets.mjs",
+        "?? docs/LEARNING_RESEARCH_EVIDENCE_20261206.md",
+        "?? docs/LEARNING_WORKSHEETS_20261206.md",
+        "?? docs/TEACHER_DASHBOARD_20261206.md",
+        "?? docs/UI_REFRESH_COMPLETION_20261206.md",
+        "?? docs/UI_REFRESH_PLAN_20261205.md",
+        "?? docs/WORKSHEET_PDF_IMPORT_20261206.md",
+        "?? netlify/functions/learning-worksheets.mjs",
+        "?? scripts/prepare-learning-research.mjs",
+        "?? scripts/verify-worksheet-pdf.mjs",
+        "?? server/assets/",
+        "?? server/learning-research-catalog.mjs",
+        "?? server/learning-worksheet-core.mjs",
+        "?? server/learning-worksheet-demo.mjs",
+        "?? server/learning-worksheet-dev-plugin.mjs",
+        "?? server/learning-worksheet-firebase.mjs",
+        "?? server/learning-worksheet-memory.mjs",
+        "?? server/worksheet-import.mjs",
+        "?? server/worksheet-pdf.mjs",
+        "?? src/activity-research.js",
+        "?? src/demo-activities-main.js",
+        "?? src/demo-research-catalog.js",
+        "?? src/demo-research.js",
+        "?? src/demo-role-data.js",
+        "?? src/demo-role-views.js",
+        "?? src/learning-worksheets.js",
+        "?? src/login-preview.js",
+        "?? src/student-activities.js",
+        "?? src/teacher-dashboard.js",
+        "?? src/teacher-support-demo.js",
+        "?? src/ui-preview.css",
+        "?? src/views/learning-worksheets.js",
+        "?? src/views/shell.js",
+        "?? src/views/student-home.js",
+        "?? src/views/teacher-dashboard.js",
+        "?? src/views/teacher-support.js",
+        "?? tests/activity-research.test.js",
+        "?? tests/e2e/activity-research.spec.js",
+        "?? tests/e2e/helpers/",
+        "?? tests/e2e/learning-worksheets.spec.js",
+        "?? tests/e2e/role-preview.spec.js",
+        "?? tests/e2e/teacher-dashboard.spec.js",
+        "?? tests/e2e/ui-preview.spec.js",
+        "?? tests/firebase-e2e/learning-worksheets.spec.js",
+        "?? tests/firebase-e2e/teacher-dashboard.spec.js",
+        "?? tests/firebase-e2e/ui-activities.spec.js",
+        "?? tests/fixtures/worksheet-sample.mjs",
+        "?? tests/learning-research.test.js",
+        "?? tests/learning-worksheet-client.test.js",
+        "?? tests/learning-worksheet.test.js",
+        "?? tests/student-activities.test.js",
+        "?? tests/student-home.test.js",
+        "?? tests/teacher-dashboard.test.js",
+        "?? tests/teacher-support-demo.test.js",
+        "?? tests/worksheet-import.test.js",
+        "?? tests/worksheet-pdf.test.js"
+      ],
+      "stagedByTask": false,
+      "commitsByTask": 0,
+      "pushesByTask": 0,
+      "comparisonBase": "mind-color-learning-worksheets-3-before-20261207-063826-206-KST-0ef64f",
+      "changedExistingFilesSinceResume": [
+        "docs/DEMO_HANDOFF_20261202.md",
+        "docs/LEARNING_RESEARCH_EVIDENCE_20261206.md",
+        "docs/LEARNING_WORKSHEETS_20261206.md",
+        "docs/WORKSHEET_PDF_IMPORT_20261206.md",
+        "docs/WORK_STATUS.json",
+        "package-lock.json",
+        "package.json",
+        "scripts/verify-worksheet-pdf.mjs",
+        "server/learning-worksheet-core.mjs",
+        "server/learning-worksheet-dev-plugin.mjs",
+        "server/learning-worksheet-firebase.mjs",
+        "server/worksheet-import.mjs",
+        "src/api.js",
+        "src/demo-activities-main.js",
+        "src/demo-role-views.js",
+        "src/learning-worksheets.js",
+        "src/main.js",
+        "src/ui-preview.css",
+        "src/views/learning-worksheets.js",
+        "src/views/shell.js",
+        "tests/api-routing.test.js",
+        "tests/firebase-e2e/learning-worksheets.spec.js",
+        "tests/learning-worksheet.test.js",
+        "tests/worksheet-pdf.test.js",
+        "vite.config.js"
+      ],
+      "allPriorWorkingTreePreserved": true
+    }
+  },
+  "finalStabilization": {
+    "status": "completed-local",
+    "startedAt": "2026-12-07T00:13:04.951Z",
+    "actualOpenAiCalls": 0,
+    "vectorStoreChanges": 0,
+    "productionChanges": 0,
+    "localPaperHashesVerified": 2,
+    "heldSources": 3,
+    "completed": [
+      "초기UI실패3건재검증통과",
+      "전체회귀148통과10실패보존·해결",
+      "교사오프라인명단복구·운영자폼입력유실실제결함수정",
+      "FACET/Malik원본해시확인·Sargazi필요자료와승인기준정리"
+    ],
+    "latestAttempt": {
+      "path": "test-results/final-stabilization/firebase-20261207T033433Z/summary.json",
+      "passed": 156,
+      "failed": 2,
+      "status": "network recovery ordering and UI readiness fixed; repeated targeted check pending"
+    },
+    "completedAt": "2026-12-07T08:06:53.636Z",
+    "counts": {
+      "unit": 525,
+      "browser": 41,
+      "rules": 41,
+      "firebase": 158,
+      "total": 765
+    },
+    "initialThreePassed": true,
+    "actualDefectsFixed": [
+      "teacher roster reload after offline",
+      "research administrator form preservation during unrelated renders"
+    ],
+    "currentSourceRuns": [
+      "test-results/final-stabilization/proof-unit-20261207T080653Z/summary.json",
+      "test-results/final-stabilization/proof-browser-20261207T080653Z/summary.json",
+      "test-results/final-stabilization/proof-firebase-20261207T080653Z/summary.json",
+      "test-results/final-stabilization/proof-build-20261207T080653Z/summary.json"
+    ],
+    "criteriaApproval": "pending",
+    "realLearningProvider": "not connected; minimal approved adapter work remains",
+    "netlifyDeploys": 0,
+    "commits": 0,
+    "pushes": 0
+  },
+  "previousFinalStabilization": {
+    "applicationRegression": {
+      "status": "passed",
+      "scope": "all current unit, all tests/e2e, all rules, all tests/firebase-e2e",
+      "fullRegressionRun": true,
+      "counts": {
+        "unit": 525,
+        "browser": 41,
+        "rules": 41,
+        "firebase": 158,
+        "total": 765
+      },
+      "build": "passed",
+      "sourceFrozen": true
+    },
+    "testEvidence": [
+      {
+        "path": "test-results/final-stabilization/proof-unit-20261207T080653Z/summary.json",
+        "counts": {
+          "unit": 525
+        }
+      },
+      {
+        "path": "test-results/final-stabilization/proof-browser-20261207T080653Z/summary.json",
+        "counts": {
+          "browser": 41
+        }
+      },
+      {
+        "path": "test-results/final-stabilization/proof-firebase-20261207T080653Z/summary.json",
+        "counts": {
+          "rules": 41,
+          "firebase": 158
+        }
+      },
+      {
+        "path": "test-results/final-stabilization/proof-build-20261207T080653Z/summary.json",
+        "counts": {}
+      }
+    ],
+    "sourceProof": {
+      "allFourRunsPassed": true,
+      "allFourRunsMatchCurrentSource": true,
+      "codeFingerprints": 216,
+      "pinnedPublicFont": "76f45ef4a6bcff344c837c95a7dcc26e017e38b5846d5ae0cdcb5b86be2e2d31",
+      "protectedPathsUnchanged": [
+        "package.json",
+        "package-lock.json",
+        "firestore.rules",
+        "firestore.indexes.json",
+        "netlify.toml",
+        ".gitignore",
+        "scripts/backup-workspace.mjs",
+        "scripts/lib/workspace-backup.mjs",
+        "tests/workspace-backup.test.js",
+        "server/worksheet-pdf.mjs",
+        "server/learning-worksheet-core.mjs",
+        "server/learning-worksheet-firebase.mjs",
+        "src/learning-worksheets.js"
+      ],
+      "existingSourceDeleted": false,
+      "headUnchanged": true,
+      "dependenciesAndLockUnchanged": true,
+      "productionDevMarkersAbsent": true
+    },
+    "currentBuild": {
+      "status": "passed",
+      "path": "test-results/final-stabilization/build-20261207T080058Z/site",
+      "mainBundleBytes": 841018,
+      "mainBundleSha256": "eb7dc6a8cc5cc5546741aad03d590ce9e387e2094e4e6708a5c4a04de5a419cf",
+      "warning": "기존500kB초과번들경고유지;기능추가/번들최적화하지않음"
+    },
+    "backups": {
+      "base": "C:/Dev/mind-color-backups",
+      "before": "mind-color-final-stabilization-before-20261207-091304-951-KST-e43c85",
+      "checkpoints": [
+        "mind-color-final-stabilization-in-progress-20261207-114730-441-KST-b76c04",
+        "mind-color-final-stabilization-in-progress-20261207-120126-477-KST-dcc5a0",
+        "mind-color-final-stabilization-in-progress-20261207-121438-247-KST-35d33e",
+        "mind-color-final-stabilization-in-progress-20261207-122859-412-KST-967dcd",
+        "mind-color-final-stabilization-in-progress-20261207-123351-176-KST-0e5128",
+        "mind-color-final-stabilization-in-progress-20261207-123424-588-KST-a9f23b",
+        "mind-color-final-stabilization-in-progress-20261207-165844-903-KST-121f36"
+      ],
+      "failures": [
+        "mind-color-final-stabilization-failed-20261207-092457-610-KST-c87dd0",
+        "mind-color-final-stabilization-failed-20261207-115947-509-KST-62f2fe",
+        "mind-color-final-stabilization-failed-20261207-120529-110-KST-663b54",
+        "mind-color-final-stabilization-failed-20261207-122253-759-KST-c74d54",
+        "mind-color-final-stabilization-failed-20261207-123145-241-KST-c47357",
+        "mind-color-final-stabilization-failed-20261207-130348-894-KST-374210"
+      ],
+      "finalSelector": "latest independently verified mind-color-final-stabilization-completed-*",
+      "independentEvidenceSelector": "test-results/final-stabilization/independent-backup-*/summary.json"
+    }
+  },
+  "learningLiveConnection": {
+    "status": "completed-code-awaiting-rights-criteria-and-live-approval",
+    "actualOpenAiCalls": 0,
+    "vectorStoreChanges": 0,
+    "productionChanges": 0,
+    "sourcePdfsAvailable": 3,
+    "approvedForExternalUpload": 0,
+    "realVerificationScope": "synthetic memory; operator manual actions; at most 1 search and 1 generation",
+    "failuresPreserved": true,
+    "completedAt": "2026-12-07T10:06:51.974Z",
+    "scopedCounts": {
+      "unit": 177,
+      "browser": 5,
+      "firebase": 7,
+      "total": 189
+    },
+    "netlifyDeploys": 0,
+    "commits": 0,
+    "pushes": 0,
+    "codeConnected": true,
+    "mockFallbackOnFailure": false,
+    "registrationMaxInitialRestCalls": 16,
+    "verificationMaxResponses": 2,
+    "verificationMaxFileSearch": 1,
+    "verificationBudgetReservationUsd": 0.024,
+    "criteriaApproval": "pending; explicit subject and class grade required",
+    "verifier": "scripts/verify-learning-live.mjs",
+    "verifierRealLocalServerSmoke": "passed with mocked upstream and zero external requests",
+    "report": "docs/LEARNING_LIVE_CONNECTION_20261207.md"
+  },
+  "previousLearningLiveConnection": {
+    "applicationRegression": {
+      "status": "scoped-passed",
+      "scope": "learning connection and affected worksheet/privacy/observations/emotion-search regressions",
+      "fullRegressionRun": false,
+      "counts": {
+        "unit": 177,
+        "browser": 5,
+        "firebase": 7,
+        "total": 189
+      },
+      "build": "passed",
+      "priorFullRegression": {
+        "total": 765,
+        "rerunThisTask": false,
+        "evidence": "previousFinalStabilization"
+      },
+      "rules": "unchanged; prior41not rerun"
+    },
+    "testEvidence": [
+      {
+        "path": "test-results/learning-live-connection/proof-unit-20261207T100651Z/summary.json",
+        "counts": {
+          "unit": 177
+        }
+      },
+      {
+        "path": "test-results/learning-live-connection/proof-browser-20261207T100651Z/summary.json",
+        "counts": {
+          "browser": 5
+        }
+      },
+      {
+        "path": "test-results/learning-live-connection/proof-target-20261207T100651Z/summary.json",
+        "counts": {
+          "firebase": 7
+        }
+      },
+      {
+        "path": "test-results/learning-live-connection/proof-build-20261207T100651Z/summary.json",
+        "counts": {}
+      }
+    ],
+    "sourceProof": {
+      "allFourScopedRunsPassed": true,
+      "allFourScopedRunsMatchCurrentSource": true,
+      "rawSourceFingerprints": 227,
+      "codeFingerprints": 226,
+      "pinnedFont": "76f45ef4a6bcff344c837c95a7dcc26e017e38b5846d5ae0cdcb5b86be2e2d31",
+      "preservedPaths": [
+        "package-lock.json",
+        "firestore.rules",
+        "firestore.indexes.json",
+        "netlify.toml",
+        ".gitignore",
+        "scripts/backup-workspace.mjs",
+        "scripts/lib/workspace-backup.mjs",
+        "tests/workspace-backup.test.js",
+        "src/firebase/auth.js",
+        "src/firebase/client.js",
+        "src/firebase/repository.js",
+        "src/domain.js",
+        "src/store.js",
+        "src/main.js",
+        "server/firebase-admin.mjs",
+        "server/research-search.mjs",
+        "server/research-admin.mjs",
+        "server/worksheet-pdf.mjs"
+      ],
+      "previousSourceDeleted": false,
+      "headUnchanged": true,
+      "indexEmpty": true,
+      "dependenciesAndLockUnchanged": true,
+      "productionSecretsAndVerifierAbsent": true
+    },
+    "currentBuild": {
+      "status": "passed",
+      "path": "test-results/learning-live-connection/build-20261207T095625Z/site",
+      "mainBundleBytes": 842746,
+      "mainBundleSha256": "450b2ff5a410d48226ebb41b0e2b5b66574050e60c93f0b321b52f9eb131f619",
+      "warning": "기존500kB초과경고유지;최적화추가없음"
+    },
+    "backups": {
+      "base": "C:/Dev/mind-color-backups",
+      "before": "mind-color-learning-live-connection-before-20261207-171922-264-KST-ef0d08",
+      "checkpoints": [
+        "mind-color-learning-live-connection-in-progress-20261207-182222-286-KST-1dac38",
+        "mind-color-learning-live-connection-in-progress-20261207-185502-813-KST-6ba153",
+        "mind-color-learning-live-connection-in-progress-20261207-185604-762-KST-e6c9c8"
+      ],
+      "failures": [
+        "mind-color-learning-live-connection-failed-20261207-180625-568-KST-c0fa24",
+        "mind-color-learning-live-connection-failed-20261207-182455-115-KST-0fb8e8",
+        "mind-color-learning-live-connection-failed-20261207-182851-502-KST-e82215",
+        "mind-color-learning-live-connection-failed-20261207-183647-510-KST-d5daec",
+        "mind-color-learning-live-connection-failed-20261207-184053-034-KST-e6b33e"
+      ],
+      "incompleteSnapshots": [
+        "mind-color-learning-live-connection-in-progress-20261207-182143-168-KST-e2e48a"
+      ],
+      "finalSelector": "latest independently verified mind-color-learning-live-connection-completed-*",
+      "independentEvidenceSelector": "test-results/learning-live-connection/independent-backup-*/summary.json"
+    },
+    "learningLiveConnection": {
+      "status": "completed-code-awaiting-rights-criteria-and-live-approval",
+      "actualOpenAiCalls": 0,
+      "vectorStoreChanges": 0,
+      "productionChanges": 0,
+      "sourcePdfsAvailable": 3,
+      "approvedForExternalUpload": 0,
+      "realVerificationScope": "synthetic memory; operator manual actions; at most 1 search and 1 generation",
+      "failuresPreserved": true,
+      "completedAt": "2026-12-07T10:06:51.974Z",
+      "scopedCounts": {
+        "unit": 177,
+        "browser": 5,
+        "firebase": 7,
+        "total": 189
+      },
+      "netlifyDeploys": 0,
+      "commits": 0,
+      "pushes": 0,
+      "codeConnected": true,
+      "mockFallbackOnFailure": false,
+      "registrationMaxInitialRestCalls": 16,
+      "verificationMaxResponses": 2,
+      "verificationMaxFileSearch": 1,
+      "verificationBudgetReservationUsd": 0.024,
+      "criteriaApproval": "pending; explicit subject and class grade required",
+      "verifier": "scripts/verify-learning-live.mjs",
+      "verifierRealLocalServerSmoke": "passed with mocked upstream and zero external requests",
+      "report": "docs/LEARNING_LIVE_CONNECTION_20261207.md"
+    }
+  },
+  "learningLiveApproval": {
+    "status": "awaiting-final-user-approval",
+    "report": "docs/LEARNING_LIVE_APPROVAL_20261207.md",
+    "sourcePdfsAvailable": 3,
+    "rightsApproved": 0,
+    "criteriaApproved": 0,
+    "actualOpenAiCalls": 0,
+    "vectorStoreChanges": 0,
+    "productionChanges": 0,
+    "environmentChanged": false,
+    "syntheticScope": {
+      "school": "high school",
+      "schoolYears": [
+        1,
+        2,
+        3
+      ],
+      "proposedSubjects": [
+        "전기전자",
+        "신재생에너지"
+      ],
+      "testOnlyGradeMapping": {
+        "1": "10",
+        "2": "11",
+        "3": "12"
+      },
+      "productionGradeSemantics": "not verified",
+      "singleTest": {
+        "subject": "신재생에너지",
+        "grade": "10",
+        "unit": "태양광 발전"
+      }
+    },
+    "approvalJsonSha256": "b1a9c6da7bfbaf0f4b8361f4bceb4aa605520435d7bc6bbaf800b1e031f71141",
+    "summaryRetrieval": "reviewed as conditional alternative; current original-PDF registrar does not support it",
+    "criteriaLocation": "server approval JSON bound to source receipt; not a separately indexed remote file",
+    "maxInitialRegistrationRestCalls": 16,
+    "maxSearch": 1,
+    "maxGeneration": 1,
+    "maxReservationUsd": 0.024,
+    "automaticRetries": 0,
+    "storageBudget": "requires explicit amount/period and deletion responsibility",
+    "teacherFinalContentReview": "required after generation; not pre-approved",
+    "netlifyDeploys": 0,
+    "commits": 0,
+    "pushes": 0,
+    "completedAt": "2026-12-07T10:37:45.948Z",
+    "focusedTests": 14,
+    "build": "passed",
+    "registrationPlan": "held; approvedSourceCount0"
+  },
+  "previousLearningLiveApproval": {
+    "applicationRegression": {
+      "status": "focused-passed",
+      "scope": "renewable-energy synthetic fixture and existing verifier safety/workflow",
+      "fullRegressionRun": false,
+      "counts": {
+        "unit": 14,
+        "total": 14
+      },
+      "build": "passed",
+      "priorScopedConnection": {
+        "total": 189,
+        "rerunThisTask": false,
+        "evidence": "previousLearningLiveConnection"
+      },
+      "priorFullRegression": {
+        "total": 765,
+        "rerunThisTask": false,
+        "evidence": "previousFinalStabilization"
+      },
+      "rules": "unchanged; prior evidence retained"
+    },
+    "testEvidence": [
+      {
+        "path": "test-results/learning-live-approval/focused-20261207T102923Z/summary.json",
+        "counts": {
+          "unit": 14
+        }
+      },
+      {
+        "path": "test-results/learning-live-approval/proof-build-20261207T103745Z/summary.json",
+        "counts": {}
+      }
+    ],
+    "sourceProof": {
+      "focusedAndBuildPassed": true,
+      "focusedAndBuildMatchCurrentSource": true,
+      "codeFingerprints": 226,
+      "pinnedFont": "76f45ef4a6bcff344c837c95a7dcc26e017e38b5846d5ae0cdcb5b86be2e2d31",
+      "priorSourcesPreserved": true,
+      "changedExistingFiles": [
+        "AGENTS.md",
+        "docs/DEMO_HANDOFF_20261202.md",
+        "docs/WORK_STATUS.json",
+        "docs/LEARNING_LIVE_CONNECTION_20261207.md",
+        "scripts/verify-learning-live.mjs",
+        "tests/learning-live-verifier.test.js"
+      ],
+      "productionModuleChanges": 0,
+      "headUnchanged": true,
+      "indexEmpty": true
+    },
+    "currentBuild": {
+      "status": "passed",
+      "path": "test-results/learning-live-connection/build-20261207T102858Z/site",
+      "mainBundleBytes": 842746,
+      "mainBundleSha256": "450b2ff5a410d48226ebb41b0e2b5b66574050e60c93f0b321b52f9eb131f619",
+      "warning": "existing 500kB warning retained"
+    },
+    "backups": {
+      "base": "C:/Dev/mind-color-backups",
+      "before": "mind-color-learning-live-approval-before-20261207-191237-060-KST-a6e220",
+      "checkpoints": [
+        "mind-color-learning-live-approval-in-progress-20261207-192845-297-KST-3ada0b"
+      ],
+      "failures": [],
+      "finalSelector": "latest independently verified mind-color-learning-live-approval-completed-*",
+      "independentEvidenceSelector": "test-results/learning-live-approval/independent-backup-*/summary.json"
+    },
+    "learningLiveApproval": {
+      "status": "awaiting-final-user-approval",
+      "report": "docs/LEARNING_LIVE_APPROVAL_20261207.md",
+      "sourcePdfsAvailable": 3,
+      "rightsApproved": 0,
+      "criteriaApproved": 0,
+      "actualOpenAiCalls": 0,
+      "vectorStoreChanges": 0,
+      "productionChanges": 0,
+      "environmentChanged": false,
+      "syntheticScope": {
+        "school": "high school",
+        "schoolYears": [
+          1,
+          2,
+          3
+        ],
+        "proposedSubjects": [
+          "전기전자",
+          "신재생에너지"
+        ],
+        "testOnlyGradeMapping": {
+          "1": "10",
+          "2": "11",
+          "3": "12"
+        },
+        "productionGradeSemantics": "not verified",
+        "singleTest": {
+          "subject": "신재생에너지",
+          "grade": "10",
+          "unit": "태양광 발전"
+        }
+      },
+      "approvalJsonSha256": "b1a9c6da7bfbaf0f4b8361f4bceb4aa605520435d7bc6bbaf800b1e031f71141",
+      "summaryRetrieval": "reviewed as conditional alternative; current original-PDF registrar does not support it",
+      "criteriaLocation": "server approval JSON bound to source receipt; not a separately indexed remote file",
+      "maxInitialRegistrationRestCalls": 16,
+      "maxSearch": 1,
+      "maxGeneration": 1,
+      "maxReservationUsd": 0.024,
+      "automaticRetries": 0,
+      "storageBudget": "requires explicit amount/period and deletion responsibility",
+      "teacherFinalContentReview": "required after generation; not pre-approved",
+      "netlifyDeploys": 0,
+      "commits": 0,
+      "pushes": 0,
+      "completedAt": "2026-12-07T10:37:45.948Z",
+      "focusedTests": 14,
+      "build": "passed",
+      "registrationPlan": "held; approvedSourceCount0"
+    }
+  },
+  "learningCriteriaRegistration": {
+    "status": "code-and-review-documents-completed-final-content-approval-pending",
+    "corpusVersion": "teacher-criteria-20261207-v1",
+    "documentKind": "teacher-authored-criteria",
+    "review": "docs/LEARNING_TEACHER_CRITERIA_REVIEW_20261207.md",
+    "bundleSha256": "e14b0109a2f3b563ff20e7f6201ca05349829626022048961b0e8331081aea78",
+    "documents": [
+      {
+        "sourceId": "facet-2026",
+        "fileName": "facet-2026-teacher-criteria.md",
+        "sha256": "40984821c38734b56d5714d8586370d05c76ceb790eba4bac85c92d62c8b2a25",
+        "bytes": 3327,
+        "approved": false
+      },
+      {
+        "sourceId": "malik-2024-preprint",
+        "fileName": "malik-2024-preprint-teacher-criteria.md",
+        "sha256": "7876d7af2f0ed27df469d1d81e983a066438f82f05cb6952efb8000e3189fd3d",
+        "bytes": 3643,
+        "approved": false
+      },
+      {
+        "sourceId": "sargazi-2024",
+        "fileName": "sargazi-2024-teacher-criteria.md",
+        "sha256": "1df5181fa133c19fbc3c54b9f2dff1525c48ec53cf2958f9b3a2cc8e9ac6fe41",
+        "bytes": 3668,
+        "approved": false
+      }
+    ],
+    "originalPdfsHeld": 3,
+    "originalPdfsUploaded": 0,
+    "externalRegistrationApproved": false,
+    "apiAuthorization": {
+      "search": 1,
+      "generation": 1,
+      "automaticRetries": 0,
+      "maxUsd": 0.024,
+      "additionalStorageUsd": 0,
+      "retentionDays": 30,
+      "deletionOwner": "project-owner",
+      "status": "authorized by current user; final document approval and runtime cost checks required"
+    },
+    "actualOpenAiCalls": 0,
+    "vectorStoreChanges": 0,
+    "productionChanges": 0,
+    "netlifyDeploys": 0,
+    "commits": 0,
+    "pushes": 0,
+    "lastSafeFailure": {
+      "path": "test-results/learning-criteria-registration/focused-20261207T144633Z/summary.json",
+      "passed": 77,
+      "failed": 1,
+      "status": "failed; code and synthetic log preserved before fixes"
+    },
+    "completedAt": "2026-12-07T14:56:50.179Z",
+    "focusedTests": 78,
+    "browserTests": 5,
+    "totalTests": 83,
+    "build": "passed",
+    "initialRegistrationRestMaximum": 36,
+    "normalRegistrationRestWithOnePageAndOnePollPerFile": 12,
+    "storageReview": "project list before/after plus separate billing-free-allocation confirmation; unknown means hold",
+    "retention": {
+      "days": 30,
+      "owner": "project-owner",
+      "fileCreatedAtTtlSeconds": 2592000,
+      "storeLastActiveAtDays": 30,
+      "serverSearchDeadlineRequired": true
+    },
+    "environmentChanged": false,
+    "finalContentApproved": false
+  },
+  "previousLearningCriteriaRegistration": {
+    "applicationRegression": {
+      "status": "scoped-passed",
+      "scope": "teacher criteria registration/search/generation/view and affected original provider/verifier",
+      "fullRegressionRun": false,
+      "counts": {
+        "unit": 78,
+        "browser": 5,
+        "total": 83
+      },
+      "build": "passed",
+      "priorFull765Rerun": false,
+      "priorScoped189Rerun": false,
+      "rulesAndFirebase": "unchanged; not rerun"
+    },
+    "testEvidence": [
+      {
+        "path": "test-results/learning-criteria-registration/focused-20261207T145000Z/summary.json",
+        "counts": {
+          "unit": 78
+        }
+      },
+      {
+        "path": "test-results/learning-criteria-registration/proof-build-20261207T145649Z/summary.json",
+        "counts": {}
+      },
+      {
+        "path": "test-results/learning-criteria-registration/proof-browser-20261207T145649Z/summary.json",
+        "counts": {
+          "browser": 5
+        }
+      }
+    ],
+    "sourceProof": {
+      "currentRuns": 3,
+      "allPassed": true,
+      "allMatchCurrentSource": true,
+      "codeFingerprints": 230,
+      "pinnedFont": "76f45ef4a6bcff344c837c95a7dcc26e017e38b5846d5ae0cdcb5b86be2e2d31",
+      "priorSourceDeleted": false,
+      "changedExistingFiles": [
+        "AGENTS.md",
+        "docs/DEMO_HANDOFF_20261202.md",
+        "docs/WORK_STATUS.json",
+        "docs/LEARNING_REGISTRATION_20261207.md",
+        "scripts/register-learning-papers.mjs",
+        "scripts/verify-learning-live.mjs",
+        "server/learning-generation-live.mjs",
+        "server/learning-research-live.mjs",
+        "src/views/learning-worksheets.js"
+      ],
+      "originalPdfHashesVerified": 3,
+      "headUnchanged": true,
+      "indexEmpty": true,
+      "coreAuthRulesAndLockUnchanged": true
+    },
+    "currentBuild": {
+      "status": "passed",
+      "path": "test-results/learning-live-connection/build-20261207T145000Z/site",
+      "mainBundleBytes": 843985,
+      "mainBundleSha256": "40d7183dd8b3072180627610b5cc2aba9823c4c351c09904a8ec0f60b4a5c21e",
+      "warning": "existing500kBwarning; no optimization added"
+    },
+    "backups": {
+      "base": "C:/Dev/mind-color-backups",
+      "before": "mind-color-learning-criteria-registration-before-20261207-224953-228-KST-2159ce",
+      "checkpoints": [
+        "mind-color-learning-criteria-registration-in-progress-20261207-234006-228-KST-ed3cf6"
+      ],
+      "failures": [
+        "mind-color-learning-criteria-registration-failed-20261207-234702-550-KST-2f63d2"
+      ],
+      "finalSelector": "latest independently verified mind-color-learning-criteria-registration-completed-*",
+      "independentEvidenceSelector": "test-results/learning-criteria-registration/independent-backup-*/summary.json"
+    },
+    "learningCriteriaRegistration": {
+      "status": "code-and-review-documents-completed-final-content-approval-pending",
+      "corpusVersion": "teacher-criteria-20261207-v1",
+      "documentKind": "teacher-authored-criteria",
+      "review": "docs/LEARNING_TEACHER_CRITERIA_REVIEW_20261207.md",
+      "bundleSha256": "e14b0109a2f3b563ff20e7f6201ca05349829626022048961b0e8331081aea78",
+      "documents": [
+        {
+          "sourceId": "facet-2026",
+          "fileName": "facet-2026-teacher-criteria.md",
+          "sha256": "40984821c38734b56d5714d8586370d05c76ceb790eba4bac85c92d62c8b2a25",
+          "bytes": 3327,
+          "approved": false
+        },
+        {
+          "sourceId": "malik-2024-preprint",
+          "fileName": "malik-2024-preprint-teacher-criteria.md",
+          "sha256": "7876d7af2f0ed27df469d1d81e983a066438f82f05cb6952efb8000e3189fd3d",
+          "bytes": 3643,
+          "approved": false
+        },
+        {
+          "sourceId": "sargazi-2024",
+          "fileName": "sargazi-2024-teacher-criteria.md",
+          "sha256": "1df5181fa133c19fbc3c54b9f2dff1525c48ec53cf2958f9b3a2cc8e9ac6fe41",
+          "bytes": 3668,
+          "approved": false
+        }
+      ],
+      "originalPdfsHeld": 3,
+      "originalPdfsUploaded": 0,
+      "externalRegistrationApproved": false,
+      "apiAuthorization": {
+        "search": 1,
+        "generation": 1,
+        "automaticRetries": 0,
+        "maxUsd": 0.024,
+        "additionalStorageUsd": 0,
+        "retentionDays": 30,
+        "deletionOwner": "project-owner",
+        "status": "authorized by current user; final document approval and runtime cost checks required"
+      },
+      "actualOpenAiCalls": 0,
+      "vectorStoreChanges": 0,
+      "productionChanges": 0,
+      "netlifyDeploys": 0,
+      "commits": 0,
+      "pushes": 0,
+      "lastSafeFailure": {
+        "path": "test-results/learning-criteria-registration/focused-20261207T144633Z/summary.json",
+        "passed": 77,
+        "failed": 1,
+        "status": "failed; code and synthetic log preserved before fixes"
+      },
+      "completedAt": "2026-12-07T14:56:50.179Z",
+      "focusedTests": 78,
+      "browserTests": 5,
+      "totalTests": 83,
+      "build": "passed",
+      "initialRegistrationRestMaximum": 36,
+      "normalRegistrationRestWithOnePageAndOnePollPerFile": 12,
+      "storageReview": "project list before/after plus separate billing-free-allocation confirmation; unknown means hold",
+      "retention": {
+        "days": 30,
+        "owner": "project-owner",
+        "fileCreatedAtTtlSeconds": 2592000,
+        "storeLastActiveAtDays": 30,
+        "serverSearchDeadlineRequired": true
+      },
+      "environmentChanged": false,
+      "finalContentApproved": false
+    }
+  },
+  "learningCriteriaPriority": {
+    "status": "requested-changes-and-validation-completed-final-document-approval-pending",
+    "review": "docs/LEARNING_TEACHER_CRITERIA_REVIEW_20261208.md",
+    "corpusVersion": "teacher-criteria-20261208-v2",
+    "bundleSha256": "722705fda195ae2279498e061317a67f4376e2fad6e02e37e48718216f990941",
+    "documents": [
+      {
+        "sourceId": "facet-2026",
+        "fileName": "facet-2026-teacher-criteria.md",
+        "sha256": "7f2892e9a6124df577387ef0ceb2f7590ca27a2534ee574d60cdb890f7eb2a2f",
+        "bytes": 5972,
+        "approved": true
+      },
+      {
+        "sourceId": "malik-2024-preprint",
+        "fileName": "malik-2024-preprint-teacher-criteria.md",
+        "sha256": "5d4a9b390ba4d37786bcc7b685b5490bb9e627e3d5b528e00145991412a95cd8",
+        "bytes": 6464,
+        "approved": true
+      },
+      {
+        "sourceId": "sargazi-2024",
+        "fileName": "sargazi-2024-teacher-criteria.md",
+        "sha256": "d21492c17eee66af1ad3d1d475316db2cea6bb6a71552cc887ee97f44514eae4",
+        "bytes": 6436,
+        "approved": true
+      }
+    ],
+    "priorities": [
+      "① 개인정보 보호, 학생 동의 및 교과 안전수칙 준수",
+      "② 원본 학습목표, 성취기준, 핵심내용, 필수 과제, 학습 수준, 평가기준 및 배점 유지",
+      "③ 교사가 승인한 변경 범위 준수",
+      "④ 확인된 지원 요구에 따른 연구 기반 적용 기준 활용",
+      "⑤ 해결되지 않는 기준 간 충돌은 AI가 임의로 결정하지 않고 교사 검토 대상으로 표시"
+    ],
+    "serverRules": [
+      "세 기준의 역할은 서로 다르며 모든 학생에게 일괄 적용하지 않는다. 교사가 확인한 지원 요구와 변경 계획에 연결한 기준만 선택적으로 사용한다.",
+      "상위 우선순위에 어긋나는 하위 기준은 적용하지 않는다. FACET·Malik·Sargazi의 논문 이름이나 검색 순서를 우선순위로 사용하지 않는다.",
+      "승인된 근거가 없거나 교과·학년·지원 요구·동의·허용 변경 조건을 충족하지 못한 변경은 수행하지 않고 원본을 유지한다.",
+      "평가용 학습지에서 힌트·예시가 정답이나 풀이를 드러내거나 측정할 능력·평가 타당성을 훼손해서는 안 된다. 평가 목적이나 허용 여부가 불명확하면 추측하지 않고 교사 검토로 보류한다.",
+      "전기·전자·신재생에너지 실습의 안전수칙·경고·보호 절차를 삭제·완화하지 않는다. 안전성을 확인할 수 없는 새 실습 지시나 기준 간 충돌은 교사 검토로 보류한다.",
+      "보류 항목은 정상 생성 문장으로 표시하지 않는다. 교사가 반려하면 원본을 유지하고, 직접 수정하면 개별 검토와 최종 승인을 다시 거친다."
+    ],
+    "actualOpenAiCalls": 0,
+    "vectorStoreChanges": 0,
+    "productionChanges": 0,
+    "environmentChanged": false,
+    "netlifyDeploys": 0,
+    "commits": 0,
+    "pushes": 0,
+    "finalContentApproved": true,
+    "authorization": {
+      "search": 1,
+      "generation": 1,
+      "automaticRetries": 0,
+      "maxUsd": 0.024,
+      "additionalStorageUsd": 0,
+      "retentionDays": 30,
+      "deletionOwner": "project-owner",
+      "status": "authorized by current user; final document approval and runtime cost checks required"
+    },
+    "completedAt": "2026-12-08T05:41:48.096Z",
+    "tests": {
+      "unit": 117,
+      "browser": 5,
+      "total": 122
+    },
+    "build": "passed",
+    "semantics": "priority instructions and explicit holds enforced; model detection and educational validity still need teacher review"
+  },
+  "previousLearningCriteriaPriority": {
+    "applicationRegression": {
+      "status": "scoped-passed",
+      "scope": "changed criteria documents, generation/core guards and existing worksheet review",
+      "fullRegressionRun": false,
+      "counts": {
+        "unit": 117,
+        "browser": 5,
+        "total": 122
+      },
+      "build": "passed",
+      "rulesAndFirebase": "unchanged; not rerun",
+      "prior765Rerun": false
+    },
+    "testEvidence": [
+      {
+        "path": "test-results/learning-criteria-priority/focused-20261208T053608Z/summary.json",
+        "counts": {
+          "unit": 117
+        }
+      },
+      {
+        "path": "test-results/learning-criteria-priority/proof-build-20261208T054147Z/summary.json",
+        "counts": {}
+      },
+      {
+        "path": "test-results/learning-criteria-priority/proof-browser-20261208T054147Z/summary.json",
+        "counts": {
+          "browser": 5
+        }
+      }
+    ],
+    "sourceProof": {
+      "currentRuns": 3,
+      "allPassed": true,
+      "allMatchCurrentSource": true,
+      "codeFingerprints": 231,
+      "pinnedFont": "76f45ef4a6bcff344c837c95a7dcc26e017e38b5846d5ae0cdcb5b86be2e2d31",
+      "priorSourceDeleted": false,
+      "changedExistingFiles": [
+        "AGENTS.md",
+        "docs/DEMO_HANDOFF_20261202.md",
+        "docs/WORK_STATUS.json",
+        "docs/LEARNING_REGISTRATION_20261207.md",
+        "server/learning-criteria-documents.mjs",
+        "server/learning-generation-live.mjs",
+        "server/learning-research-live.mjs",
+        "server/learning-worksheet-core.mjs",
+        "src/views/learning-worksheets.js",
+        "tests/learning-criteria-flow.test.js",
+        "tests/learning-criteria-live.test.js",
+        "tests/learning-criteria-registration.test.js"
+      ],
+      "originalPdfHashesVerified": 3,
+      "priorCriteriaDocumentHashesVerified": 3,
+      "headUnchanged": true,
+      "indexEmpty": true,
+      "authRulesAndDependenciesUnchanged": true,
+      "worksheetCoreChangedOnlyForRequestedRules": true
+    },
+    "currentBuild": {
+      "status": "passed",
+      "path": "test-results/learning-live-connection/build-20261208T053649Z/site",
+      "mainBundleBytes": 845567,
+      "mainBundleSha256": "eeb2d1115d9b1e98abf63c300d913b21e44e7a32572252984b3ef0dc58324137",
+      "warning": "existing500kBwarning; no optimization added"
+    },
+    "backups": {
+      "base": "C:/Dev/mind-color-backups",
+      "before": "mind-color-learning-criteria-priority-before-20261208-135735-963-KST-45dbd6",
+      "checkpoints": [
+        "mind-color-learning-criteria-priority-in-progress-20261208-142142-061-KST-3b014b"
+      ],
+      "failures": [],
+      "finalSelector": "latest independently verified mind-color-learning-criteria-priority-completed-*",
+      "independentEvidenceSelector": "test-results/learning-criteria-priority/independent-backup-*/summary.json"
+    },
+    "learningCriteriaPriority": {
+      "status": "requested-changes-and-validation-completed-final-document-approval-pending",
+      "review": "docs/LEARNING_TEACHER_CRITERIA_REVIEW_20261208.md",
+      "corpusVersion": "teacher-criteria-20261208-v2",
+      "bundleSha256": "722705fda195ae2279498e061317a67f4376e2fad6e02e37e48718216f990941",
+      "documents": [
+        {
+          "sourceId": "facet-2026",
+          "fileName": "facet-2026-teacher-criteria.md",
+          "sha256": "7f2892e9a6124df577387ef0ceb2f7590ca27a2534ee574d60cdb890f7eb2a2f",
+          "bytes": 5972,
+          "approved": true
+        },
+        {
+          "sourceId": "malik-2024-preprint",
+          "fileName": "malik-2024-preprint-teacher-criteria.md",
+          "sha256": "5d4a9b390ba4d37786bcc7b685b5490bb9e627e3d5b528e00145991412a95cd8",
+          "bytes": 6464,
+          "approved": true
+        },
+        {
+          "sourceId": "sargazi-2024",
+          "fileName": "sargazi-2024-teacher-criteria.md",
+          "sha256": "d21492c17eee66af1ad3d1d475316db2cea6bb6a71552cc887ee97f44514eae4",
+          "bytes": 6436,
+          "approved": true
+        }
+      ],
+      "priorities": [
+        "① 개인정보 보호, 학생 동의 및 교과 안전수칙 준수",
+        "② 원본 학습목표, 성취기준, 핵심내용, 필수 과제, 학습 수준, 평가기준 및 배점 유지",
+        "③ 교사가 승인한 변경 범위 준수",
+        "④ 확인된 지원 요구에 따른 연구 기반 적용 기준 활용",
+        "⑤ 해결되지 않는 기준 간 충돌은 AI가 임의로 결정하지 않고 교사 검토 대상으로 표시"
+      ],
+      "serverRules": [
+        "세 기준의 역할은 서로 다르며 모든 학생에게 일괄 적용하지 않는다. 교사가 확인한 지원 요구와 변경 계획에 연결한 기준만 선택적으로 사용한다.",
+        "상위 우선순위에 어긋나는 하위 기준은 적용하지 않는다. FACET·Malik·Sargazi의 논문 이름이나 검색 순서를 우선순위로 사용하지 않는다.",
+        "승인된 근거가 없거나 교과·학년·지원 요구·동의·허용 변경 조건을 충족하지 못한 변경은 수행하지 않고 원본을 유지한다.",
+        "평가용 학습지에서 힌트·예시가 정답이나 풀이를 드러내거나 측정할 능력·평가 타당성을 훼손해서는 안 된다. 평가 목적이나 허용 여부가 불명확하면 추측하지 않고 교사 검토로 보류한다.",
+        "전기·전자·신재생에너지 실습의 안전수칙·경고·보호 절차를 삭제·완화하지 않는다. 안전성을 확인할 수 없는 새 실습 지시나 기준 간 충돌은 교사 검토로 보류한다.",
+        "보류 항목은 정상 생성 문장으로 표시하지 않는다. 교사가 반려하면 원본을 유지하고, 직접 수정하면 개별 검토와 최종 승인을 다시 거친다."
+      ],
+      "actualOpenAiCalls": 0,
+      "vectorStoreChanges": 0,
+      "productionChanges": 0,
+      "environmentChanged": false,
+      "netlifyDeploys": 0,
+      "commits": 0,
+      "pushes": 0,
+      "finalContentApproved": true,
+      "authorization": {
+        "search": 1,
+        "generation": 1,
+        "automaticRetries": 0,
+        "maxUsd": 0.024,
+        "additionalStorageUsd": 0,
+        "retentionDays": 30,
+        "deletionOwner": "project-owner",
+        "status": "authorized by current user; final document approval and runtime cost checks required"
+      },
+      "completedAt": "2026-12-08T05:41:48.096Z",
+      "tests": {
+        "unit": 117,
+        "browser": 5,
+        "total": 122
+      },
+      "build": "passed",
+      "semantics": "priority instructions and explicit holds enforced; model detection and educational validity still need teacher review"
+    }
+  },
+  "learningLiveValidation": {
+    "status": "held-billing-scope-not-confirmed",
+    "approval": {
+      "schemaVersion": 1,
+      "approvedAt": "2026-12-08T06:14:40.450Z",
+      "approvalReference": "USER_FINAL_APPROVAL_20261208_V2",
+      "corpusVersion": "teacher-criteria-20261208-v2",
+      "documents": [
+        {
+          "sourceId": "facet-2026",
+          "sha256": "7f2892e9a6124df577387ef0ceb2f7590ca27a2534ee574d60cdb890f7eb2a2f",
+          "bytes": 5972
+        },
+        {
+          "sourceId": "malik-2024-preprint",
+          "sha256": "5d4a9b390ba4d37786bcc7b685b5490bb9e627e3d5b528e00145991412a95cd8",
+          "bytes": 6464
+        },
+        {
+          "sourceId": "sargazi-2024",
+          "sha256": "d21492c17eee66af1ad3d1d475316db2cea6bb6a71552cc887ee97f44514eae4",
+          "bytes": 6436
+        }
+      ],
+      "limits": {
+        "search": 1,
+        "generation": 1,
+        "retries": 0,
+        "maxUsd": 0.024,
+        "extraStorageUsd": 0,
+        "retentionDays": 30
+      },
+      "originalPapersApproved": false,
+      "registrationExecuted": false,
+      "actualResponsesCalls": 0
+    },
+    "actualResponsesCalls": 0,
+    "registrationRequests": 0,
+    "vectorStoreChanges": 0,
+    "productionChanges": 0,
+    "environmentChanged": false,
+    "teacherEducationalApproval": "not yet; requires generated-content review",
+    "report": "docs/LEARNING_LIVE_VALIDATION_20261208.md",
+    "documentApproval": "final user approval recorded; not pending",
+    "approvedDocuments": 3,
+    "originalPaperUploads": 0,
+    "readOnlyOpenAiRequests": 1,
+    "lastReadHttpStatus": 200,
+    "projectStorage": {
+      "storeCount": 2,
+      "usageBytes": 758471,
+      "freeAllowanceBytes": 1073741824,
+      "reservedHeadroomBytes": 10485760,
+      "projectHeadroomSufficient": true,
+      "existingLearningStores": 0
+    },
+    "billingScopeConfirmed": false,
+    "organizationUsageAvailable": false,
+    "zeroCostFlagEnabled": false,
+    "reason": "BILLING_SCOPE_NOT_CONFIRMED",
+    "searchCalls": 0,
+    "generationCalls": 0,
+    "retries": 0,
+    "netlifyDeploys": 0,
+    "commits": 0,
+    "pushes": 0,
+    "retentionClockStarted": false,
+    "actualResultArtifactsAvailable": false,
+    "endedAt": "2026-12-08T06:39:28.218Z",
+    "sourceCodeChanged": false
+  },
+  "previousLearningLiveValidation": {
+    "status": "held-billing-scope-not-confirmed",
+    "approval": {
+      "schemaVersion": 1,
+      "approvedAt": "2026-12-08T06:14:40.450Z",
+      "approvalReference": "USER_FINAL_APPROVAL_20261208_V2",
+      "corpusVersion": "teacher-criteria-20261208-v2",
+      "documents": [
+        {
+          "sourceId": "facet-2026",
+          "sha256": "7f2892e9a6124df577387ef0ceb2f7590ca27a2534ee574d60cdb890f7eb2a2f",
+          "bytes": 5972
+        },
+        {
+          "sourceId": "malik-2024-preprint",
+          "sha256": "5d4a9b390ba4d37786bcc7b685b5490bb9e627e3d5b528e00145991412a95cd8",
+          "bytes": 6464
+        },
+        {
+          "sourceId": "sargazi-2024",
+          "sha256": "d21492c17eee66af1ad3d1d475316db2cea6bb6a71552cc887ee97f44514eae4",
+          "bytes": 6436
+        }
+      ],
+      "limits": {
+        "search": 1,
+        "generation": 1,
+        "retries": 0,
+        "maxUsd": 0.024,
+        "extraStorageUsd": 0,
+        "retentionDays": 30
+      },
+      "originalPapersApproved": false,
+      "registrationExecuted": false,
+      "actualResponsesCalls": 0
+    },
+    "actualResponsesCalls": 0,
+    "registrationRequests": 0,
+    "vectorStoreChanges": 0,
+    "productionChanges": 0,
+    "environmentChanged": false,
+    "teacherEducationalApproval": "not yet; requires generated-content review",
+    "report": "docs/LEARNING_LIVE_VALIDATION_20261208.md",
+    "documentApproval": "final user approval recorded; not pending",
+    "approvedDocuments": 3,
+    "originalPaperUploads": 0,
+    "readOnlyOpenAiRequests": 1,
+    "lastReadHttpStatus": 200,
+    "projectStorage": {
+      "storeCount": 2,
+      "usageBytes": 758471,
+      "freeAllowanceBytes": 1073741824,
+      "reservedHeadroomBytes": 10485760,
+      "projectHeadroomSufficient": true,
+      "existingLearningStores": 0
+    },
+    "billingScopeConfirmed": false,
+    "organizationUsageAvailable": false,
+    "zeroCostFlagEnabled": false,
+    "reason": "BILLING_SCOPE_NOT_CONFIRMED",
+    "searchCalls": 0,
+    "generationCalls": 0,
+    "retries": 0,
+    "netlifyDeploys": 0,
+    "commits": 0,
+    "pushes": 0,
+    "retentionClockStarted": false,
+    "actualResultArtifactsAvailable": false,
+    "endedAt": "2026-12-08T06:39:28.218Z",
+    "sourceCodeChanged": false
+  },
+  "learningFinalLiveValidation": {
+    "status": "local-e2e-passed",
+    "report": "docs/LEARNING_GENERATION_FIX_20261209.md",
+    "approvedDocuments": 3,
+    "registrationComplete": true,
+    "originalPaperUploads": 0,
+    "realRagVerified": true,
+    "searchCalls": 3,
+    "generationCalls": 4,
+    "actualApiCalls": 7,
+    "automaticRetries": 0,
+    "aiWrittenSupportAvailable": true,
+    "finalArtifactOrigin": "actual-openai-generation-without-teacher-text-edit",
+    "actualTeacherBrowserFlow": "passed",
+    "pdf": "passed-visual-and-layout",
+    "cost": {
+      "currency": "USD",
+      "basis": "response-token calculation at verified official standard prices; not billing invoice",
+      "newGenerationCalls": 1,
+      "newSearchCalls": 0,
+      "cumulativeSearchCalls": 3,
+      "cumulativeGenerationCalls": 4,
+      "newInputTokens": 2784,
+      "newOutputTokens": 61,
+      "newReportedCostUsd": 0.000378425,
+      "cumulativeKnownSubtotalUsd": 0.00482069,
+      "cumulativeConservativeUpperUsd": 0.01532069,
+      "previousUnknownUsageStillReservedUsd": 0.008,
+      "previousUnverifiedSearchFeeUpperUsd": 0.0025,
+      "apiBudgetUsd": 0.2,
+      "additionalGenerationLimit": 10,
+      "stoppedAfterFirstSuccessfulGeneration": true,
+      "store30DayUpperUsd": 0.000032641924917697906,
+      "storeBudgetUsd": 0.05,
+      "vectorStoreChangesThisTask": 0
+    },
+    "retentionDeadline": "2027-01-07T14:13:59.617Z",
+    "localUrl": "http://127.0.0.1:60938",
+    "productionChanges": 0,
+    "netlifyDeploys": 0,
+    "commits": 0,
+    "pushes": 0,
+    "remaining": "separate production deployment approval and operational verification",
+    "recordedAt": "2026-12-08T14:54:39.983Z"
+  },
+  "previousLearningFinalLiveValidation": {
+    "status": "partial-ai-generation-held",
+    "report": "docs/LEARNING_FINAL_LIVE_20261208.md",
+    "approvedDocuments": 3,
+    "registrationComplete": true,
+    "originalPaperUploads": 0,
+    "realRagVerified": true,
+    "searchCalls": 3,
+    "generationCalls": 3,
+    "actualApiCalls": 6,
+    "automaticRetries": 0,
+    "aiWrittenSupportAvailable": false,
+    "finalArtifactOrigin": "teacher-edited",
+    "actualTeacherBrowserFlow": "passed",
+    "pdf": "passed-visual-and-layout",
+    "cost": {
+      "currency": "USD",
+      "basis": "published standard prices and response usage; not billing invoice",
+      "pricesCheckedAt": "2026-12-08",
+      "searchAttempts": 3,
+      "generationAttempts": 3,
+      "totalAttempts": 6,
+      "rows": [
+        {
+          "kind": "search",
+          "number": 1,
+          "httpStatus": 200,
+          "responseStatus": "not captured",
+          "inputTokens": 1586,
+          "outputTokens": 32,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 1429,
+          "tokenUsd": 0.00021032499999999998,
+          "confirmedSearchFeeUsd": 0,
+          "searchFeeUnverified": true
+        },
+        {
+          "kind": "search",
+          "number": 2,
+          "status": "transport-uncertain",
+          "usage": "unknown",
+          "reservedUsd": 0.008
+        },
+        {
+          "kind": "search",
+          "number": 3,
+          "httpStatus": 200,
+          "responseStatus": "completed",
+          "inputTokens": 7004,
+          "outputTokens": 82,
+          "cachedTokens": 1429,
+          "cacheWriteTokens": 0,
+          "tokenUsd": 0.00061279,
+          "confirmedSearchFeeUsd": 0.0025,
+          "searchFeeUnverified": false
+        },
+        {
+          "kind": "generation",
+          "number": 1,
+          "httpStatus": 200,
+          "responseStatus": "completed",
+          "inputTokens": 2955,
+          "outputTokens": 35,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 2952,
+          "tokenUsd": 0.0003868,
+          "confirmedSearchFeeUsd": 0,
+          "searchFeeUnverified": false
+        },
+        {
+          "kind": "generation",
+          "number": 2,
+          "httpStatus": 200,
+          "responseStatus": "completed",
+          "inputTokens": 3061,
+          "outputTokens": 35,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 3058,
+          "tokenUsd": 0.00040005,
+          "confirmedSearchFeeUsd": 0,
+          "searchFeeUnverified": false
+        },
+        {
+          "kind": "generation",
+          "number": 3,
+          "httpStatus": 200,
+          "responseStatus": "completed",
+          "inputTokens": 2515,
+          "outputTokens": 36,
+          "cachedTokens": 0,
+          "cacheWriteTokens": 2512,
+          "tokenUsd": 0.0003323,
+          "confirmedSearchFeeUsd": 0,
+          "searchFeeUnverified": false
+        }
+      ],
+      "knownSubtotalUsd": 0.004442265,
+      "unverifiedSearchFeeUpperUsd": 0.0025,
+      "unknownAttemptReservedUsd": 0.008,
+      "totalConservativeUpperUsd": 0.014942265,
+      "totalReservedUsd": 0.072,
+      "apiLimitUsd": 0.2,
+      "newStoreBytes": 11683,
+      "storage30DayUpperUsd": 0.000032641924917697906,
+      "storageLimitUsd": 0.05,
+      "extraModelCalls": 0,
+      "automaticRetries": 0,
+      "deliberateSearchRetries": 2,
+      "scopeRevisionsAfterHeldGeneration": 2
+    },
+    "retentionDeadline": "2027-01-07T14:13:59.617Z",
+    "localUrl": "http://127.0.0.1:60188",
+    "productionChanges": 0,
+    "netlifyDeploys": 0,
+    "commits": 0,
+    "pushes": 0,
+    "remaining": "generation quality/educational review and production deployment",
+    "recordedAt": "2026-12-08T14:54:39.983Z"
+  },
+  "learningGenerationFix": {
+    "status": "local-e2e-passed",
+    "report": "docs/LEARNING_GENERATION_FIX_20261209.md",
+    "failureAnalysis": "test-results/learning-generation-fix-20261209/failure-analysis.json",
+    "sameOldRequestDataVerified": true,
+    "additionalGenerations": 1,
+    "additionalSearches": 0,
+    "aiWrittenSupportAvailable": true,
+    "aiTextUnchangedByTeacher": true,
+    "teacherReview": "synthetic final approval passed",
+    "studentHashMatches": true,
+    "sourceCriterion": "FACET-01",
+    "scope": "high-school renewable-energy extension",
+    "localUrl": "http://127.0.0.1:60938",
+    "pdf": "output/pdf/learning-generation-fix-20261209/renewable-energy-ai-approved.pdf",
+    "cost": {
+      "currency": "USD",
+      "basis": "response-token calculation at verified official standard prices; not billing invoice",
+      "newGenerationCalls": 1,
+      "newSearchCalls": 0,
+      "cumulativeSearchCalls": 3,
+      "cumulativeGenerationCalls": 4,
+      "newInputTokens": 2784,
+      "newOutputTokens": 61,
+      "newReportedCostUsd": 0.000378425,
+      "cumulativeKnownSubtotalUsd": 0.00482069,
+      "cumulativeConservativeUpperUsd": 0.01532069,
+      "previousUnknownUsageStillReservedUsd": 0.008,
+      "previousUnverifiedSearchFeeUpperUsd": 0.0025,
+      "apiBudgetUsd": 0.2,
+      "additionalGenerationLimit": 10,
+      "stoppedAfterFirstSuccessfulGeneration": true,
+      "store30DayUpperUsd": 0.000032641924917697906,
+      "storeBudgetUsd": 0.05,
+      "vectorStoreChangesThisTask": 0
+    },
+    "registeredDocumentsChanged": 0,
+    "vectorStoreChanges": 0,
+    "productionChanges": 0,
+    "netlifyDeploys": 0,
+    "commits": 0,
+    "pushes": 0,
+    "recordedAt": "2026-12-08T22:57:59.031Z"
+  },
+  "productionRelease": {
+    "date": "2026-12-09",
+    "url": "https://mindcolorwebapp.netlify.app",
+    "authorized": true,
+    "productionApiBudgetUsd": 0.2,
+    "rulesSha256": "88a250585b9e85fb3100e3034f79e7b11e79ce82033197ff39bb36b9e0daa323",
+    "rulesServerVerified": true,
+    "buildPassed": true,
+    "integrationStatus": "pending",
+    "finalBackup": "pending-after-completion"
   }
 }

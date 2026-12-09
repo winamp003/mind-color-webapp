@@ -1,14 +1,14 @@
 import {escapeHtml as esc} from '../ui.js';
 import {RESEARCH_TOPICS} from '../research-topics.js';
 
-function renderSource(source) {
+function renderSource(source,{demo=false}={}) {
  const authors=source.authors.join(', ');
  const textOnlyExtract=source.sourceVersion&&source.edition==='text-only-extract';
  const evidence=[source,...(source.additionalEvidence||[])];
  return `<li class="research-source">
    <h3>${esc(source.title)}</h3>
    <p class="record-meta">${esc(authors)} · ${source.year} · ${esc(source.journal)}</p>
-   ${textOnlyExtract?`<p class="record-meta research-excerpt-note">개인정보 보호를 위해 일부 내용을 제외한 논문 발췌본을 검색했습니다.</p>`:''}
+   ${textOnlyExtract?`<p class="record-meta research-excerpt-note">${demo?'개인정보 보호를 위해 일부 내용을 제외한 논문 발췌본을 참고하는 로컬 시연입니다.':'개인정보 보호를 위해 일부 내용을 제외한 논문 발췌본을 검색했습니다.'}</p>`:''}
    ${evidence.map(({claim,quote})=>`<div class="research-evidence"><p><strong>쉬운 한국어 요약</strong> ${esc(claim)}</p><blockquote>${esc(quote)}</blockquote></div>`).join('')}
    ${source.scopeNote?`<p class="record-meta">${esc(source.scopeNote)}</p>`:''}
    ${source.sourceVersion?`<p class="record-meta">자료 버전 ${esc(source.sourceVersion)}</p>`:''}
@@ -18,7 +18,8 @@ function renderSource(source) {
  </li>`;
 }
 
-export function renderResearch(state) {
+export function renderResearch(state,context=null) {
+ if(context)return renderActivityResearch(state,context);
  const options=Object.entries(RESEARCH_TOPICS).map(([topic,label])=>
   `<option value="${esc(topic)}" ${state.topic===topic?'selected':''}>${esc(label)}</option>`).join('');
  const status=state.busy?'참고 자료를 찾고 있어요…':state.status==='no-evidence'?'관련 연구 근거를 확인하지 못했어요.':state.status==='ok'?`참고 자료 ${state.sources.length}개를 찾았어요.`:'';
@@ -34,7 +35,15 @@ export function renderResearch(state) {
    </label><button id="research-search" type="submit" class="button primary small" ${state.busy||!state.consent||!state.topic?'disabled':''}>자료 찾기</button>${state.busy?'<button id="research-cancel" type="button" class="button secondary small" data-action="research-cancel">검색 취소</button>':''}</form>
    <p id="research-status" class="record-meta" role="status">${status}</p>
    ${state.error?`<p id="research-error" class="form-error" role="alert">${esc(state.error)}</p>`:''}
-   ${state.sources.length?`<ul id="research-results" class="research-results">${state.sources.map(renderSource).join('')}</ul><p class="record-meta">자료의 연구 대상과 상황에 따라 결과를 해석해요.</p>`:''}`:''}
+   ${state.sources.length?`<ul id="research-results" class="research-results">${state.sources.map(source=>renderSource(source)).join('')}</ul><p class="record-meta">자료의 연구 대상과 상황에 따라 결과를 해석해요.</p>`:''}`:''}
   </div>
  </section>`;
+}
+
+function renderActivityResearch(state,context){
+ const available=context.available===true;
+ const open=available&&state.open;
+ const status=state.busy?'연구 근거를 확인하고 있어요…':state.status==='no-evidence'?'승인 범위에서 관련 근거를 확인하지 못했어요.':state.status==='ok'?`참고 자료 ${state.sources.length}개를 확인했어요.`:'';
+ const help=context.activity==='photo'?'사진을 선택하고 장면 설명을 직접 확인하면 참고 연구를 볼 수 있어요.':'색을 선택하면 참고 연구를 볼 수 있어요.';
+ return `<section class="panel research-panel activity-research" aria-labelledby="research-title"><h2 id="research-title">${esc(context.title)}</h2><p class="muted">${esc(context.intro)}</p>${context.demo?'<p class="record-meta demo-reference-notice">로컬 참고자료 시연 · 실제 RAG 검색이나 API 호출이 아닙니다.</p>':''}${available&&context.localText?`<p class="research-local-context"><strong>${esc(context.localLabel)}</strong><span>${esc(context.localText)}</span></p>`:''}<button id="research-toggle" type="button" class="button secondary small" data-action="research-toggle" aria-expanded="${open}" aria-controls="research-panel" ${available?'':'disabled'}>${open?'연구 근거 닫기':'연구 근거 보기 · 선택'}</button>${!available?`<p class="record-meta">${help}</p>`:''}<div id="research-panel" ${open?'':'hidden'}>${open?`<form id="research-search-form" aria-busy="${state.busy}"><p class="record-meta">연결된 연구 주제: ${esc(RESEARCH_TOPICS[context.topic]||'')}</p><label class="check-option"><input type="checkbox" id="research-consent" ${state.consent?'checked':''} ${state.busy?'disabled':''}><span><strong>${context.demo?'고정된 연구 주제로 로컬 참고자료 시연을 확인해요.':'정해진 연구 주제만 OpenAI로 보내는 데 동의해요.'}</strong><small>선택한 색, 사진, 사진 설명, 감정과 글은 검색에 전송하지 않아요.</small></span></label><button id="research-search" class="button primary small" type="submit" ${state.busy||!state.consent?'disabled':''}>${context.demo?'참고자료 시연 확인':'연구 근거 확인'}</button>${state.busy?'<button id="research-cancel" class="button secondary small" type="button" data-action="research-cancel">검색 취소</button>':''}</form><p id="research-status" class="record-meta" role="status">${status}</p>${state.error?`<p id="research-error" class="form-error" role="alert">${esc(state.error)}</p>`:''}${state.status==='ok'&&state.sources.length?`<ul id="research-results" class="research-results">${state.sources.map(source=>renderSource(source,{demo:context.demo})).join('')}</ul><aside class="research-expression-question"><h3>내 표현을 돌아보는 질문</h3><p>${esc(context.question)}</p><small>앱에서 마련한 자기표현 안내예요. 논문의 인용문이나 심리 진단이 아닙니다.</small></aside>`:''}`:''}</div></section>`;
 }

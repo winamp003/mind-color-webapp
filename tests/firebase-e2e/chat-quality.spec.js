@@ -83,7 +83,7 @@ async function post(action,bearer,body){
 async function login(page,key='student'){
  await page.goto(origin+'/#/login');await expect(page.locator('#login-form')).toBeVisible();
  await page.locator('#login-email').fill(users[key]+'@example.test');await page.locator('#login-password').fill(password);
- await page.locator('#login-form button[type="submit"]').click();await expect(page.locator('[data-action="logout"]')).toBeVisible();
+ await page.locator('#login-form button[type="submit"]').click();await expect(page.locator('.account-role')).toHaveText('학생');
 }
 async function openChat(page){await page.goto(origin+'/#/student/chat');await expect(page.locator('#chat-input')).toBeVisible();}
 async function consent(page){
@@ -155,38 +155,15 @@ test('three HTTP turns retain selected context once while correction and topic c
  expect((await quota('student')).dayCount).toBe(3);
 });
 
-test('the normal student workflow forwards only explicitly selected initial expression fields',async({page})=>{
- await page.route('**/.netlify/functions/photo-analyze',route=>route.fulfill({json:{description:'Synthetic confirmed desk scene'}}));
- await login(page);await page.locator('[data-action="start"]').click();await page.locator('.color-option').first().click();
- await page.locator('[data-action="next-color"]').click();await page.locator('.emotion-card').first().click();await page.locator('[data-action="next-emotion"]').click();
- await page.locator('#photo-file').setInputFiles({name:'synthetic-selection.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=','base64')});
- await expect(page.locator('.photo-upload img')).toBeVisible();
- if(await page.locator('#photo-analysis-consent').count()){
-  await page.locator('#photo-analysis-consent').click();await expect(page.locator('#photo-analysis-consent')).toHaveCount(0);
- }
- await expect(page.locator('[data-action="analyze-photo"]')).toBeEnabled();
- await page.locator('[data-action="analyze-photo"]').click();await expect(page.locator('#photo-description')).toHaveValue('Synthetic confirmed desk scene');
- await page.locator('[data-action="confirm-photo-description"]').click();await page.locator('[data-action="next-photo"]').click();
- await page.locator('#journal-title').fill('Synthetic expression draft');await page.locator('#journal-body').fill('UNSELECTED_SYNTHETIC_STATEMENT');
- await page.locator('#journal-form button[type="submit"]').click();await expect(page.locator('#chat-context-photoDescription')).not.toBeChecked();
- for(const key of ['colorName','emotions','photoDescription']){
-  await page.locator('#chat-context-'+key).click();await expect(page.locator('#chat-context-'+key)).toBeChecked();
- }
- await expect(page.locator('#chat-context-statement')).not.toBeChecked();expect(state.chats).toHaveLength(0);
- await sendChat(page,'I want to describe the folded paper.',1);
- await sendChat(page,'I want to correct my earlier description.',2);
- const requests=state.requests.filter(item=>item.action==='chat');
- expect(Object.keys(requests[0].body.context).sort()).toEqual(['colorName','emotions','photoDescription']);
- expect(requests[0].body.context.photoDescription).toBe('Synthetic confirmed desk scene');
- expect(requests[1].body).not.toHaveProperty('context');expect(requests[1].body.continuation).toBeTruthy();
- expect(JSON.stringify(state.chats)).not.toContain('UNSELECTED_SYNTHETIC_STATEMENT');expect(JSON.stringify(state.chats)).not.toContain('synthetic-selection.png');
- expect(JSON.stringify(state.chats)).not.toContain('data:image/');
+test('independent activities never autoattach saved expression or tab photo to a chat',async({page})=>{
+ await page.route('**/.netlify/functions/photo-analyze',route=>route.fulfill({json:{description:'Synthetic confirmed desk scene'}}));await login(page);await page.locator('.activity-card[data-activity="write"]').click();await page.locator('#journal-title').fill('Synthetic expression draft');await page.locator('#journal-body').fill('UNSELECTED_SYNTHETIC_STATEMENT');await page.locator('#journal-save-form button[type="submit"]').click();await expect(page).toHaveURL(new RegExp('student/home$'));await page.locator('.activity-card[data-activity="photo"]').click();
+ await page.locator('#photo-file').setInputFiles({name:'synthetic-selection.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=','base64')});await expect(page.locator('.photo-upload img')).toBeVisible();if(await page.locator('#photo-analysis-consent').count()){await page.locator('#photo-analysis-consent').click();await expect(page.locator('#photo-analysis-consent')).toHaveCount(0);}await page.locator('[data-action="analyze-photo"]').click();await expect(page.locator('#photo-description')).toHaveValue('Synthetic confirmed desk scene');await page.locator('[data-action="confirm-photo-description"]').click();await page.locator('#journal-save-form button[type="submit"]').click();await expect(page).toHaveURL(new RegExp('student/home$'));await page.locator('.activity-card[data-activity="chat"]').click();await expect(page.locator('[data-expression-context]')).toHaveCount(0);expect(state.chats).toHaveLength(0);
+ await sendChat(page,'I want to describe the folded paper.',1);await sendChat(page,'I want to correct my earlier description.',2);const requests=state.requests.filter(item=>item.action==='chat');expect(requests[0].body).toEqual({message:'I want to describe the folded paper.',consent:true});expect(requests[1].body).not.toHaveProperty('context');expect(requests[1].body.continuation).toBeTruthy();for(const value of ['UNSELECTED_SYNTHETIC_STATEMENT','Synthetic confirmed desk scene','synthetic-selection.png','data:image/'])expect(JSON.stringify(state.chats)).not.toContain(value);
 });
-
 test('research retrieval between browser turns preserves the current conversation continuation',async({page})=>{
  await login(page);await openChat(page);await sendChat(page,'I folded a paper star.',1);
  const first=state.requests.find(item=>item.action==='chat');expect(first.body).not.toHaveProperty('continuation');
- await page.locator('#research-toggle').click();await page.locator('#research-topic').selectOption(RESEARCH_SOURCES[0].paper.topic);
+ await page.locator('#research-toggle').click();await expect(page.locator('#research-topic')).toHaveCount(0);
  await page.locator('#research-consent').click();await expect(page.locator('#research-consent')).toBeChecked();
  await page.locator('#research-search').click();await expect(page.locator('#research-results li')).toHaveCount(1);
  await page.locator('#research-toggle').click();await sendChat(page,'I want to keep discussing the same folded star.',2);
@@ -197,18 +174,14 @@ test('research retrieval between browser turns preserves the current conversatio
 
 test('typed end clears displayed research and the next conversation starts without prior context',async({page})=>{
  await login(page);await openChat(page);await sendChat(page,'A synthetic conversation about folding paper.',1);
- // Use a distinct topic so the prior test's valid provider cache is not this
- // test's initial state. Still require one real handler/provider round trip.
- const source=RESEARCH_SOURCES[1];
- await page.locator('#research-toggle').click();await page.locator('#research-topic').selectOption(source.paper.topic);
+ const source=RESEARCH_SOURCES.find(item=>item.paper.topic==='expression');await db.doc(catalog+source.id).update({'active.version':2});await page.locator('#research-toggle').click();await expect(page.locator('#research-topic')).toHaveCount(0);
  await page.locator('#research-consent').click();await expect(page.locator('#research-consent')).toBeChecked();
  await page.locator('#research-search').click();await expect(page.locator('#research-results li')).toHaveCount(1);
  await expect(page.locator('.research-source h3')).toHaveText(source.paper.title);
  expect(state.chats).toHaveLength(1);expect(state.searches).toHaveLength(1);
  const beforeEnd=await quota('student');
  await page.locator('#chat-input').fill('이제 그만할게요');await page.locator('#chat-input').press('Enter');
- await expect(page.locator('#chat-input')).toBeDisabled();await expect(page.locator('.chat-message')).toHaveCount(0);
- await expect(page.locator('#research-results')).toHaveCount(0);await expect(page.locator('#research-toggle')).toHaveAttribute('aria-expanded','false');
+ await expect(page).toHaveURL(new RegExp('student/home$'));await expect(page.locator('.chat-message')).toHaveCount(0);await expect(page.locator('#research-results')).toHaveCount(0);await page.locator('.activity-card[data-activity="chat"]').click();await expect(page.locator('#research-toggle')).toHaveAttribute('aria-expanded','false');
  expect(state.chats).toHaveLength(1);expect(state.searches).toHaveLength(1);expect(await quota('student')).toEqual(beforeEnd);
  await page.locator('[data-action="chat-reset"]').click();await sendChat(page,'A different synthetic conversation about a bridge.',1);
  const chatRequests=state.requests.filter(item=>item.action==='chat');expect(chatRequests).toHaveLength(2);
@@ -273,7 +246,7 @@ test('pending double-send, cancel and retry produce one committed user turn with
 test('logout and another student login discard a delayed browser chat response',async({page})=>{
  await login(page);await openChat(page);const held={started:barrier(),release:barrier()};state.gate=held;
  await consent(page);await page.locator('#chat-input').fill('Synthetic request before account switch.');await page.locator('#chat-input').press('Enter');await held.started.promise;
- await page.locator('[data-action="logout"]').click();await expect(page.locator('#login-form')).toBeVisible();
+ await page.locator('.account-menu summary').click();await page.locator('[data-action="logout"]').click();await expect(page.locator('#login-form')).toBeVisible();
  await login(page,'other');await openChat(page);held.release.resolve();state.gate=null;
  await expect(page.locator('.chat-message')).toHaveCount(0);await expect(page.locator('#chat-input')).toHaveValue('');await expect(page.locator('#chat-consent')).not.toBeChecked();
  expect(state.chats).toHaveLength(1);expect(await quota('other')).toBeNull();
@@ -282,11 +255,9 @@ test('logout and another student login discard a delayed browser chat response',
 test('the end button and a polite typed stop clear the browser session without another provider call',async({page})=>{
  await login(page);await openChat(page);await sendChat(page,'Synthetic conversation before ending.',1);
  const before=await quota('student');await page.locator('[data-action="chat-end"]').click();
- await expect(page.locator('.chat-message')).toHaveCount(0);await expect(page.locator('#chat-input')).toBeDisabled();expect(state.chats).toHaveLength(1);
- await page.locator('[data-action="chat-reset"]').click();await expect(page.locator('#chat-input')).toBeEnabled();
+ await expect(page).toHaveURL(new RegExp('student/home$'));await expect(page.locator('.chat-message')).toHaveCount(0);expect(state.chats).toHaveLength(1);await page.locator('.activity-card[data-activity="chat"]').click();await expect(page.locator('#chat-input')).toBeEnabled();
  await consent(page);await page.locator('#chat-input').fill('이제 그만할게요');await page.locator('#chat-input').press('Enter');
- await expect(page.locator('#chat-input')).toBeDisabled();await expect(page.locator('.chat-message')).toHaveCount(0);
- expect(state.chats).toHaveLength(1);expect(await quota('student')).toEqual(before);
+ await expect(page).toHaveURL(new RegExp('student/home$'));await expect(page.locator('.chat-message')).toHaveCount(0);expect(state.chats).toHaveLength(1);expect(await quota('student')).toEqual(before);
 });
 
 test('an exactly repeated provider question is rejected without committing a phantom browser turn',async({page})=>{

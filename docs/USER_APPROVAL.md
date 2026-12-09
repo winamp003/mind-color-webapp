@@ -16,7 +16,7 @@
 
 - 웹/관리자 프로젝트 `mind-color-webapp` 일치.
 - 기존 운영자 UID `QOQmrtObuOTaqWlx8OP1HzBdLSV2`, 마스킹 이메일 `w***@gmail.com`: `role: admin` 확인. 프로필 문서는 없음. 정상이며 새로 생성할 필요 없음.
-- 사용자가 동생 계정임을 확인한 UID `f6XOnNinnBPKQnG2sr7VytXwMGo2`, `l***@gmail.com`: 변경 전 role/승인 이력 없음. 이후 UID별 최종 승인 후 **role: student 실제 등록 및 Auth/승인 이력 검증 완료**. 다른 계정·학급·학생 기록은 변경하지 않음.
+- 사용자가 동생 계정임을 확인한 UID `[REDACTED_ACCOUNT_ID]`, `l***@gmail.com`: 변경 전 role/승인 이력 없음. 이후 UID별 최종 승인 후 **role: student 실제 등록 및 Auth/승인 이력 검증 완료**. 다른 계정·학급·학생 기록은 변경하지 않음.
 - Firestore Rules는 앞선 사용자 승인으로 로컬 검증본을 이미 배포했고 서버 소스 일치를 확인함. 이번 학생 시작 수정에서는 규칙을 변경/재배포하지 않음. 복합 인덱스는 생성 권한 부족으로 미완료이며 [기록](FIRESTORE_DEPLOYMENT.md)을 따름.
 
 ## 로컬 앱에서 승인
@@ -47,9 +47,9 @@ npm.cmd run users:pending
 `users:pending` 결과의 대상 UID와 마스킹 이메일을 확인하고 그 계정의 최신 `review` 값을 사용합니다. **사용자가 역할 변경을 최종 승인한 후에만** 다음 명령을 실행합니다. `대상_목록의_최신_review`는 실제 목록에서 복사할 비밀이 아닌 상태 대조 해시입니다. 계정/claims가 바뀌면 명령이 거부되므로 목록을 다시 확인합니다.
 
 ```powershell
-npm.cmd run users:approve -- --uid f6XOnNinnBPKQnG2sr7VytXwMGo2 --role student --confirm-uid f6XOnNinnBPKQnG2sr7VytXwMGo2 --review 대상_목록의_최신_review
-npm.cmd run users:inspect -- --uid f6XOnNinnBPKQnG2sr7VytXwMGo2
-npm.cmd run users:verify -- --uid f6XOnNinnBPKQnG2sr7VytXwMGo2
+npm.cmd run users:approve -- --uid [REDACTED_ACCOUNT_ID] --role student --confirm-uid [REDACTED_ACCOUNT_ID] --review 대상_목록의_최신_review
+npm.cmd run users:inspect -- --uid [REDACTED_ACCOUNT_ID]
+npm.cmd run users:verify -- --uid [REDACTED_ACCOUNT_ID]
 ```
 
 `users:inspect`는 읽기만 합니다. `users:verify`는 현재 Auth/기존 승인 이력을 대조하고 일치할 때 감사기록을 확정하며, Custom Claims를 새로 쓰지 않습니다. 학생/교사 승인은 `scripts/manage-users.mjs`, 단일 초기 운영자 부여는 기존 `scripts/bootstrap-admin.mjs`로 구분합니다. 실제 동생 계정에 `@example.test` 전용 `provision-user.mjs`를 사용하지 않습니다.

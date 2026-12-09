@@ -36,12 +36,11 @@ async function login(page,key='a'){
  await page.evaluate(({email,password})=>{
   document.querySelector('#login-email').value=email;document.querySelector('#login-password').value=password;document.querySelector('#login-form').requestSubmit();
  },{email:student.email,password:process.env.MIND_COLOR_TEST_PASSWORD});
- await expect(page.locator('[data-action="start"]')).toBeVisible();
+ await expect(page.locator('.account-role')).toHaveText('학생');await expect(page.locator('.activity-card[data-activity="photo"]')).toBeVisible();
 }
+async function logout(page){await page.locator('.account-menu > summary').click();await page.locator('[data-action="logout"]').click();await expect(page.locator('#login-form')).toBeVisible();}
 async function openPhoto(page,key='a'){
- await login(page,key);await page.locator('[data-action="start"]').click();
- await page.locator('[data-action="next-color"]').click();await page.locator('[data-action="next-emotion"]').click();
- await expect(page.locator('#photo-file')).toBeVisible();
+ await login(page,key);await page.locator('.activity-card[data-activity="photo"]').click();await expect(page.locator('#photo-file')).toBeVisible();
 }
 async function imageFile(page,{type='image/png',width=16,height=10,color='#6598b2',name='synthetic-photo'}={}){
  const encoded=await page.evaluate(({type,width,height,color})=>{
@@ -154,7 +153,7 @@ test('source byte and pixel bounds reject oversized input before image allocatio
  expect(result.rejected).toEqual([true,true,true]);expect(result.created).toBe(0);expect(result.active).toBe(0);
 });
 
-test('photo choice cancel, previous step and same-file reselect preserve the intended draft state',async({page})=>{
+test('photo choice cancel, cancelled exit, tab save and same-file reselect preserve the intended draft state',async({page})=>{
  await monitorObjectUrls(page);await openPhoto(page);
  await expect(page.locator('#camera-file')).toHaveAttribute('capture','environment');
  const input=page.locator('#photo-file');
@@ -164,9 +163,9 @@ test('photo choice cancel, previous step and same-file reselect preserve the int
  const before=await page.locator('.photo-upload img').getAttribute('src');
  await page.locator('#photo-file').setInputFiles([]);
  await expect(page.locator('.photo-upload img')).toHaveAttribute('src',before);
- await page.getByRole('link',{name:'이전',exact:true}).click();await page.locator('[data-action="next-emotion"]').click();
+ await page.locator('[data-action="activity-home"]').click();await expect(page.locator('#activity-leave-dialog')).toBeVisible();await page.locator('[data-action="activity-leave-cancel"]').click();await expect(page.locator('#activity-leave-dialog')).not.toBeVisible();
  await expect(page.locator('.photo-upload img')).toHaveAttribute('src',before);
- await page.locator('[data-action="next-photo"]').click();await page.goBack();
+ await page.locator('#journal-save-form button[type="submit"]').click();await expect(page).toHaveURL(new RegExp('student/home$'));await expect(page.locator('.activity-card[data-activity="photo"]')).toHaveClass(/is-temporary/);await page.locator('.activity-card[data-activity="photo"]').click();await expect(page.locator('.photo-upload img')).toHaveAttribute('src',before);await page.goBack();await expect(page).toHaveURL(new RegExp('student/home$'));await page.locator('.activity-card[data-activity="photo"]').click();
  await expect(page.locator('.photo-upload img')).toHaveAttribute('src',before);
  await page.locator('[data-action="remove-photo"]').click();await expect(page.locator('.photo-upload img')).toHaveCount(0);
  await page.locator('#photo-file').setInputFiles(file);await expect(page.locator('.photo-upload img')).toHaveAttribute('src',before);
@@ -183,7 +182,7 @@ test('an invalid upload clears the file input and the same valid file can be sel
  await page.locator('#photo-file').setInputFiles(file);await expect(page.locator('.photo-upload img')).toBeVisible();
 });
 
-for(const transition of ['next-step','logout'])test('a pending native image decode cannot restore a preview after '+transition,async({page})=>{
+for(const transition of ['discard-to-home','logout'])test('a pending native image decode cannot restore a preview after '+transition,async({page})=>{
  const urlEvents=[];
  await monitorObjectUrls(page,urlEvents);await openPhoto(page);
  await page.evaluate(()=>{
@@ -199,14 +198,13 @@ for(const transition of ['next-step','logout'])test('a pending native image deco
  });
  await page.locator('#photo-file').setInputFiles(await imageFile(page));
  await page.waitForFunction(()=>window.syntheticDecodeStarted);
- if(transition==='next-step'){
-  await page.locator('[data-action="next-photo"]').click();await expect(page).toHaveURL(/student\/write/);
+ if(transition==='discard-to-home'){await page.locator('[data-action="activity-home"]').click();await expect(page.locator('#activity-leave-dialog')).toBeVisible();await page.locator('[data-action="activity-leave-discard"]').click();await expect(page).toHaveURL(new RegExp('student/home$'));
   await expect.poll(()=>urlEvents.some(counts=>counts.created===1&&counts.revoked===1&&counts.active===0)).toBe(true);
   await page.evaluate(()=>window.releaseSyntheticDecode());
   await page.waitForFunction(()=>window.syntheticDecodeFinished);
-  await page.goBack();await expect(page).toHaveURL(/student\/photo/);await expect(page.locator('.photo-upload img')).toHaveCount(0);
+  await page.locator('.activity-card[data-activity="photo"]').click();await expect(page).toHaveURL(new RegExp('student/photo$'));await expect(page.locator('.photo-upload img')).toHaveCount(0);
  }else{
-  await page.locator('[data-action="logout"]').click();await expect(page.locator('#login-form')).toBeVisible();
+  await logout(page);
   // The real logout reloads the document. The Node-side binding observes cleanup
   // from the old document before checking that the new session has no preview.
   await expect.poll(()=>urlEvents.some(counts=>counts.created===1&&counts.revoked===1&&counts.active===0)).toBe(true);
@@ -233,7 +231,7 @@ for(const transition of ['replace','logout','account-switch'])test('a delayed ph
    await page.locator('#photo-file').setInputFiles(await imageFile(page,{type:'image/jpeg',color:'#ca854c',name:'replacement-fixture'}));
    await expect(page.locator('.photo-upload img')).toBeVisible();
   }else{
-   await page.locator('[data-action="logout"]').click();await expect(page.locator('#login-form')).toBeVisible();
+   await logout(page);
    if(transition==='account-switch')await openPhoto(page,'b');
   }
   release.resolve();await finished.promise;
@@ -253,5 +251,5 @@ for(const width of [360,768,1440])test('photo and camera fallback controls suppo
  const remove=page.locator('[data-action="remove-photo"]');await remove.focus();await page.keyboard.press('Enter');
  await expect(page.locator('.photo-upload img')).toHaveCount(0);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
- await expect(page.locator('[data-action="next-photo"]')).toBeEnabled();
+ await expect(page.locator('[data-action="activity-home"]')).toBeEnabled();await page.locator('[data-action="activity-home"]').click();await expect(page).toHaveURL(new RegExp('student/home$'));await expect(page.locator('.activity-card[data-activity="photo"]')).not.toHaveClass(/is-complete/);
 });

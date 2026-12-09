@@ -50,6 +50,7 @@ async function post(bearer,body={}){
  const response=await fetch(origin+endpoint,{method:'POST',headers:{Origin:origin,'Content-Type':'application/json',...(bearer?{Authorization:'Bearer '+bearer}:{})},body:JSON.stringify(body)});
  return {status:response.status,headers:response.headers,data:await response.json()};
 }
+async function openAccountMenu(page){const menu=page.locator('.account-menu');if(!await menu.evaluate(node=>node.open))await menu.locator('summary').click();await expect(menu).toHaveJSProperty('open',true);}
 async function login(page,index=0){
  await page.route('https://**/*',route=>route.abort('blockedbyclient'));
  await page.goto('/#/login');await expect(page.locator('#login-form')).toBeVisible();
@@ -148,7 +149,7 @@ test('logout and a different account discard a delayed directory response',async
  let release,notify,finish;const gate=new Promise(resolve=>{release=resolve;}),started=new Promise(resolve=>{notify=resolve;}),finished=new Promise(resolve=>{finish=resolve;});
  await page.route(routePattern,async route=>{const response=await route.fetch();notify();await gate;try{await route.fulfill({response});}catch{}finally{finish();}});
  try{
-  await page.locator('[data-action="directory-reload"]').click();await started;await page.locator('[data-action="logout"]').click();await expect(page.locator('#login-form')).toBeVisible();
+  await page.locator('[data-action="directory-reload"]').click();await started;await openAccountMenu(page);await page.locator('[data-action="logout"]').click();await expect(page.locator('#login-form')).toBeVisible();
   await login(page,1);release();await finished;await page.evaluate(()=>new Promise(resolve=>setTimeout(resolve,0)));
   await expect(page.locator('#admin-directory-section')).toHaveCount(0);await expect(page.locator('main')).not.toContainText(fixtures[28].email);await expect(page.locator('main')).not.toContainText(privateCanary);
  }finally{release();}

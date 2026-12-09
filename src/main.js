@@ -1,4 +1,8 @@
+import {createLearningWorksheetController} from './learning-worksheets.js';
+import {renderLearningWorksheets,renderLearningConsent} from './views/learning-worksheets.js';
 import './style.css';
+import './ui-preview.css';
+import {renderAppHeader,renderAppFooter} from './views/shell.js';
 import {createAdminController} from './admin.js';
 import {createAdminDirectoryController} from './admin-directory.js';
 import {renderAdminDirectory} from './views/admin-directory.js';
@@ -28,6 +32,8 @@ import {readPhoto} from './photo.js';
 import { renderStudent } from './views/student.js';
 import { renderTeacher } from './views/teacher.js';
 import {deletePrivateRecord} from './record-delete.js';
+import {isStudentActivity,activityDraft,activityFingerprint,validateActivity,renderActivityLeaveDialog} from './student-activities.js';
+import {getActivityResearchContext,toggleActivityResearch,searchActivityResearch} from './activity-research.js';
 let firebase = { status: 'restoring' };
 let session = { user: null, role: null, status: 'restoring' };
 let authSession = null;
@@ -50,15 +56,19 @@ const aiConsent=createAiConsentStore();
 const feedbackDrafts = new Map();
 const emptyAssignment = { id:'', title:'등록된 수행평가가 없어요', description:'승인된 학급에 활동이 등록되면 제출할 수 있어요.', dueDate:'' };
 function visibleRecords() {
-  const records=(repository?.records||[]).map(record=>({...record,photo:session.role==='student'?(photoPreviews.get(record.id)||''):'',feedback:feedbackDrafts.has(record.id)?feedbackDrafts.get(record.id):record.feedback}));
+  const records=(repository?.records||[]).map(record=>({...record,persistedFeedback:record.feedback||'',photo:session.role==='student'?(photoPreviews.get(record.id)||''):'',feedback:feedbackDrafts.has(record.id)?feedbackDrafts.get(record.id):record.feedback}));
   return session.role==='student'?records.concat([...temporaryRecords.values()]):records;
 }
 let draft = newDraft();
 let returningToReview=false;
 let draftError='';
+let activityKey='',activityPage='',activityBase='',activityLastHash='',activityLeaveTarget='',activityGuardBypass=false,preparingActivity=false;
+let chatCompleted=false,chatCompletedAtEntry=false,activityChatRequest=0;
+const photoDescriptions=new Map();
 let teacherSelected = '';
 let teacherFilter = 'all';
 let teacherQuery = '';
+let teacherDashboard = {period:'week',anchor:dateKey(),studentId:''};
 let recordFilter = 'all';
 let recordQuery = '';
 let toastTimeout;
@@ -66,16 +76,17 @@ let photoBusy = false;
 let photoRequest = 0;
 let photoLoadAbort = null;
 const app = document.querySelector('#app');
+const worksheets=createLearningWorksheetController({getToken:async()=>{if(!session.user||!['teacher','student'].includes(session.role))throw Error('AUTH_REQUIRED');return session.user.getIdToken(true);},onChange:()=>{if(['worksheets','settings'].includes(route().page))renderPreservingFocus();}});
 const getStudentToken=async()=>{
  if(!session.user||session.role!=='student')throw Error('학생 계정으로 로그인해 주세요.');
  return session.user.getIdToken(true);
 };
 const photoAnalysis=createPhotoAnalysisController({
  getToken:getStudentToken,
- onChange:()=>{if(session.role==='student'&&route().page==='photo')renderPreservingFocus();},
+ onChange:()=>{if(!preparingActivity&&session.role==='student'&&route().page==='photo')renderPreservingFocus();},
 });
 let hasDraftChatContext=false;
-const chat=createChatController({getToken:getStudentToken,onChange:()=>{if(['chat','assist'].includes(route().page))renderPreservingFocus();}});
+const chat=createChatController({getToken:getStudentToken,onChange:()=>{if(!preparingActivity&&['chat','assist'].includes(route().page))renderPreservingFocus();}});
 const getAdminToken=async()=>{
  if(!session.user||session.role!=='admin')throw Error('관리자 계정으로 로그인해 주세요.');
  return session.user.getIdToken(true);
@@ -89,7 +100,7 @@ function denyAdminAccess(fromDirectory=false){
  renderPreservingFocus();
 }
 const admin=createAdminController({getToken:getAdminToken,onChange:onAdminChange,onAccessDenied:()=>denyAdminAccess()});
-const researchAdmin=createResearchAdminController({getToken:getAdminToken,onChange:onAdminChange,onAccessDenied:()=>denyAdminAccess()});
+const researchAdmin=createResearchAdminController({getToken:getAdminToken,onChange:()=>{if(session.role==='admin')renderPreservingFocus({keepResearchForm:false});},onAccessDenied:()=>denyAdminAccess()});
 const adminDirectory=createAdminDirectoryController({
  getToken:getAdminToken,
  onAccessDenied:()=>denyAdminAccess(true),
@@ -133,10 +144,10 @@ function renderAdminAccessDenied(){
 }
 const research=createResearchController({
  getToken:getStudentToken,
- onChange:()=>{if(session.role==='student'&&['chat','assist'].includes(route().page))renderPreservingFocus();},
+ onChange:()=>{if(session.role==='student'&&isStudentActivity(currentActivityPage()))renderPreservingFocus();},
 });
 const studentStart=createStudentStartController({getIdentity:()=>({uid:session.user?.uid,role:session.role,status:session.status}),refreshSession:()=>authSession?.refresh({preserveData:true}),onApproved:()=>go('/student/home'),onChange:()=>{if(session.user&&!session.role)renderPreservingFocus();}});
-const routes = { student: ['chat','home',...STUDENT_FLOW_PAGES,'records','record','sharing','settings'], teacher: ['overview','shared','submissions','feedback'] };
+const routes = { student: ['chat','home',...STUDENT_FLOW_PAGES,'records','record','sharing','settings','worksheets'], teacher: ['overview','shared','submissions','feedback','student','alerts','worksheets'] };
 function availableExpressionContext(){
  return normalizeExpressionContext({
   emotions:draft.emotions,
@@ -161,6 +172,7 @@ function applyAiConsent(){
  if(!choices.photo&&photoAnalysis.state.phase!=='idle')resetPhotoAnalysis();
 }
 function changeAiConsent(kind,checked){
+ if(kind==='text'&&!checked)activityChatRequest++;
  aiConsent.set(kind,checked);
  applyAiConsent();
  renderPreservingFocus();
@@ -175,7 +187,59 @@ function finishDraft(){
  draft=newDraft();
  returningToReview=false;
  draftError='';
+ activityKey='';activityPage='';activityBase='';activityLeaveTarget='';
 }
+function currentActivityPage(){const page=route().page;return page==='review'?'write':page==='assist'?'chat':page;}
+function researchContext(){return getActivityResearchContext({page:currentActivityPage(),draft,photoAnalysis:photoAnalysis.state});}
+function prepareActivity(){
+ const {page,id}=route(),kind=currentActivityPage();
+ if(session.role!=='student'||!isStudentActivity(kind)){activityKey='';activityPage='';return;}
+ const key=kind+'/'+(id||'');if(key===activityKey)return;
+ activityKey=key;activityPage=kind;activityLastHash=location.hash;preparingActivity=true;
+ try{
+  if(kind!=='chat'){
+   resetPhotoAnalysis(true);
+   draft=activityDraft({activity:kind,records:visibleRecords(),studentId:session.user.uid,recordId:id||''});
+   if(kind==='photo'&&id&&photoDescriptions.has(id)){
+    photoAnalysis.writeDescription();photoAnalysis.setDescription(photoDescriptions.get(id));photoAnalysis.confirm();
+   }
+   activityBase=activityFingerprint(draft,kind,photoAnalysis.state.description);
+  }else{if(chat.state.ended)chat.reset(false,{keepConsent:true});activityBase=JSON.stringify([chat.state.draft,chat.state.turns]);chatCompletedAtEntry=chatCompleted;}
+ }finally{preparingActivity=false;}
+}
+function hasActivityChanges(){
+ if(session.role!=='student'||!activityKey)return false;
+ if(activityPage==='chat')return Boolean(chat.state.draft.trim()||chat.state.busy||chat.state.turns>0&&!chatCompleted);
+ return activityFingerprint(draft,activityPage,photoAnalysis.state.description)!==activityBase||photoBusy;
+}
+function navigateActivity(target){
+ activityLeaveTarget='';activityGuardBypass=true;
+ if(target===location.hash){activityGuardBypass=false;render(true);}else location.hash=target;
+}
+function requestActivityLeave(target='#/student/home'){
+ if(mutationBusy)return;
+ if(hasActivityChanges()){activityLeaveTarget=target;render();return;}
+ finishDraft();navigateActivity(target);
+}
+function finishChatActivity(){
+ const completed=chat.state.turns>0;
+ const previouslyCompleted=chatCompleted;
+ activityChatRequest++;research.reset({keepConsent:true});hasDraftChatContext=false;
+ chat.reset(true,{keepConsent:true});chatCompleted=previouslyCompleted||completed;
+ finishDraft();
+ navigateActivity('#/student/home');
+}
+function discardActivity(){
+ const target=activityLeaveTarget||'#/student/home';
+ if(activityPage==='chat'){activityChatRequest++;chat.reset(true,{keepConsent:true});chatCompleted=chatCompletedAtEntry;}
+ finishDraft();navigateActivity(target);
+}
+function saveLeavingActivity(){
+ if(activityPage==='chat'){finishChatActivity();return;}
+ const form=document.querySelector('#journal-save-form');
+ if(form){activityLeaveTarget='';document.querySelector('#activity-leave-dialog')?.close();form.requestSubmit();}
+}
+
 function route() {
   const [, requestedRole, page, id] = location.hash.split('/');
   const role=session.role || 'student';
@@ -207,10 +271,12 @@ function render(focusMain = false) {
     app.innerHTML=renderAuth({status,error:session.error || loginError,busy:loginBusy,user:session.user,providerBusy,providerError,providerNotice,studentStartBusy:studentStart.state.busy,studentStartError:studentStart.state.error,demoAvailable:import.meta.env.DEV});
     return;
   }
+  if(!dataLoading)prepareActivity();
   renderedClassId=repository?.classId || '';
   renderedCanShare=Boolean(repository?.canShare);
   const providerFeedback=providerError?`<p class="access-note access-error" role="alert">${esc(providerError)}</p>`:providerNotice?`<p class="access-note" role="status">${esc(providerNotice)}</p>`:'';
   const records=visibleRecords();
+  worksheets.context({role:session.role,classId:!dataLoading&&!dataError?repository?.classId||'':'',students:repository?.students||[],sources:session.role==='student'?records.filter(r=>r.sharedForCurrentTeacher):records.filter(r=>r.shared)});worksheets.setActive(route().page==='worksheets'||route().page==='settings',route().page);if(route().page==='worksheets')worksheets.ensureLoaded();
   const students=repository?.students || [];
   const assignment=repository?.assignment?.id?repository.assignment:emptyAssignment;
   const profileName=repository?.profile?.displayName || session.user.displayName || '학생';
@@ -222,18 +288,26 @@ function render(focusMain = false) {
   const isAdmin=role==='admin';
   const consent=aiConsent.state;
   const privacyNotice=role==='student'&&page!=='settings'&&!consent.noticeRead?'<aside class="access-note privacy-notice" aria-label="개인정보 이용 안내"><p>내 기록은 기본 비공개예요. AI를 사용할 때는 텍스트와 사진 전송을 각각 선택할 수 있어요.</p><a class="text-link" href="#/student/settings">개인정보와 AI 이용 안내</a><button type="button" class="button secondary small" data-action="dismiss-consent-notice">확인</button></aside>':'';
-  const nav=isAdmin?[]:isTeacher?[['overview','users','학급 현황'],['shared','share','공유한 기록'],['submissions','clipboard','수행평가 제출물'],['feedback','chat','피드백']]:[['home','home','홈'],['color','pen','마음 기록하기'],['records','book','나의 기록'],['chat','chat','마음 대화'],['settings','lock','개인정보와 AI']];
+  const nav=isAdmin?[['admin','users','사용자·학급 관리']]:isTeacher?[['overview','users','학급 현황'],['shared','book','학생 기록'],['alerts','chat','확인 필요 알림'],['worksheets','book','맞춤 학습지']]:[['home','home','홈'],['records','book','마음 기록'],['chat','chat','AI 대화'],['worksheets','book','내 학습지']];
   const flow=STUDENT_FLOW_PAGES.includes(page);
-  const activePage=!isTeacher && flow?'color':['record','sharing'].includes(page)?'records':page;
-  app.innerHTML=`<header class="topbar"><a class="brand" href="#/${role}/${isTeacher?'overview':'home'}"><span class="brand-symbol">${flower()}</span><span>오늘의 마음색<small>나를 알아가는 작은 기록</small></span></a><div class="header-right"><span class="account-role">${isAdmin?'운영자':isTeacher?'교사':'학생'}</span><span class="account-identity">${esc(session.user.email || '')}</span><button class="button secondary small google-link-button" data-action="google-link" ${providerBusy||hasGoogleProvider(session.user)?'disabled':''}>${providerBusy?'Google 연결 중…':hasGoogleProvider(session.user)?'Google 연결됨':'Google 계정 연결'}</button><button class="button secondary small" data-action="logout" ${providerBusy?'disabled':''}>로그아웃</button></div></header><div class="app-layout"><aside class="sidebar"><div class="class-label"><span class="class-icon">${icon(isTeacher?'users':'sun')}</span><div><strong>${esc(className)}</strong><span>${isAdmin?"운영자 공간":isTeacher?"교사 공간":esc(profileName)}</span></div></div><p class="nav-label">${isTeacher?'함께 살펴보기':'나의 마음 공간'}</p><nav class="main-nav" aria-label="${isTeacher?'교사':'학생'} 메뉴">${nav.map(([path,glyph,label])=>`<a href="#/${role}/${path}" class="nav-item ${activePage===path?'active':''}" ${activePage===path?'aria-current="page"':''}>${icon(glyph)}<span>${label}</span>${activePage===path?'<span class="nav-active-dot"></span>':''}</a>`).join('')}</nav><div class="sidebar-bottom"><div class="sidebar-message">${icon('leaf')}<p>${isTeacher?'판단보다 경청으로,<br>학생의 표현을 만나요.':'어떤 마음이든 괜찮아요.<br>있는 그대로의 나를 만나요.'}</p></div><button class="help-button" data-action="guide">${icon('info')}마음색 이용 안내</button><span class="sidebar-version">마음색 · 첫 번째 이야기</span></div></aside><div class="workspace"><div class="workspace-topline"><span>${isTeacher?'선생님의 교실':'나의 작은 마음 정원'}</span><span>${formatDate(dateKey(),true)}</span></div><main id="main-content" tabindex="-1">${providerFeedback}${privacyNotice}${classNotice}${classPicker}${dataError?`<p class="access-note access-error" role="alert">${esc(dataError)}</p>`:''}${dataLoading?'<p class="access-note" role="status">승인된 기록을 불러오고 있어요.</p>':''}${role==="student"&&page==="chat"?renderChat(chat.state,{referencePanel:renderResearch(research.state)}):role==="student"&&page==="settings"?renderAiConsentSettings(consent):isAdmin?(adminDirectoryDenied?renderAdminAccessDenied():renderAdmin(session.user,admin.state,renderAdminUserManagement())+renderResearchAdmin(researchAdmin.state)):dataLoading?'<section class="panel empty-state"><h1>기록을 준비하고 있어요</h1><p class="muted">인증된 사용자와 승인된 학급 정보를 확인하고 있어요.</p></section>':isTeacher&&!repository?.classId?'<section class="panel empty-state"><h1>승인된 학급이 없어요</h1><p class="muted">관리자에게 교사 배정을 요청해 주세요. 다른 학급의 기록에는 접근할 수 없습니다.</p></section>':isTeacher?renderTeacher({page,records,students,assignment,selectedId:teacherSelected,filter:teacherFilter,query:teacherQuery}):renderStudent({page,records,draft,recordId:id,recordFilter,recordQuery,studentId:session.user.uid,studentName:profileName,assignment,canShare:Boolean(repository?.canShare),error:draftError,assistContent:page==='assist'?renderChat(chat.state,{embedded:true,availableExpressionContext:availableExpressionContext(),referencePanel:renderResearch(research.state)}):'',returnToReview:returningToReview,photoAnalysis:photoAnalysis.state,photoConsent:consent.photo})}</main><footer class="page-footer"><span>오늘의 마음색</span><p>사진과 색의 의미는 스스로 정해요. 모든 마음을 존중해요.</p><button class="footer-guide" data-action="guide">테스트 계정 전용 · 이용 안내</button></footer></div></div><dialog id="guide-dialog" aria-labelledby="guide-title"><form method="dialog"><button class="dialog-close button ghost small" aria-label="안내 닫기">${icon('close')}</button></form><span class="tiny-icon">${icon('leaf')}</span><h2 id="guide-title">내 마음의 주인은 나예요</h2><p>사진이나 색으로 감정을 단정하지 않아요. 나의 감정은 직접 선택하고 언제든 바꿀 수 있어요.</p><p>기록은 기본 비공개예요. 공유와 수행평가 제출은 각각 동의한 기록에만 적용되며, 두 항목을 모두 해제하면 현재 선택한 학급의 교사 화면에서 숨겨져요. 다른 학급의 동의는 학급을 바꿔 각각 확인해요.</p><p>감정의 종류나 긍정적인 정도로 점수를 매기지 않아요. 관찰하고 표현하며 돌아보는 과정을 함께 살펴봐요.</p><div class="principle-note"><strong>현재는 테스트 계정으로 이용해요.</strong><p>인증된 계정과 승인된 학급에 따라 접근을 제한합니다. 실제 학생 정보는 입력하지 마세요. 글·색·감정은 Firestore에 저장하며 사진 설명을 요청할 때 별도로 동의한 사진만 OpenAI로 보내요. 사진과 설명은 기록에 자동으로 저장되지 않아요. 사진 미리보기와 작성 중인 초안은 새로고침이나 로그아웃 시 사라집니다.</p></div></dialog>`;
+  const activePage=isTeacher&&['student','submissions','feedback'].includes(page)?'shared':!isTeacher && flow?'home':['record','sharing'].includes(page)?'records':page;
+  const teacherContent=!isTeacher?'':dataError?'<section class="panel empty-state"><h1>학급 데이터를 확인할 수 없어요</h1><p class="muted">서버에서 접근 권한과 기록을 확인할 때까지 통계와 학생 상세를 숨깁니다. 연결과 담당 학급 배정을 확인해 주세요.</p></section>':page==='alerts'?'<section class="panel teacher-support-inactive"><h1>확인 필요 알림</h1><p class="access-note">알림 시범 기능은 실제 서비스에서 활성화되지 않았습니다.</p><p>비공개 기록이나 AI 대화를 자동으로 감시하지 않습니다. 전달 범위·사전 안내·학교 대응 절차·담당자·보존 기간을 확정한 뒤 별도 승인으로 적용합니다.</p><p class="principle-note">교사 알림만으로 긴급 대응이 보장되지 않습니다. 급한 도움이 필요하면 가까운 신뢰할 수 있는 성인에게 바로 알려 주세요.</p></section>':renderTeacher({page,records,students,assignment,selectedId:teacherSelected,filter:teacherFilter,query:teacherQuery,dashboard:{...teacherDashboard,studentId:id||teacherDashboard.studentId,alerts:null,demo:false}});
+  const accountControls=`<button class="button secondary small google-link-button" data-action="google-link" ${providerBusy||hasGoogleProvider(session.user)?'disabled':''}>${providerBusy?'Google 연결 중…':hasGoogleProvider(session.user)?'Google 연결됨':'Google 계정 연결'}</button><button class="button secondary small" data-action="logout" ${providerBusy?'disabled':''}>로그아웃</button>`;
+  app.innerHTML=`<div class="ui-preview">${renderAppHeader({role,activePage,nav,accountName:session.user.email||"",accountControls})}<div class="app-layout ui-layout"><div class="workspace"><main id="main-content" tabindex="-1">${providerFeedback}${privacyNotice}${classPicker}${dataError?`<p class="access-note access-error" role="alert">${esc(dataError)}</p>`:''}${dataLoading?'<p class="access-note" role="status">승인된 기록을 불러오고 있어요.</p>':''}${role==="student"&&page==="chat"?renderChat(chat.state,{activity:true,referencePanel:renderResearch(research.state,researchContext())}):role==="student"&&page==="settings"?renderAiConsentSettings(consent)+renderLearningConsent(worksheets.state):page==='worksheets'&&['teacher','student'].includes(role)?renderLearningWorksheets(worksheets.state):isAdmin?(adminDirectoryDenied?renderAdminAccessDenied():renderAdmin(session.user,admin.state,renderAdminUserManagement())+renderResearchAdmin(researchAdmin.state)):dataLoading?'<section class="panel empty-state"><h1>기록을 준비하고 있어요</h1><p class="muted">인증된 사용자와 승인된 학급 정보를 확인하고 있어요.</p></section>':isTeacher&&!repository?.classId?'<section class="panel empty-state"><h1>승인된 학급이 없어요</h1><p class="muted">관리자에게 교사 배정을 요청해 주세요. 다른 학급의 기록에는 접근할 수 없습니다.</p></section>':isTeacher?teacherContent:renderStudent({page,records,draft,recordId:id,recordFilter,recordQuery,studentId:session.user.uid,studentName:profileName,assignment,canShare:Boolean(repository?.canShare),error:draftError,assistContent:page==='assist'?renderChat(chat.state,{embedded:true,availableExpressionContext:availableExpressionContext(),referencePanel:renderResearch(research.state)}):'',returnToReview:returningToReview,photoAnalysis:photoAnalysis.state,photoConsent:consent.photo,researchContent:renderResearch(research.state,researchContext()),chatCompleted})}</main>${renderAppFooter({role,accountLabel:isAdmin?"운영자":isTeacher?"교사":"학생",className,classNotice})}</div></div><dialog id="guide-dialog" aria-labelledby="guide-title"><form method="dialog"><button class="dialog-close button ghost small" aria-label="안내 닫기">${icon('close')}</button></form><span class="tiny-icon">${icon('leaf')}</span><h2 id="guide-title">내 마음의 주인은 나예요</h2><p>사진이나 색으로 감정을 단정하지 않아요. 나의 감정은 직접 선택하고 언제든 바꿀 수 있어요.</p><p>기록은 기본 비공개예요. 공유와 수행평가 제출은 각각 동의한 기록에만 적용되며, 두 항목을 모두 해제하면 현재 선택한 학급의 교사 화면에서 숨겨져요. 다른 학급의 동의는 학급을 바꿔 각각 확인해요.</p><p>감정의 종류나 긍정적인 정도로 점수를 매기지 않아요. 관찰하고 표현하며 돌아보는 과정을 함께 살펴봐요.</p><div class="principle-note"><strong>현재는 테스트 계정으로 이용해요.</strong><p>인증된 계정과 승인된 학급에 따라 접근을 제한합니다. 실제 학생 정보는 입력하지 마세요. 글·색·감정은 Firestore에 저장하며 사진 설명을 요청할 때 별도로 동의한 사진만 OpenAI로 보내요. 사진과 설명은 기록에 자동으로 저장되지 않아요. 사진 미리보기와 작성 중인 초안은 새로고침이나 로그아웃 시 사라집니다.</p></div></dialog>${renderActivityLeaveDialog({activity:activityPage,error:draftError})}</div>`;
   syncMutationLock();
+  if(activityLeaveTarget&&!mutationBusy)document.querySelector('#activity-leave-dialog')?.showModal();
   if(isAdmin&&!adminDirectoryDenied&&accountManagementAvailable()){
     syncAccountManagementDialog(accountManagement.state,{onCancel:()=>accountManagement.cancelConfirmation()});
     if(classManagementAvailable())syncClassManagementDialog(classManagement.state,{onCancel:()=>classManagement.cancelConfirmation()});
   }
   if (focusMain&&!mutationBusy) { document.querySelector('#main-content').focus({preventScroll:true}); window.scrollTo({top:0,behavior:'instant'}); }
 }
-function renderPreservingFocus() {
+function renderPreservingFocus({keepResearchForm=true}={}) {
+  // Keep an unchanged administrator editor through unrelated directory/class renders.
+  // A controller draft, target, busy transition or session change always uses the new view.
+  const researchForm=session.role==='admin'?document.querySelector('#research-admin-form'):null;
+  const researchDraft=researchAdmin.state.draft,researchTarget=researchAdmin.state.selectedId;
+  const preserveResearchForm=keepResearchForm&&!adminDirectoryDenied&&researchForm&&!researchForm.querySelector('fieldset')?.disabled;
   const active=document.activeElement;
   const id=active?.id;
   const position=active?.selectionStart;
@@ -241,11 +315,19 @@ function renderPreservingFocus() {
   const scrollTop=log?.scrollTop||0;
   const atBottom=!log||log.scrollHeight-log.clientHeight-scrollTop<32;
   render();
+  const nextResearchForm=session.role==='admin'?document.querySelector('#research-admin-form'):null;
+  if(preserveResearchForm&&nextResearchForm&&!nextResearchForm.querySelector('fieldset')?.disabled&&researchAdmin.state.draft===researchDraft&&researchAdmin.state.selectedId===researchTarget&&!researchAdmin.state.loading&&!researchAdmin.state.busy)nextResearchForm.replaceWith(researchForm);
   const nextLog=document.querySelector('#chat-messages');
   if(nextLog)nextLog.scrollTop=atBottom?nextLog.scrollHeight:scrollTop;
   const next=(id&&document.getElementById(id))||(id==='research-cancel'&&document.getElementById('research-search'));
   if(next) {next.focus({preventScroll:true}); if(typeof position==='number'&&typeof next.setSelectionRange==='function'&&['text','search','url','tel','password'].includes(next.type)) next.setSelectionRange(position,position);}
 }
+app.addEventListener('click',event=>{
+ const link=event.target.closest('a[href^="#/"]');
+ if(link&&!mutationBusy&&link.getAttribute('href')!==location.hash&&hasActivityChanges()){event.preventDefault();event.stopImmediatePropagation();requestActivityLeave(link.getAttribute('href'));}
+},true);
+app.addEventListener('cancel',event=>{if(event.target.id==='activity-leave-dialog'){event.preventDefault();activityLeaveTarget='';render();}},true);
+window.addEventListener('beforeunload',event=>{if(hasActivityChanges()){event.preventDefault();event.returnValue='';}});
 function persistenceMessage(persisted, success) { if(persisted)toast(success); }
 app.addEventListener('click',async event=>{
   if(mutationBusy&&event.target.closest('a[href^="#/"]')){event.preventDefault();toast('저장 중이에요. 완료될 때까지 잠시 기다려 주세요.');return;}
@@ -255,6 +337,11 @@ app.addEventListener('click',async event=>{
   const action=button.dataset.action;
   if(action==='logout'){await endSession();return;}
   if(mutationBusy){event.preventDefault();toast('저장 중이에요. 완료될 때까지 잠시 기다려 주세요.');return;}
+  if(action==='activity-home'){requestActivityLeave();return;}
+  if(action==='activity-chat-finish'){if(chat.state.draft.trim()){requestActivityLeave();}else finishChatActivity();return;}
+  if(action==='activity-leave-cancel'){activityLeaveTarget='';render();return;}
+  if(action==='activity-leave-discard'){discardActivity();return;}
+  if(action==='activity-leave-save'){saveLeavingActivity();return;}
   if(action==='google-login'){await submitGoogleLogin();return;}
   if(action==='google-link'){await connectGoogleAccount();return;}
   if(action==='student-start'){if(!providerBusy)await studentStart.start();return;}
@@ -299,11 +386,13 @@ app.addEventListener('click',async event=>{
     if(action==='admin-verify')await admin.verify(button.dataset.uid);
   }
   if(!session.user || !session.role || mutationBusy)return;
-  if(action==='research-toggle'&&session.role==='student'&&['chat','assist'].includes(route().page)){research.toggle();return;}
-   if(action==='research-cancel'&&session.role==='student'&&['chat','assist'].includes(route().page)){research.cancel();return;}
+  if(action.startsWith('worksheet-')){await worksheets.click(action,button);return;}
+  if(action==='research-toggle'&&session.role==='student'&&isStudentActivity(currentActivityPage())){toggleActivityResearch(research,researchContext());return;}
+   if(action==='research-cancel'&&session.role==='student'&&isStudentActivity(currentActivityPage())){research.cancel();return;}
   if(action==='dismiss-consent-notice'&&session.role==='student'){aiConsent.markNoticeRead();renderPreservingFocus();return;}
   if(action==='finish-without-record'&&session.role==='student'&&route().page==='review'){finishDraft();chat.reset(false,{keepConsent:true});go('/student/home');return;}
   if(session.role==='student'&&route().page==='photo'){
+    if(action==='write-photo-description'){photoAnalysis.writeDescription();return;}
     if(action==='analyze-photo'){
       if(!photoBusy&&aiConsent.state.photo){photoAnalysis.setConsent(true);await photoAnalysis.analyze(draft.photo);}
       return;
@@ -312,15 +401,15 @@ app.addEventListener('click',async event=>{
     if(action==='edit-photo-description'){invalidateDraftChatContext();photoAnalysis.edit();return;}
     if(action==='clear-photo-description'){invalidateDraftChatContext();photoAnalysis.clear();return;}
     if(action==='skip-photo-analysis'){
-      discardPhotoLoad();resetPhotoAnalysis();advanceStudent('write');
+      resetPhotoAnalysis();render();
       return;
     }
   }
-  if(action==='chat-reset'){research.reset({keepConsent:true});hasDraftChatContext=false;chat.reset(false,{keepConsent:true});return;}
-  if(action==='chat-end'){research.reset({keepConsent:true});hasDraftChatContext=false;chat.reset(true,{keepConsent:true});return;}
+  if(action==='chat-reset'){activityChatRequest++;chatCompleted=false;research.reset({keepConsent:true});hasDraftChatContext=false;chat.reset(false,{keepConsent:true});return;}
+  if(action==='chat-end'){finishChatActivity();return;}
   if(action==='chat-cancel'){chat.cancel();return;}
   const restoreSelectionFocus=()=>{const next=Array.from(app.querySelectorAll('[data-action]')).find(node=>node.dataset.action===action&&node.dataset.color===button.dataset.color&&node.dataset.emotion===button.dataset.emotion&&node.dataset.id===button.dataset.id);next?.focus({preventScroll:true});};
-  if(action==='start') {finishDraft();chat.reset(false,{keepConsent:true});go('/student/color');}
+  if(action==='start') {requestActivityLeave();}
   if(action==='view-record')go(`/student/record/${button.dataset.id}`);
   if(action==='delete-record'){
     const record=visibleRecords().find(item=>item.id===button.dataset.id&&item.studentId===session.user.uid&&!item.temporary);
@@ -329,27 +418,29 @@ app.addEventListener('click',async event=>{
     document.querySelector('#record-delete-dialog')?.showModal();return;
   }
   if(action==='cancel-record-delete'){document.querySelector('#record-delete-dialog')?.close();return;}
-  if(action==='edit-record') {const record=visibleRecords().find(r=>r.id===button.dataset.id&&r.studentId===session.user.uid);if(record){resetPhotoAnalysis(true);draft=structuredClone(record);returningToReview=true;draftError='';go('/student/write');}}
+  if(action==='edit-record') {const record=visibleRecords().find(r=>r.id===button.dataset.id&&r.studentId===session.user.uid);if(record){const page=['color','emotion','photo','write'].includes(button.dataset.page)?button.dataset.page:record.temporary?'photo':'write';go('/student/'+page+'/'+encodeURIComponent(record.id));}}
   if(action==='select-color') {invalidateDraftChatContext();draft.color=button.dataset.color;draft.colorName=button.dataset.name;render();restoreSelectionFocus();}
   if(action==='toggle-emotion') {invalidateDraftChatContext();const label=button.dataset.emotion; if(draft.emotions.includes(label))draft.emotions=draft.emotions.filter(x=>x!==label);else if(draft.emotions.length<7)draft.emotions.push(label);else toast('감정은 최대 7개까지 담을 수 있어요.');render();restoreSelectionFocus();}
   if(action==='add-emotion') {const input=document.querySelector('#custom-emotion');const label=input.value.trim();if(!label)return toast('내 마음을 표현하는 말을 적어 주세요.');if(!draft.emotions.includes(label)&&draft.emotions.length<7){invalidateDraftChatContext();draft.emotions.push(label);}else if(draft.emotions.length>=7)return toast('감정은 최대 7개까지 담을 수 있어요.');render();document.querySelector('#custom-emotion')?.focus();}
   if(action==='clear-color'){invalidateDraftChatContext();draft.color='';draft.colorName='';render();}
-  if(action==='next-color')advanceStudent('emotion');
-  if(action==='next-emotion')advanceStudent('photo');
-  if(action==='next-photo'){discardPhotoLoad();if(!photoAnalysis.confirmedDescription)resetPhotoAnalysis();advanceStudent('write');}
-  if(action==='skip-assist'){returningToReview=false;draftError='';go('/student/review');}
-  if(action==='review-edit'&&STUDENT_FLOW_PAGES.includes(button.dataset.page)){returningToReview=true;draftError='';go('/student/'+button.dataset.page);}
+  if(['next-color','next-emotion','next-photo'].includes(action))document.querySelector('#journal-save-form')?.requestSubmit();
+  if(action==='skip-assist'){finishChatActivity();}
+  if(action==='review-edit'&&STUDENT_FLOW_PAGES.includes(button.dataset.page)){requestActivityLeave('#/student/'+button.dataset.page);}
   if(action==='remove-photo') {resetPhotoAnalysis();discardPhotoLoad();photoRequest++;photoBusy=false;draft.photo='';draft.photoName='';render();}
   if(action==='select-record') {teacherSelected=button.dataset.id;render();restoreSelectionFocus();}
+  if(action==='teacher-dashboard-home'&&session.role==='teacher'){teacherSelected='';teacherDashboard.studentId='';go('/teacher/overview');return;}
+  if(action==='teacher-select-student'&&session.role==='teacher'&&repository?.students.some(student=>student.id===button.dataset.studentId)){teacherSelected='';teacherDashboard.studentId=button.dataset.studentId;go('/teacher/student/'+encodeURIComponent(button.dataset.studentId));return;}
   if(action==='guide')document.querySelector('#guide-dialog').showModal();
 
 
 
 });
 app.addEventListener('input',event=>{
+  if(worksheets.input(event))return;
   const target=event.target;
   if(session.role==='admin'&&target.id==='admin-directory-search'){adminDirectory.setQuery(target.value);return;}
-  if(target.id==='chat-input'){chat.setDraft(target.value);document.querySelector('#chat-count').textContent=target.value.length;}
+  if(target.id==='color-meaning'){draft.colorName=target.value;return;}
+  if(target.id==='chat-input'){chatCompleted=false;chat.setDraft(target.value);document.querySelector('#chat-count').textContent=target.value.length;}
   if(target.id==='photo-description'){photoAnalysis.setDescription(target.value);return;}
   if(target.id==='journal-title')draft.title=target.value;
   if(target.id==='journal-body') {if(draft.body!==target.value)invalidateDraftChatContext();draft.body=target.value;document.querySelector('#body-count').textContent=target.value.length;}
@@ -358,6 +449,7 @@ app.addEventListener('input',event=>{
   if(target.id==='teacher-feedback')feedbackDrafts.set(target.closest('form').dataset.id,target.value);
 });
 app.addEventListener('change',async event=>{
+  if(await worksheets.change(event))return;
   const target=event.target;
   if(session.role==='admin'){
     if(accountManagementAvailable()&&!adminDirectoryDenied){
@@ -383,7 +475,7 @@ app.addEventListener('change',async event=>{
     chat.setExpressionContext(next);
     return;
   }
-  if(session.role==='student'&&['chat','assist'].includes(route().page)){
+  if(session.role==='student'&&isStudentActivity(currentActivityPage())){
     if(target.id==='research-topic'){research.setTopic(target.value);return;}
     if(target.id==='research-consent'){research.setConsent(target.checked);return;}
   }
@@ -395,9 +487,11 @@ app.addEventListener('change',async event=>{
     return;
   }
   if(session.role==='student'&&route().page==='settings'&&target.dataset.aiConsent){changeAiConsent(target.dataset.aiConsent,target.checked);return;}
-  if(target.id==='class-selector'){if(mutationBusy){target.value=repository.classId;return;}resetPhotoAnalysis(true);chat.reset(false,{keepConsent:true});draft=newDraft();photoPreviews.clear();photoRequest++;photoBusy=false;feedbackDrafts.clear();teacherSelected='';dataError='';try{await repository.selectClass(target.value);render();}catch{dataError='승인된 학급을 불러올 수 없어요.';render();}return;}
+  if(target.id==='class-selector'){if(hasActivityChanges()){target.value=repository.classId;requestActivityLeave();return;}if(mutationBusy){target.value=repository.classId;return;}resetPhotoAnalysis(true);chat.reset(false,{keepConsent:true});draft=newDraft();photoPreviews.clear();photoRequest++;photoBusy=false;feedbackDrafts.clear();teacherSelected='';teacherDashboard.studentId='';teacherQuery='';teacherFilter='all';dataError='';try{await repository.selectClass(target.value);render();}catch{dataError='승인된 학급을 불러올 수 없어요.';render();}return;}
   if(target.id==='custom-color') {invalidateDraftChatContext();draft.color=target.value.toUpperCase();draft.colorName='내가 만든 색';render();}
   if(target.id==='teacher-filter') {teacherFilter=target.value;render();}
+  if(session.role==='teacher'&&target.id==='teacher-period'&&['day','week','month'].includes(target.value)){teacherDashboard.period=target.value;teacherSelected='';renderPreservingFocus();}
+  if(session.role==='teacher'&&target.id==='teacher-date'){if(/^\d{4}-\d{2}-\d{2}$/.test(target.value)){teacherDashboard.anchor=target.value;teacherSelected='';}renderPreservingFocus();}
   if(target.id==='record-filter') {recordFilter=target.value;render();}
   if(target.id==='photo-file'||target.id==='camera-file') {const file=target.files?.[0];target.value='';if(file)loadPhoto(file);}
 });
@@ -421,8 +515,8 @@ app.addEventListener('submit',async event=>{
   if(form.id==='admin-directory-search-form'){event.preventDefault();if(session.role==='admin'&&!adminDirectory.state.loading)await adminDirectory.load({page:1});return;}
   if(form.id==='research-search-form'){
     event.preventDefault();
-    if(session.role==='student'&&['chat','assist'].includes(route().page)){
-      const pending=research.search();
+    if(session.role==='student'&&isStudentActivity(currentActivityPage())){
+      const pending=searchActivityResearch(research,researchContext());
       if(research.state.busy)document.querySelector('#research-cancel')?.focus({preventScroll:true});
       await pending;
     }
@@ -435,19 +529,23 @@ app.addEventListener('submit',async event=>{
   }
   if(form.id==='chat-form'){
     event.preventDefault();if(session.role!=='student')return;
+    const chatSessionVersion=sessionVersion,chatSessionUid=session.user?.uid,chatRequest=++activityChatRequest;
     chat.setConsent(aiConsent.state.text);
+    const previousTurns=chat.state.turns;chatCompleted=false;
     const pending=chat.send();
     document.querySelector('#chat-input')?.focus({preventScroll:true});
     await pending;
-    if(chat.state.ended){research.reset({keepConsent:true,notify:true});hasDraftChatContext=false;}
+    if(chatRequest!==activityChatRequest||chatSessionVersion!==sessionVersion||session.role!=='student'||session.user?.uid!==chatSessionUid)return;
+    if(chat.state.ended){chatCompleted=previousTurns>0;research.reset({keepConsent:true,notify:true});hasDraftChatContext=false;finishDraft();navigateActivity('#/student/home');}
     return;
   }
   if(form.id==='approval-form'){event.preventDefault();if(session.role==='admin'){await admin.approve();if(session.role==='admin'&&!admin.state.error)await adminDirectory.load({refresh:true});}return;}
   if(form.id==='login-form'){event.preventDefault();await submitLogin(form);return;}
   if(form.id==='journal-form'){
     event.preventDefault();if(!session.user||session.role!=='student')return;
-    advanceStudent('assist');return;
+    document.querySelector('#journal-save-form')?.requestSubmit();return;
   }
+  if(form.id.startsWith('worksheet-')){event.preventDefault();if(session.user&&repository&&!mutationBusy)await worksheets.submit(form);return;}
   if(!['journal-save-form','sharing-form','feedback-form','record-delete-form'].includes(form.id))return;
   event.preventDefault();
   if(!session.user || !repository || mutationBusy)return;
@@ -459,15 +557,27 @@ app.addEventListener('submit',async event=>{
   const submitButton=form.querySelector('button[type=submit]');if(submitButton)submitButton.disabled=true;
   try {
     if(form.id==='journal-save-form') {
-      const validation=validateDraft(draft);
+      const kind=activityPage||form.dataset.activity||'write';
+      const removingPhoto=kind==='photo'&&draft.id&&!draft.photo;
+      const validation=removingPhoto?'':validateActivity(draft,kind);
       if(validation){draftError=validation;renderPreservingFocus();return;}
+      if(photoBusy){draftError='사진을 준비한 뒤 다시 보관해 주세요.';renderPreservingFocus();return;}
       const savedDraft=structuredClone(draft);
+      if(kind==='photo'){
+        const existing=repository.records.find(record=>record.id===savedDraft.id&&record.studentId===session.user.uid);
+        const id=savedDraft.id||crypto.randomUUID();
+        if(existing){if(savedDraft.photo)photoPreviews.set(id,savedDraft.photo);else photoPreviews.delete(id);}
+        else if(savedDraft.photo)temporaryRecords.set(id,{...newDraft(),id,studentId:session.user.uid,photo:savedDraft.photo,temporary:true,shared:false,submitted:false,feedback:''});
+        else temporaryRecords.delete(id);
+        if(photoAnalysis.confirmedDescription&&savedDraft.photo)photoDescriptions.set(id,photoAnalysis.confirmedDescription);else photoDescriptions.delete(id);
+        finishDraft();navigateActivity('#/student/home');toast('사진은 이 탭에만 보관해요. 새로고침하면 사라져요.');return;
+      }
       if(!hasPersistentContent(savedDraft)){
         if(savedDraft.id&&!savedDraft.temporary)return;
         const id=savedDraft.id||crypto.randomUUID();
         temporaryRecords.set(id,{...savedDraft,id,studentId:session.user.uid,temporary:true,shared:false,submitted:false,feedback:''});
         finishDraft();
-        go('/student/record/'+id);
+        navigateActivity('#/student/home');
         toast('이 탭에서만 사진을 볼 수 있어요.');
         return;
       }
@@ -476,7 +586,7 @@ app.addEventListener('submit',async event=>{
       if(savedDraft.temporary)temporaryRecords.delete(savedDraft.id);
       if(savedDraft.photo)photoPreviews.set(result.record.id,savedDraft.photo);else photoPreviews.delete(result.record.id);
       finishDraft();
-      go('/student/record/'+result.record.id);
+      navigateActivity('#/student/home');
       persistenceMessage(result.persisted,'나만 볼 수 있는 기록으로 저장했어요.');
     }
     if(form.id==='sharing-form') {
@@ -494,7 +604,7 @@ app.addEventListener('submit',async event=>{
       if(version!==sessionVersion)return;
       await repository.refresh();
       if(version!==sessionVersion)return;
-      photoPreviews.delete(recordId);temporaryRecords.delete(recordId);feedbackDrafts.delete(recordId);
+      photoPreviews.delete(recordId);photoDescriptions.delete(recordId);temporaryRecords.delete(recordId);feedbackDrafts.delete(recordId);
       if(draft.id===recordId)finishDraft();
       savingRoute='';go('/student/records');toast('개인 기록을 삭제했어요. 삭제한 기록은 복구할 수 없어요.');
     }
@@ -516,10 +626,9 @@ async function loadPhoto(file){
  catch(error){if(draft===targetDraft&&request===photoRequest)toast(error.message);}
  finally{if(request===photoRequest){photoBusy=false;photoLoadAbort=null;}}
 }
-function advanceStudent(page){draftError='';if(returningToReview){returningToReview=false;go('/student/review');}else go('/student/'+page);}
 
 document.querySelector('.skip-link').addEventListener('click',event=>{event.preventDefault();document.querySelector('#main-content').focus();});
-window.addEventListener('hashchange',()=>{if(mutationBusy&&savingRoute&&location.hash!==savingRoute){history.replaceState(null,'',savingRoute);toast('저장 중에는 현재 화면에서 기다려 주세요.');return;}const page=route().page;if(page!=='photo'){discardPhotoLoad();photoAnalysis.cancel({notify:false});}if(page!=='assist')invalidateDraftChatContext();research.reset({keepConsent:true});if(!['chat','assist'].includes(page))chat.cancel();render(true);});
+window.addEventListener('hashchange',()=>{if(mutationBusy&&savingRoute&&location.hash!==savingRoute){history.replaceState(null,'',savingRoute);toast('저장 중에는 현재 화면에서 기다려 주세요.');return;}if(!activityGuardBypass&&activityLastHash&&location.hash!==activityLastHash&&hasActivityChanges()){const target=location.hash;history.replaceState(null,'',activityLastHash);activityLeaveTarget=target;render();return;}activityGuardBypass=false;const page=route().page;if(page!=='photo'){discardPhotoLoad();photoAnalysis.cancel({notify:false});}if(page!=='assist')invalidateDraftChatContext();research.reset({keepConsent:true});if(!['chat','assist'].includes(page))chat.cancel();render(true);});
 
 if(!location.hash)history.replaceState(null,'','#/student/home');
 render();
@@ -544,11 +653,12 @@ function clearSessionData() {
   resetPhotoAnalysis(true);
   chat.reset();
   aiConsent.bind(null);
-  temporaryRecords.clear();
+  temporaryRecords.clear();photoDescriptions.clear();chatCompleted=false;chatCompletedAtEntry=false;activityKey='';activityPage='';activityBase='';activityLastHash='';activityLeaveTarget='';activityGuardBypass=false;
   repository?.stop();repository=null;
   draft=newDraft();returningToReview=false;draftError='';photoRequest++;photoBusy=false;
   photoPreviews.clear();feedbackDrafts.clear();
-  teacherSelected='';teacherFilter='all';teacherQuery='';recordFilter='all';recordQuery='';
+  worksheets.reset();
+  teacherSelected='';teacherFilter='all';teacherQuery='';teacherDashboard={period:'week',anchor:dateKey(),studentId:''};recordFilter='all';recordQuery='';
   dataError='';dataLoading=false;mutationBusy=false;savingRoute='';
 }
 async function acceptSession(next) {
@@ -630,4 +740,4 @@ try {
   else render();
 } catch { firebase={status:'error'};render(); }
 window.addEventListener('offline',()=>{if(session.role==='teacher'){dataError='서버 연결이 끊겨 기록을 숨겼어요. 연결이 복원되면 권한을 다시 확인해요.';repository?.suspend();render();}});
-window.addEventListener('online',()=>{if(session.role==='teacher'&&repository){dataError='';repository.refresh().catch(error=>{dataError=dataErrorMessage(error);render();});}});
+window.addEventListener('online',()=>{if(session.role==='teacher'&&repository){const current=repository,version=sessionVersion;current.refresh({resumeNetwork:true}).then(refreshed=>{if(refreshed===true&&current===repository&&version===sessionVersion&&navigator.onLine){dataError='';render();}}).catch(error=>{if(current===repository&&version===sessionVersion){dataError=dataErrorMessage(error);render();}});}});

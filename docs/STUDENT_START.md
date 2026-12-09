@@ -86,19 +86,19 @@ Netlify 서버용 FIREBASE_PROJECT_ID/FIREBASE_CLIENT_EMAIL/FIREBASE_PRIVATE_KEY
 
 ## 동생 계정 실제 승인 및 다시 로그인
 
-프로젝트 mind-color-webapp과 기존 운영자 admin 역할을 변경 직전 다시 확인했습니다. 사용자 최종 승인 대상은 UID `f6XOnNinnBPKQnG2sr7VytXwMGo2`, 마스킹 이메일 `l***@gmail.com` 한 명입니다. 기존 claims를 보존해 role: student로 등록했으며 서버 재조회와 승인 이력 검증 모두 성공했습니다. 학급은 배정하지 않았습니다.
+프로젝트 mind-color-webapp과 기존 운영자 admin 역할을 변경 직전 다시 확인했습니다. 사용자 최종 승인 대상은 UID `[REDACTED_ACCOUNT_ID]`, 마스킹 이메일 `l***@gmail.com` 한 명입니다. 기존 claims를 보존해 role: student로 등록했으며 서버 재조회와 승인 이력 검증 모두 성공했습니다. 학급은 배정하지 않았습니다.
 
 실행한 변경 명령(이미 성공했으므로 재실행하지 않음):
 
 ```powershell
-npm.cmd run users:approve -- --uid f6XOnNinnBPKQnG2sr7VytXwMGo2 --role student --confirm-uid f6XOnNinnBPKQnG2sr7VytXwMGo2 --review ca838941b21bc097337e384e4a49b389dbe6d088848c92770dc7ff2c935cd648
+npm.cmd run users:approve -- --uid [REDACTED_ACCOUNT_ID] --role student --confirm-uid [REDACTED_ACCOUNT_ID] --review ca838941b21bc097337e384e4a49b389dbe6d088848c92770dc7ff2c935cd648
 ```
 
 이어서 실제 실행한 검증 명령은 모두 성공했습니다.
 
 ```powershell
-npm.cmd run users:inspect -- --uid f6XOnNinnBPKQnG2sr7VytXwMGo2
-npm.cmd run users:verify -- --uid f6XOnNinnBPKQnG2sr7VytXwMGo2
+npm.cmd run users:inspect -- --uid [REDACTED_ACCOUNT_ID]
+npm.cmd run users:verify -- --uid [REDACTED_ACCOUNT_ID]
 ```
 
 1. 운영 사이트를 Ctrl+Shift+R로 새로고침합니다. Netlify 비공개 보호가 표시되면 기존 소유자 접근 방식으로 접속합니다.

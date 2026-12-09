@@ -160,6 +160,22 @@ service cloud.firestore {
     allow delete: if false;
    }
   }
+  // Learning authoring, originals, evidence, plans and review never become
+  // browser-readable, including for administrators. Only the trusted endpoint
+  // can recheck current Auth claims, membership, consent and approved versions.
+  match /learningWorksheets/{wid} { allow read, write: if false; }
+  match /learningWorksheetAssets/{aid} { allow read, write: if false; }
+  match /learningWorksheetOperations/{oid} { allow read, write: if false; }
+  match /learningConsents/{uid}/classes/{cid} {
+   allow get, list: if student() && request.auth.uid == uid && sm(cid);
+   allow write: if false;
+  }
+  match /learningDeliveries/{uid}/items/{did} {
+   allow get, list: if student() && request.auth.uid == uid
+    && resource.data.studentUid == uid && resource.data.active == true
+    && sm(resource.data.classId);
+   allow write: if false;
+  }
   match /{document=**} { allow read, write: if false; }
  }
 }
