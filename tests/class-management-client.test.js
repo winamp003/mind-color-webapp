@@ -177,3 +177,14 @@ test('class details expose explicit teacher/student assignment actions and only 
  controller.startEdit();const html=renderClassManagement(controller.state);
  assert.equal([...html.matchAll(/id="class-change-reason"/g)].length,1);
 });
+
+test('assignment shortcuts reset a previous removal or move intent before choosing the role',()=>{
+ for(const role of ['teacher','student']){
+  const handlers={},calls=[],state={reason:''};
+  const root={addEventListener:(event,fn)=>handlers[event]=fn,removeEventListener(){},contains:()=>true,querySelector:()=>({focus(){},scrollIntoView(){}})};
+  const controller={state,setMembershipMode:mode=>calls.push(['mode',mode]),setCandidateRole:value=>calls.push(['role',value]),setReason:value=>{state.reason=value;},searchCandidates:()=>calls.push(['search'])};
+  bindClassManagement(root,controller);
+  handlers.click({target:{closest:()=>({dataset:{action:'class-assign-'+role}})},preventDefault(){}});
+  assert.deepEqual(calls,[['mode','assign'],['role',role],['search']]);
+ }
+});
