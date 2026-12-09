@@ -1,7 +1,7 @@
 {
-  "stage": "production-release-submission",
-  "developmentStatus": "production-build-passed-release-in-progress",
-  "currentTask": "최종 운영 배포 및 대학원 과제 제출 결과물 완성",
+  "stage": "production-release-submission-completed",
+  "developmentStatus": "production-published-real-ai-e2e-verified",
+  "currentTask": "운영 배포 및 대학원 과제 제출 완료",
   "f1Progress": {
     "beforeBackup": "mind-color-f1-ai-quality-before-20261205-091502-903-KST-6ef6b2",
     "authorization": {
@@ -226,29 +226,42 @@
   },
   "testEvidence": [
     {
-      "path": "test-results/learning-generation-fix-20261209/evidence-unit/summary.json",
-      "counts": {
-        "unit": 38,
-        "total": 38
-      }
-    },
-    {
-      "path": "test-results/learning-generation-fix-20261209/evidence-browser/summary.json",
+      "path": "test-results/production-release-20261209/evidence-operating-browser/summary.json",
       "counts": {
         "browser": 1,
         "total": 1
       }
     },
     {
-      "path": "test-results/learning-generation-fix-20261209/evidence-production-browser/summary.json",
+      "path": "test-results/production-release-20261209/evidence-operating-google/summary.json",
       "counts": {
         "browser": 1,
         "total": 1
       }
     },
     {
-      "path": "test-results/learning-generation-fix-20261209/evidence-build/summary.json",
+      "path": "test-results/production-release-20261209/evidence-operating-build/summary.json",
       "counts": {}
+    },
+    {
+      "path": "test-results/production-release-20261209/evidence-rules-reused/summary.json",
+      "counts": {
+        "rules": 41
+      }
+    },
+    {
+      "path": "test-results/production-release-20261209/token-fix/summary.json",
+      "counts": {
+        "unit": 21,
+        "total": 21
+      }
+    },
+    {
+      "path": "test-results/netlify-pdf-font-bundle/summary.json",
+      "counts": {
+        "unit": 7,
+        "total": 7
+      }
     }
   ],
   "additionalBrowserValidation": {
@@ -417,17 +430,17 @@
   },
   "currentBuild": {
     "status": "passed",
-    "path": "test-results/learning-live-connection/build-20261208T221157Z/summary.json",
-    "outDir": "test-results\\learning-live-connection\\build-20261208T221157Z\\site",
-    "productionAssetBrowser": "passed",
-    "productionDeployed": false
+    "productionDeployed": true,
+    "productionDeployId": "6b18c8f6b5bc5b7aea9ea959",
+    "productionCommit": "a730eeab6498285714ee3444df7a6853622104cd",
+    "tokenFixTests": 21,
+    "pdfTests": 7
   },
   "backups": {
     "base": "C:/Dev/mind-color-backups",
     "policy": "one final backup only this task",
-    "before": "prior backups preserved; no repeated checkpoint backup",
-    "finalSelector": "mind-color-generation-fix-completed-*",
-    "independentEvidence": "test-results/learning-generation-fix-20261209/independent-backup/summary.json"
+    "finalSelector": "mind-color-production-submission-completed-*",
+    "independentEvidence": "test-results/production-release-20261209/independent-backup/summary.json"
   },
   "previousPhase3": {
     "applicationRegression": {
@@ -3881,6 +3894,61 @@
     "rulesServerVerified": true,
     "buildPassed": true,
     "integrationStatus": "pending",
-    "finalBackup": "pending-after-completion"
+    "finalBackup": "one final backup after all work; see backups.finalSelector",
+    "status": "passed",
+    "report": "docs/PRODUCTION_SUBMISSION_20261209.md",
+    "deployId": "6b18c8f6b5bc5b7aea9ea959",
+    "commit": "a730eeab6498285714ee3444df7a6853622104cd",
+    "state": "ready",
+    "publishedAt": "2026-12-09T03:21:01.162Z",
+    "activeDeployMatches": true,
+    "automaticBuildsEnabled": true,
+    "httpStatus": 200,
+    "indexHasExpectedTitle": true,
+    "productionBuildPassed": true,
+    "apiUsageBudgetUsd": 0.2,
+    "googleOAuth": "passed separately through native Chrome",
+    "syntheticTeacherStudentFlow": "passed",
+    "searchCalls": 1,
+    "generationCalls": 1,
+    "pdfSha256": "4c683f47d6c2313a31f6dfb58428a4dc71b8847d0196b29fbd3ff229039b2366",
+    "cost": {
+      "currency": "USD",
+      "productionSearchCalls": 1,
+      "productionGenerationCalls": 1,
+      "unnecessaryCallsAfterSuccess": 0,
+      "generationInputTokens": 2784,
+      "generationOutputTokens": 64,
+      "generationCacheWrite30mInputTokens": 2781,
+      "confirmedGenerationCostUsd": 0.000379925,
+      "searchTokenUsage": null,
+      "searchUsageStatus": "response cancelled before observation; verified persisted results reused; no repeat search",
+      "searchReservationUpperUsd": 0.008,
+      "conservativeUpperUsd": 0.008379925,
+      "totalReservedUsd": 0.024,
+      "authorizedProductionLimitUsd": 0.2,
+      "newStoreIndexedBytes": 11683,
+      "store30DayUpperUsd": 0.000032641924917697906,
+      "approvedStore30DayLimitUsd": 0.05,
+      "pricingCheckedAt": "2026-12-09T04:07:43.180Z",
+      "pricingSources": [
+        "https://developers.openai.com/api/docs/models/gpt-6-luna",
+        "https://developers.openai.com/api/docs/pricing"
+      ],
+      "basis": "response usage x official standard prices; not final invoice",
+      "withinApprovedLimits": true
+    },
+    "submissionFolder": "output/submission-20261209",
+    "newTestCounts": {
+      "targeted": 21,
+      "pdf": 7
+    },
+    "oldFull765Rerun": false,
+    "remaining": [
+      "One synthetic learner and one actual generated instruction; education effectiveness untested",
+      "Search token usage not collected after original client cancellation; reserved upper bound used",
+      "Malik and Sargazi retrieved, not applied in this generation",
+      "Real-device camera untested; notification/help delivery disabled; no actual image generation API"
+    ]
   }
 }
