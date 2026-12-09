@@ -76,7 +76,11 @@ let photoBusy = false;
 let photoRequest = 0;
 let photoLoadAbort = null;
 const app = document.querySelector('#app');
-const worksheets=createLearningWorksheetController({getToken:async()=>{if(!session.user||!['teacher','student'].includes(session.role))throw Error('AUTH_REQUIRED');return session.user.getIdToken(true);},onChange:()=>{if(['worksheets','settings'].includes(route().page))renderPreservingFocus();}});
+// The SDK refreshes expired tokens automatically. Forcing every worksheet call
+// restarts live teacher snapshots and can cancel a valid request while sources
+// are temporarily unconfirmed. The server still verifies revocation, current
+// Auth role, class membership and consent on every request.
+const worksheets=createLearningWorksheetController({getToken:async()=>{if(!session.user||!['teacher','student'].includes(session.role))throw Error('AUTH_REQUIRED');return session.user.getIdToken();},onChange:()=>{if(['worksheets','settings'].includes(route().page))renderPreservingFocus();}});
 const getStudentToken=async()=>{
  if(!session.user||session.role!=='student')throw Error('학생 계정으로 로그인해 주세요.');
  return session.user.getIdToken(true);
