@@ -412,3 +412,12 @@ npm run build와 단위 테스트 103개가 통과했습니다. 실제 키처럼
 - 기존 소유자 관리자 세션에서 새 가상 학급 생성과 새 가상 학생/교사 각1명 배정을 실제 확인했다. 실제 계정의 역할·배정은 변경하지 않았으며 이후에도 사용자가 지정한 대상만 변경한다.
 - 누락된 classOperations(classId ASC, createdAt DESC) 인덱스는 기존 소유자 Console로 생성·READY 확인했다. Rules/IAM/비밀키/기존 학급·동의/감정 및 학습RAG는 변경하지 않았다.
 - 관련29건과 Build 및 운영 브라우저, membership/enrollment 일치, 비로그인401·학생/교사403, 완료 이력3건을 확인했다. 전체765건은 반복하지 않았다. 인계 docs/CLASS_MANAGEMENT_PRODUCTION_20261209.md, WORK_STATUS.classManagementProduction을 참조한다. 최종 백업1회와 독립SHA검증을 유지한다.
+
+
+## 관리자 한글 입력·학급 등록 UX 수정 (2026-12-09 최신)
+
+- 사용자 요청으로 새 학급 폼/미리보기를 버튼 바로 아래 배치하고 기본 사유·초점·취소를 제공했다. inputOnly 동기화와 composition 가드로 한글 조합 중 입력 노드를 보존하되 UID/역할/권한 거부·잠금은 즉시 반영한다.
+- 교사/학생 배정 바로가기는 assign 모드를 복원하며 기존 승인/역할·membership·동의 검증을 유지한다. 미배정 교사의 첫 enrollment는 기존 loadClass로 연다.
+- enrollment.classId 형식 불일치를 writer와 관리자 reader 하위호환으로 해결했다. 기존 운영 자료 일괄 수정 없이 현재 member/class 대조를 유지한다.
+- 최종 단위52/관련 Emulator18개 시나리오 및 최종 영향3건·Build 통과, 실제 운영 한글 학급 생성/가상 교사 배정/학생 명단·동의 경계/관리자 배정 표시 확인 완료. 실제 계정 배정은 지정된 대상만 변경하며 이번에는0건이다.
+- docs/CLASS_MANAGEMENT_UX_20261209.md와 WORK_STATUS.classManagementUx가 최신 인계다. 최종 백업1회·독립SHA를 수행한다.

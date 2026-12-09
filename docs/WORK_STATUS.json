@@ -1,7 +1,7 @@
 {
-  "stage": "production-class-management-completed",
+  "stage": "production-class-management-ux-completed",
   "developmentStatus": "production-published-real-ai-e2e-verified",
-  "currentTask": "운영 학급 관리 활성화 및 가상 학생·교사 배정 검증 완료",
+  "currentTask": "관리자 한글 입력·인라인 학급 등록·담당 교사 배정 편의 개선 완료",
   "f1Progress": {
     "beforeBackup": "mind-color-f1-ai-quality-before-20261205-091502-903-KST-6ef6b2",
     "authorization": {
@@ -268,6 +268,12 @@
       "counts": {
         "unit": 29
       }
+    },
+    {
+      "path": "test-results/class-management-ux-20261209/summary.json",
+      "counts": {
+        "unit": 52
+      }
     }
   ],
   "additionalBrowserValidation": {
@@ -445,7 +451,7 @@
   "backups": {
     "base": "C:/Dev/mind-color-backups",
     "policy": "one final backup only this task",
-    "finalSelector": "mind-color-class-management-production-completed-*",
+    "finalSelector": "mind-color-class-management-ux-completed-*",
     "independentEvidence": "test-results/production-release-20261209/independent-backup/summary.json"
   },
   "previousPhase3": {
@@ -4011,5 +4017,59 @@
     "openAiCalls": 0,
     "backup": "latest mind-color-class-management-production-completed-*; independent verification in ignored test-results",
     "updatedAt": "2026-12-09T07:29:36.396Z"
+  },
+  "classManagementUx": {
+    "date": "2026-12-09",
+    "status": "passed",
+    "report": "docs/CLASS_MANAGEMENT_UX_20261209.md",
+    "deployment": {
+      "id": "6b195fe01c230e46d79a7765",
+      "state": "ready",
+      "commit": "eafb51995494c2576164920da3c1f589aba8341a",
+      "publishedAt": "2026-12-09T14:04:57.924Z",
+      "url": "https://mindcolorwebapp.netlify.app"
+    },
+    "causes": [
+      "Every editor input replaced app.innerHTML and interrupted Korean composition.",
+      "Form/reason/preview followed the whole class list; missing reason silently disabled registration.",
+      "Directory required a redundant classId absent from legacy server-written enrollment mirrors.",
+      "A signed-in unassigned teacher did not open the first new enrollment."
+    ],
+    "changes": [
+      "Input-only draft synchronization and composition guard with immediate access-denial/locked-state rendering.",
+      "Form and preview immediately below new-class button; focus, default class-setup reason and cancel.",
+      "Teacher/student assignment shortcuts reset assignment mode and keep explicit confirmation.",
+      "First teacher enrollment loads through existing server-checked loadClass.",
+      "Enrollment writer includes canonical classId; directory accepts absent legacy field only after member/class cross-checks."
+    ],
+    "validation": {
+      "unitPassed": 52,
+      "unitFailed": 0,
+      "relatedEmulatorScenariosPassed": 18,
+      "finalAffectedEmulatorScenariosPassed": 3,
+      "productionRegistration": true,
+      "productionTeacherAssignment": true,
+      "productionTeacherRoster": true,
+      "productionDirectoryDisplay": true,
+      "viewports": [
+        360,
+        768,
+        1440
+      ],
+      "localBuildPassed": true
+    },
+    "syntheticProductionClass": {
+      "id": "class-6bde1de77ae32f572f7c92c0136bce0a",
+      "name": "한글 입력 검증 가상 학급",
+      "teacherCount": 1,
+      "studentCount": 0
+    },
+    "realAccountChanges": 0,
+    "userDraftPreserved": true,
+    "openAiCalls": 0,
+    "rulesChanges": 0,
+    "indexChanges": 0,
+    "backup": "latest independently verified mind-color-class-management-ux-completed-*",
+    "updatedAt": "2026-12-09T14:09:10.984Z"
   }
 }
