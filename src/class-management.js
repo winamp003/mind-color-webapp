@@ -53,7 +53,7 @@ const initial=()=>({classes:[],total:0,page:1,pageCount:1,listQuery:'',filters:{
  operations:[],historyLoading:false,historyError:'',historyLoaded:false});
 
 export function createClassManagementController({getToken,onChange=()=>{},onAccessDenied=()=>{},onApplied=()=>{},fetchImpl=fetch,makeRequestId=()=>globalThis.crypto.randomUUID()}){
- let epoch=0,pendingIntent=null;const jobs=new Map(),state=initial(),changed=()=>onChange(state);
+ let epoch=0,pendingIntent=null;const jobs=new Map(),state=initial(),changed=detail=>onChange(state,detail);
  function cancel(name){const job=jobs.get(name);if(job){job.controller.abort();jobs.delete(name);}}
  function invalidate(){state.preview=null;state.previewChange=null;state.confirming=false;state.requestId='';state.error='';state.notice='';pendingIntent=null;}
  const editable=()=>!state.busy&&!state.confirming&&!state.uncertain;
@@ -108,9 +108,10 @@ export function createClassManagementController({getToken,onChange=()=>{},onAcce
     const values=data.classes.map(classroom);if(values.some(value=>!value))throw Error();Object.assign(state,{classes:values,total:data.total,page:data.page,pageCount:data.pageCount});},'listError','listLoading');},
   selectClass(classId,{preserveResult=false}={}){if(!editable()||!uid(classId))return Promise.resolve(false);cancel('candidates');cancel('history');state.historyLoading=false;state.candidatesLoading=false;if(!preserveResult)invalidate();state.classroom=null;state.members=[];state.editor=null;state.candidates=[];state.selectedUids=[];state.operations=[];state.historyLoaded=false;
    return run('detail',{action:'detail',classId},data=>{const value=classroom(data.classroom);if(!value||value.id!==classId||!Array.isArray(data.members))throw Error();const members=data.members.map(person);if(members.some(item=>!item))throw Error();state.classroom=value;state.members=members;void api.loadHistory();},'detailError','detailLoading');},
-  startCreate(){if(!editable())return;cancel('detail');cancel('candidates');state.detailLoading=false;state.candidatesLoading=false;invalidate();state.classroom=null;state.members=[];state.candidates=[];state.selectedUids=[];state.editor={kind:'create',name:'',year:String(new Date().getFullYear()),grade:'',section:'',status:'active'};state.reason='';changed();},
+  startCreate(){if(!editable())return;cancel('detail');cancel('candidates');state.detailLoading=false;state.candidatesLoading=false;invalidate();state.classroom=null;state.members=[];state.candidates=[];state.selectedUids=[];state.editor={kind:'create',name:'',year:String(new Date().getFullYear()),grade:'',section:'',status:'active'};state.reason='class-setup';changed();},
+  cancelEditor(){if(!editable())return;invalidate();state.editor=null;state.reason='';changed();},
   startEdit(){if(!editable()||!state.classroom)return;invalidate();state.editor={kind:'update',name:state.classroom.name,year:state.classroom.year===null?'':String(state.classroom.year),grade:state.classroom.grade===null?'':String(state.classroom.grade),section:state.classroom.section,status:state.classroom.status};state.reason='';changed();},
-  setEditor(field,value){if(!editable()||!state.editor||!['name','year','grade','section','status'].includes(field))return;if(field==='status'&&!['active','inactive'].includes(value))return;invalidate();state.editor[field]=String(value||'').slice(0,field==='name'?80:20);changed();},
+  setEditor(field,value){if(!editable()||!state.editor||!['name','year','grade','section','status'].includes(field))return;if(field==='status'&&!['active','inactive'].includes(value))return;invalidate();state.editor[field]=String(value||'').slice(0,field==='name'?80:20);changed({inputOnly:true});},
   setReason(value){if(!editable())return;invalidate();state.reason=reasons.includes(value)?value:'';changed();},
   setCandidateQuery(value){state.candidateQuery=String(value||'').slice(0,120);},
   setCandidateRole(value){if(!editable()||!['student','teacher'].includes(value))return;cancel('candidates');state.candidatesLoading=false;invalidate();state.candidateRole=value;state.candidates=[];state.selectedUids=[];changed();},
@@ -141,12 +142,26 @@ export function bindClassManagement(root,controller){
   if(target.id==='class-editor-status')controller.setEditor('status',target.value);if(target.id==='class-change-reason')controller.setReason(target.value);
   if(target.id==='class-candidate-role')controller.setCandidateRole(target.value);if(target.id==='class-membership-mode')controller.setMembershipMode(target.value);if(target.id==='class-membership-source')controller.setFromClass(target.value);
   if(target.matches?.('[data-class-candidate]'))controller.toggleCandidate(target.dataset.classCandidate,target.checked);};
+ const assignRole=role=>{controller.setCandidateRole(role);if(!controller.state.reason)controller.setReason(role==='teacher'?'staff-change':'class-setup');void controller.searchCandidates();const field=root.querySelector('#class-candidate-query');field?.focus({preventScroll:true});field?.scrollIntoView({block:'nearest'});};
  const click=event=>{const button=event.target.closest?.('[data-action]');if(!button||!root.contains(button)||!button.dataset.action.startsWith('class-'))return;event.preventDefault();
-  const actions={'class-load':()=>controller.loadList({'page':1}),'class-select':()=>controller.selectClass(button.dataset.classId),'class-create':()=>controller.startCreate(),'class-edit':()=>controller.startEdit(),
+  const actions={'class-load':()=>controller.loadList({'page':1}),'class-select':()=>controller.selectClass(button.dataset.classId),'class-create':()=>{controller.startCreate();const field=root.querySelector('#class-editor-name');field?.focus({preventScroll:true});field?.scrollIntoView({block:'nearest'});},
+   'class-cancel-editor':()=>controller.cancelEditor(),'class-edit':()=>{controller.startEdit();const field=root.querySelector('#class-editor-name');field?.focus({preventScroll:true});field?.scrollIntoView({block:'nearest'});},
+   'class-assign-teacher':()=>assignRole('teacher'),'class-assign-student':()=>assignRole('student'),
    'class-prev':()=>controller.loadList({page:controller.state.page-1}),'class-next':()=>controller.loadList({page:controller.state.page+1}),'class-open-confirm':()=>controller.openConfirmation(),
    'class-cancel-confirm':()=>controller.cancelConfirmation(),'class-apply':()=>controller.apply(),'class-retry':()=>controller.retry(),'class-history':()=>controller.loadHistory(),'class-recover':()=>controller.recover(button.dataset.operationId)};void actions[button.dataset.action]?.();};
  const submit=event=>{const actions={'class-list-search-form':()=>controller.loadList({page:1}),'class-editor-form':()=>controller.previewClass(),'class-candidates-form':()=>controller.searchCandidates(),'class-membership-form':()=>controller.previewMembership()};if(actions[event.target.id]){event.preventDefault();void actions[event.target.id]();}};
  const cancel=event=>{if(event.target.id==='class-change-confirm-dialog'){event.preventDefault();controller.cancelConfirmation();}};
  root.addEventListener('input',input);root.addEventListener('change',change);root.addEventListener('click',click);root.addEventListener('submit',submit);root.addEventListener('cancel',cancel,true);
  return ()=>{root.removeEventListener('input',input);root.removeEventListener('change',change);root.removeEventListener('click',click);root.removeEventListener('submit',submit);root.removeEventListener('cancel',cancel,true);};
+}
+
+// Never detach a live Korean IME input for unrelated asynchronous renders.
+// Losing the authenticated administrator or entering a locked state still renders immediately.
+export function bindClassManagementComposition(root,{getIdentity,canDefer,onEnd,schedule=callback=>requestAnimationFrame(callback)}){
+ let target=null,identity='',pending=false;
+ const clear=()=>{target=null;identity='';pending=false;};
+ const start=event=>{if(event.target?.matches?.('input')&&event.target.closest?.('#class-management-section')){target=event.target;identity=getIdentity();pending=false;}};
+ const end=event=>{if(event.target!==target)return;const render=pending;clear();if(render)schedule(onEnd);};
+ root.addEventListener('compositionstart',start);root.addEventListener('compositionend',end);
+ return {deferRender(){if(target?.isConnected&&root.contains(target)&&identity&&identity===getIdentity()&&canDefer()){pending=true;return true;}clear();return false;},dispose(){clear();root.removeEventListener('compositionstart',start);root.removeEventListener('compositionend',end);}};
 }

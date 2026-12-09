@@ -337,3 +337,69 @@ for(const width of [360,768,1440])test('class edit confirmation supports keyboar
   await expect(dialog).not.toBeVisible();
  }
 });
+async function enterKoreanComposition(page,field,value,{interrupt=false}={}){
+ await field.focus();
+ await field.evaluate(node=>{window.__classImeInput=node;});
+ const cdp=await page.context().newCDPSession(page);
+ for(const text of ['ㅎ','하','한',value])await cdp.send('Input.imeSetComposition',{text,selectionStart:text.length,selectionEnd:text.length});
+ if(interrupt){
+  const response=page.waitForResponse(r=>r.url().endsWith(endpoint)&&r.request().postDataJSON()?.action==='history');
+  await page.locator('#class-history-reload').evaluate(button=>button.click());await response;
+ }
+ expect(await page.evaluate(()=>window.__classImeInput.isConnected&&window.__classImeInput===document.activeElement)).toBe(true);
+ await cdp.send('Input.insertText',{text:value});
+ await expect(field).toHaveValue(value);await cdp.detach();
+}
+
+for(const width of [360,768,1440])test('new class inline Korean IME registration and teacher assignment at '+width+'px',async({page,browser})=>{
+ await page.setViewportSize({width,height:1000});await login(page);
+ await page.locator('#class-create').focus();await page.keyboard.press('Enter');
+ const form=page.locator('#class-editor-form'),name=page.locator('#class-editor-name');
+ await expect(form).toBeVisible();await expect(name).toBeFocused();
+ expect(await form.evaluate(node=>Boolean(node.compareDocumentPosition(document.querySelector('#class-list-search-form'))&Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
+ await expect(page.locator('#class-change-reason')).toHaveValue('class-setup');
+ const title='신재생에너지 한글 학급 '+width;
+ await enterKoreanComposition(page,name,title,{interrupt:true});
+ await page.locator('#class-editor-grade').fill('10');
+ await enterKoreanComposition(page,page.locator('#class-editor-section'),'한글-'+width);
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+ await page.locator('#class-editor-preview').click();await expect(page.locator('#class-change-preview')).toBeVisible();
+ expect(await page.locator('#class-change-preview').evaluate(node=>Boolean(node.compareDocumentPosition(document.querySelector('#class-list-search-form'))&Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
+ await name.fill(title+' 수정');await expect(page.locator('#class-change-preview')).toHaveCount(0);
+ await page.locator('#class-editor-preview').click();await expect(page.locator('#class-open-confirm')).toBeEnabled();
+ await page.locator('#class-open-confirm').focus();await page.keyboard.press('Enter');
+ await expect(page.locator('#class-change-confirm-dialog')).toBeVisible();
+ await page.keyboard.press('Escape');await expect(page.locator('#class-change-confirm-dialog')).toHaveCount(0);
+ await page.locator('#class-open-confirm').click();
+ const pending=page.waitForResponse(r=>r.url().endsWith(endpoint)&&r.request().postDataJSON()?.action==='apply');
+ await page.locator('#class-change-apply').click();const applied=await pending;expect(applied.status()).toBe(200);
+ const data=await applied.json(),classId=data.operation.classId;generatedClasses.add(classId);
+ await expect(page.locator('#class-detail')).toContainText(title+' 수정');
+ expect((await db.doc('classes/'+classId).get()).data().name).toBe(title+' 수정');
+ if(width!==1440)return;
+ const context=await browser.newContext(),teacher=await context.newPage();
+ try{
+  await teacher.route('https://**/*',route=>route.abort('blockedbyclient'));
+  await teacher.goto('/#/login');await teacher.locator('#login-email').fill(account('teacher-new').email);await teacher.locator('#login-password').fill(process.env.MIND_COLOR_TEST_PASSWORD);await teacher.locator('#login-form button[type="submit"]').click();
+  await expect(teacher.locator('#main-content')).toContainText('승인된 학급이 없어요');
+ for(const [role,key] of [['teacher','teacher-new'],['student','teacher-invalid']]){
+  const who=account(key);await page.locator('[data-action="class-assign-'+role+'"]').click();
+  await expect(page.locator('#class-candidate-role')).toHaveValue(role);
+  await page.locator('#class-candidate-query').fill(who.email);
+  await expect(page.locator('#class-candidate-search')).toBeEnabled();
+  await page.locator('#class-candidate-search').click();
+  await page.locator('[data-class-candidate="'+who.uid+'"]').check();
+  await page.locator('#class-membership-preview').click();await expect(page.locator('#class-open-confirm')).toBeEnabled();
+  await page.locator('#class-open-confirm').click();
+  const saved=page.waitForResponse(r=>r.url().endsWith(endpoint)&&r.request().postDataJSON()?.action==='apply');
+  await page.locator('#class-change-apply').click();expect((await saved).status()).toBe(200);
+  await expect.poll(async()=>(await db.doc('users/'+who.uid+'/enrollments/'+classId).get()).data()?.status).toBe('active');
+  await expect(page.locator('#class-roster')).toContainText(who.displayName);
+ }
+  await expect(teacher.locator('#class-selector')).toHaveValue(classId);
+  await expect(teacher.locator('#teacher-student-list tr[data-student-id="'+account('teacher-invalid').uid+'"]')).toBeVisible();
+  await teacher.locator('[data-action="teacher-select-student"][data-student-id="'+account('teacher-invalid').uid+'"]').click();
+  await expect(teacher.locator('#teacher-student-detail')).toContainText('공유 기록 없음');
+  await expect(teacher.locator('#class-management-section')).toHaveCount(0);
+ }finally{await context.close();}
+});

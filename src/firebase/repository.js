@@ -7,7 +7,7 @@ export function createFirebaseRepository({db,uid,role,onChange=()=>{},onError=()
  if(!db||!uid||!['student','teacher','admin'].includes(role))throw Error('인증된 사용자 정보가 필요합니다.');
  let stopped=false,classVersion=0,selectedClass='',selectedClassName='',selectedClassActive=false,profile={displayName:''},classList=[],roster=[],currentAssignment=blankAssignment();
  let originals=new Map(),shared=new Map(),submissions=new Map(),activities=new Map(),feedbacks=new Map();
- let selectedEpoch=0,classOperational=true;
+ let selectedEpoch=0,classOperational=true,enrollmentStarted=false;
  const teacherQuery=reference=>selectedEpoch>0?query(reference,where('teacherEpoch','==',selectedEpoch)):reference;
  const rootUnsubs=new Set(),classUnsubs=new Set(),feedbackUnsubs=new Map();
  const sharedTarget=record=>({id:`shared_${record.recordId}`,targetType:'shared',recordId:record.recordId,activityId:'',studentUid:record.authorUid});
@@ -250,12 +250,15 @@ export function createFirebaseRepository({db,uid,role,onChange=()=>{},onError=()
   profile=profileSnapshot.exists()?{displayName:profileSnapshot.data().displayName||''}:{displayName:''};
   if(role==='admin'){notify();return;}
   const enrollmentsReady=watch(collection(db,'users',uid,'enrollments'),snapshot=>{
+   const previouslyUnassigned=classList.length===0;
    classList=(snapshot?.docs||[]).map(item=>({...item.data(),id:item.id,classId:item.id})).filter(item=>item.role===role&&(item.status==='active'||role==='student'&&item.status==='inactive'));
-   if(selectedClass&&!classList.some(item=>item.id===selectedClass))clearClass();notify();
+   if(selectedClass&&!classList.some(item=>item.id===selectedClass))clearClass();
+   if(role==='teacher'&&enrollmentStarted&&previouslyUnassigned&&!selectedClass&&classList.length)void loadClass(classList[0].id).catch(report);
+   notify();
   },rootUnsubs);
   const privateReady=role==='student'?watch(collection(db,'privateRecords',uid,'records'),snapshot=>{originals=fillMap(snapshot);notify();},rootUnsubs):Promise.resolve();
   await Promise.all([enrollmentsReady,privateReady]);
-  if(!stopped&&classList.length)await loadClass((classList.find(item=>item.status==='active')||classList[0]).id);notify();
+  if(!stopped&&classList.length)await loadClass((classList.find(item=>item.status==='active')||classList[0]).id);enrollmentStarted=true;notify();
  }
  return {
   get records(){return stopped?[]:views();},get students(){return stopped||role==='teacher'&&globalThis.navigator?.onLine===false?[]:roster.map(item=>({...item}));},get profile(){return {...profile};},

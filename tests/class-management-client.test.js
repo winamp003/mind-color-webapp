@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
-import {createClassManagementController,bindClassManagement} from '../src/class-management.js';
-import {renderClassManagement,syncClassManagementDialog} from '../src/views/class-management.js';
+import {createClassManagementController,bindClassManagement,bindClassManagementComposition} from '../src/class-management.js';
+import {renderClassManagement,syncClassManagementDialog,syncClassManagementDraft} from '../src/views/class-management.js';
 
 const id='33333333-3333-4333-8333-333333333333';
 const room={id:'class-one',name:'가상 학급',year:2026,grade:5,section:'A',status:'active',version:3};
@@ -132,4 +132,48 @@ test('administrator render opens class confirmation independently of account-man
   const expected=!isAdmin||adminDirectoryDenied?[]:[...(accountEnabled?['account']:[]),...(classEnabled?['class']:[])];
   assert.deepEqual(calls,expected);assert.deepEqual(cancelled,expected);
  }
+});
+
+test('new class form precedes search/list, defaults its reason and cancels without writes',()=>{
+ const {controller,sent}=fixture();controller.startCreate();
+ assert.equal(controller.state.reason,'class-setup');
+ const html=renderClassManagement(controller.state);
+ assert.ok(html.indexOf('id="class-editor-form"')>html.indexOf('id="class-create"'));
+ assert.ok(html.indexOf('id="class-editor-form"')<html.indexOf('id="class-list-search-form"'));
+ assert.match(html,/학급 등록 내용 확인/);
+ controller.cancelEditor();assert.equal(controller.state.editor,null);assert.equal(sent.length,0);
+});
+
+test('draft input invalidates a verified preview with an input-only notification',async()=>{
+ const changes=[],{controller}=fixture(()=>null,{onChange:(_state,detail)=>changes.push(detail)});
+ await prepareCreate(controller);assert.ok(controller.state.preview);
+ controller.setEditor('name','신재생에너지 한글 학급');
+ assert.deepEqual(changes.at(-1),{inputOnly:true});assert.equal(controller.state.preview,null);
+ assert.equal(controller.openConfirmation(),false);assert.equal(await controller.apply(),false);
+});
+
+test('input-only view synchronization never detaches the form or input',()=>{
+ const original=globalThis.document,removed=[];const form={},button={disabled:true};
+ const root={querySelector:selector=>selector==='#class-editor-form'?form:selector==='#class-editor-preview'?button:{remove:()=>removed.push(selector)}};
+ try{globalThis.document={getElementById:()=>root};assert.equal(syncClassManagementDraft({editor:{name:'한글'},reason:'class-setup'}),true);assert.equal(button.disabled,false);assert.deepEqual(removed,['#class-change-preview','#class-change-error','#class-change-notice']);}finally{if(original===undefined)delete globalThis.document;else globalThis.document=original;}
+});
+
+test('Korean composition defers unrelated renders and flushes after commit, but never delays access denial or locks',()=>{
+ const listeners={},root={addEventListener:(name,fn)=>listeners[name]=fn,removeEventListener:name=>delete listeners[name],contains:target=>target.isConnected};
+ let identity='synthetic-admin',allowed=true,flushed=0;const scheduled=[];
+ const guard=bindClassManagementComposition(root,{getIdentity:()=>identity,canDefer:()=>allowed,onEnd:()=>flushed++,schedule:fn=>scheduled.push(fn)});
+ const target={isConnected:true,matches:()=>true,closest:()=>true};
+ listeners.compositionstart({target});assert.equal(guard.deferRender(),true);assert.equal(flushed,0);
+ listeners.compositionend({target});assert.equal(flushed,0);scheduled.shift()();assert.equal(flushed,1);assert.equal(guard.deferRender(),false);
+ for(const revoke of [()=>identity='other-user',()=>allowed=false,()=>target.isConnected=false]){
+  identity='synthetic-admin';allowed=true;target.isConnected=true;listeners.compositionstart({target});revoke();assert.equal(guard.deferRender(),false);
+ }
+ guard.dispose();assert.deepEqual(Object.keys(listeners),[]);
+});
+
+test('class details expose explicit teacher/student assignment actions and only one reason control during editing',async()=>{
+ const {controller}=fixture();await controller.selectClass(room.id);
+ assert.match(renderClassManagement(controller.state),/data-action="class-assign-teacher"[^>]*>담당 교사 배정/);
+ controller.startEdit();const html=renderClassManagement(controller.state);
+ assert.equal([...html.matchAll(/id="class-change-reason"/g)].length,1);
 });

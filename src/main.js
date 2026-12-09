@@ -8,8 +8,8 @@ import {createAdminDirectoryController} from './admin-directory.js';
 import {renderAdminDirectory} from './views/admin-directory.js';
 import {createAccountManagementController} from './account-management.js';
 import {renderAccountManagement, syncAccountManagementDialog} from './views/account-management.js';
-import {createClassManagementController,bindClassManagement} from './class-management.js';
-import {renderClassManagement,syncClassManagementDialog} from './views/class-management.js';
+import {createClassManagementController,bindClassManagement,bindClassManagementComposition} from './class-management.js';
+import {renderClassManagement,syncClassManagementDialog,syncClassManagementDraft} from './views/class-management.js';
 import {observeAccountSession} from './firebase/account-session.js';
 import {createStudentStartController} from './student-start.js';
 import {createChatController,normalizeExpressionContext} from './chat.js';
@@ -128,9 +128,14 @@ const accountManagement = createAccountManagementController({
 function accountManagementAvailable(){
  return firebase.emulator || import.meta.env.VITE_ACCOUNT_MANAGEMENT_ENABLED==='true';
 }
-const classManagement=createClassManagementController({getToken:getAdminToken,onChange:onAdminChange,onAccessDenied:()=>denyAdminAccess(),onApplied:()=>{void adminDirectory.load({refresh:true});}});
+const classManagement=createClassManagementController({getToken:getAdminToken,onChange:(state,detail)=>{if(session.role!=='admin')return;if(detail?.inputOnly&&!adminDirectoryDenied&&syncClassManagementDraft(state))return;renderPreservingFocus();},onAccessDenied:()=>denyAdminAccess(),onApplied:()=>{void adminDirectory.load({refresh:true});}});
 function classManagementAvailable(){return firebase.emulator||import.meta.env.VITE_CLASS_MANAGEMENT_ENABLED==='true';}
 bindClassManagement(app,classManagement);
+const classComposition=bindClassManagementComposition(app,{
+ getIdentity:()=>session.role==='admin'&&!adminDirectoryDenied?session.user?.uid:'',
+ canDefer:()=>classManagementAvailable()&&!classManagement.state.busy&&!classManagement.state.confirming&&!classManagement.state.uncertain,
+ onEnd:()=>renderPreservingFocus(),
+});
 function startAuthSession(){
  accountSession?.stop();
  const checkAccess=accountManagementAvailable();
@@ -270,6 +275,7 @@ function syncMutationLock() {
   }
 }
 function render(focusMain = false) {
+  if(classComposition.deferRender())return false;
   if(firebase.status !== 'ready' || !session.user || !session.role) {
     const status=firebase.status !== 'ready'?firebase.status:session.status==='restoring'?'restoring':session.status==='error'?'auth-error':session.user?'unassigned':'anonymous';
     app.innerHTML=renderAuth({status,error:session.error || loginError,busy:loginBusy,user:session.user,providerBusy,providerError,providerNotice,studentStartBusy:studentStart.state.busy,studentStartError:studentStart.state.error,demoAvailable:import.meta.env.DEV});
@@ -318,7 +324,7 @@ function renderPreservingFocus({keepResearchForm=true}={}) {
   const log=document.querySelector('#chat-messages');
   const scrollTop=log?.scrollTop||0;
   const atBottom=!log||log.scrollHeight-log.clientHeight-scrollTop<32;
-  render();
+  if(render()===false)return;
   const nextResearchForm=session.role==='admin'?document.querySelector('#research-admin-form'):null;
   if(preserveResearchForm&&nextResearchForm&&!nextResearchForm.querySelector('fieldset')?.disabled&&researchAdmin.state.draft===researchDraft&&researchAdmin.state.selectedId===researchTarget&&!researchAdmin.state.loading&&!researchAdmin.state.busy)nextResearchForm.replaceWith(researchForm);
   const nextLog=document.querySelector('#chat-messages');
