@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
 import {createClassManagementController,bindClassManagement} from '../src/class-management.js';
 import {renderClassManagement,syncClassManagementDialog} from '../src/views/class-management.js';
 
@@ -109,4 +111,25 @@ test('native class dialog uses showModal and Escape invokes cancellation once',(
 test('class event bindings attach once to a stable parent and detach all handlers',()=>{
  const added=[],removed=[];const root={addEventListener:(...args)=>added.push(args),removeEventListener:(...args)=>removed.push(args)};
  const unbind=bindClassManagement(root,{});assert.deepEqual(added.map(([name])=>name),['input','change','click','submit','cancel']);unbind();assert.equal(removed.length,added.length);for(let i=0;i<added.length;i++)assert.deepEqual(removed[i],added[i]);
+});
+
+// Exercise the real render integration with the production feature flags independent.
+test('administrator render opens class confirmation independently of account-management enablement',()=>{
+ const source=fs.readFileSync(new URL('../src/main.js',import.meta.url),'utf8');
+ const start=source.indexOf('  if(isAdmin&&!adminDirectoryDenied');
+ const end=source.indexOf('  if (focusMain',start);
+ assert.ok(start>=0&&end>start);
+ const block=source.slice(start,end);
+ for(const isAdmin of [false,true])for(const adminDirectoryDenied of [false,true])for(const accountEnabled of [false,true])for(const classEnabled of [false,true]){
+  const calls=[],cancelled=[];
+  const controller=name=>({state:{confirming:true},cancelConfirmation:()=>cancelled.push(name)});
+  vm.runInNewContext(block,{
+   isAdmin,adminDirectoryDenied,accountManagementAvailable:()=>accountEnabled,classManagementAvailable:()=>classEnabled,
+   accountManagement:controller('account'),classManagement:controller('class'),
+   syncAccountManagementDialog:(_state,options)=>{calls.push('account');options.onCancel();},
+   syncClassManagementDialog:(_state,options)=>{calls.push('class');options.onCancel();}
+  });
+  const expected=!isAdmin||adminDirectoryDenied?[]:[...(accountEnabled?['account']:[]),...(classEnabled?['class']:[])];
+  assert.deepEqual(calls,expected);assert.deepEqual(cancelled,expected);
+ }
 });
