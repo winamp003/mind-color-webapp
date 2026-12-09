@@ -404,3 +404,11 @@ npm run build와 단위 테스트 103개가 통과했습니다. 실제 키처럼
 - 강제 토큰 갱신에 따른 교사 snapshot 비움/요청 취소를 최소 수정했다. SDK 자동 토큰 갱신을 사용하며 서버 폐기/최신 역할/학급/동의 검증과 캐시 비노출·동의 철회 차단은 유지한다. 관련21+PDF7통과 및 최종 로컬/운영Build성공.
 - 실제 검색3기준 중 FACET-01만 생성에 적용했으며 원문을 검색했다고 표시하지 않는다. 추가 유료 호출을 중단했다. 생성 요금 계산0.000379925달러, 검색 미수집 사용량 예약 포함 운영 보수 상한0.008379925달러.
 - 최종 인계 docs/PRODUCTION_SUBMISSION_20261209.md, 제출 output/submission-20261209/. 한 번의 최종 백업 후 독립SHA검증하며 Google 실제 계정 화면·키·암호는 제출물/로그에 저장하지 않는다.
+
+
+## 학급 관리 운영 활성화 (2026-12-09 최신)
+
+- 사용자 요청으로 화면 VITE_CLASS_MANAGEMENT_ENABLED와 서버 CLASS_MANAGEMENT_ENABLED를 Production true로 적용하고 기존 사이트에 배포했다. 계정 관리 기능 활성화와 학급 관리 확인창 동기화는 독립이며 관리자·차단 검사를 유지한다.
+- 기존 소유자 관리자 세션에서 새 가상 학급 생성과 새 가상 학생/교사 각1명 배정을 실제 확인했다. 실제 계정의 역할·배정은 변경하지 않았으며 이후에도 사용자가 지정한 대상만 변경한다.
+- 누락된 classOperations(classId ASC, createdAt DESC) 인덱스는 기존 소유자 Console로 생성·READY 확인했다. Rules/IAM/비밀키/기존 학급·동의/감정 및 학습RAG는 변경하지 않았다.
+- 관련29건과 Build 및 운영 브라우저, membership/enrollment 일치, 비로그인401·학생/교사403, 완료 이력3건을 확인했다. 전체765건은 반복하지 않았다. 인계 docs/CLASS_MANAGEMENT_PRODUCTION_20261209.md, WORK_STATUS.classManagementProduction을 참조한다. 최종 백업1회와 독립SHA검증을 유지한다.

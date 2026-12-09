@@ -1,7 +1,7 @@
 {
-  "stage": "production-release-submission-completed",
+  "stage": "production-class-management-completed",
   "developmentStatus": "production-published-real-ai-e2e-verified",
-  "currentTask": "운영 배포 및 대학원 과제 제출 완료",
+  "currentTask": "운영 학급 관리 활성화 및 가상 학생·교사 배정 검증 완료",
   "f1Progress": {
     "beforeBackup": "mind-color-f1-ai-quality-before-20261205-091502-903-KST-6ef6b2",
     "authorization": {
@@ -262,6 +262,12 @@
         "unit": 7,
         "total": 7
       }
+    },
+    {
+      "path": "test-results/class-management-production-20261209/summary.json",
+      "counts": {
+        "unit": 29
+      }
     }
   ],
   "additionalBrowserValidation": {
@@ -439,7 +445,7 @@
   "backups": {
     "base": "C:/Dev/mind-color-backups",
     "policy": "one final backup only this task",
-    "finalSelector": "mind-color-production-submission-completed-*",
+    "finalSelector": "mind-color-class-management-production-completed-*",
     "independentEvidence": "test-results/production-release-20261209/independent-backup/summary.json"
   },
   "previousPhase3": {
@@ -3950,5 +3956,60 @@
       "Malik and Sargazi retrieved, not applied in this generation",
       "Real-device camera untested; notification/help delivery disabled; no actual image generation API"
     ]
+  },
+  "classManagementProduction": {
+    "date": "2026-12-09",
+    "status": "passed",
+    "report": "docs/CLASS_MANAGEMENT_PRODUCTION_20261209.md",
+    "url": "https://mindcolorwebapp.netlify.app/#/admin",
+    "flags": {
+      "VITE_CLASS_MANAGEMENT_ENABLED": true,
+      "CLASS_MANAGEMENT_ENABLED": true
+    },
+    "deployment": {
+      "id": "6b1901104f4cee44f4fbd98d",
+      "state": "ready",
+      "context": "production",
+      "branch": "main",
+      "commit": "7efa0a1dd642f1bf3243e70772b191f49b4b4ae2",
+      "publishedAt": "2026-12-09T07:20:21.277Z",
+      "buildId": "6b1901104f4cee44f4fbd98b",
+      "url": "https://mindcolorwebapp.netlify.app"
+    },
+    "fix": "Class confirmation dialog is synchronized independently of account-management feature enablement.",
+    "serverAuthorization": "verifyIdToken(token,true), account-access gate and latest enabled Auth admin role; same-origin POST; preview/review binding and atomic Admin SDK writes.",
+    "testClass": {
+      "name": "운영 기능 검증용 가상 학급",
+      "classId": "class-c56a71cd1f6b7811e41171ad342b362e",
+      "year": 2026,
+      "grade": 10,
+      "section": "검증-1209",
+      "students": 1,
+      "teachers": 1,
+      "syntheticOnly": true
+    },
+    "verification": {
+      "unitTests": 29,
+      "unitFailures": 0,
+      "localBuildPassed": true,
+      "productionBrowserPassed": true,
+      "roleBrowserPassed": true,
+      "anonymousHttp": 401,
+      "studentTeacherHttp": 403,
+      "historyOperations": 3,
+      "indexReady": true,
+      "mirrorMatch": true,
+      "screenWidths": [
+        360,
+        768,
+        1440
+      ],
+      "screenWidthScope": "assigned student/teacher views; administrator dialog visually verified at existing desktop viewport"
+    },
+    "realAccountAssignmentsChanged": 0,
+    "firestoreRulesChanged": false,
+    "openAiCalls": 0,
+    "backup": "latest mind-color-class-management-production-completed-*; independent verification in ignored test-results",
+    "updatedAt": "2026-12-09T07:29:36.396Z"
   }
 }
