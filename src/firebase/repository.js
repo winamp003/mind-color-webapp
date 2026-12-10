@@ -1,5 +1,5 @@
 import {collection,doc,getDocFromServer,getDocsFromServer,onSnapshot,query,where,writeBatch,serverTimestamp,setDoc,disableNetwork,enableNetwork} from 'firebase/firestore';
-import {encodeRecordContent,decodeRecordContent} from '../domain.js';
+import {encodeRecordContent,decodeRecordContent,compareRecordsNewestFirst} from '../domain.js';
 const blankAssignment=()=>({id:'',title:'등록된 수행평가가 없어요',description:'승인된 학급에 활동이 등록되면 제출할 수 있어요.',dueDate:''});
 const fields=['title','body','color','colorName','emotions','date'];
 const contentOf=value=>Object.fromEntries(fields.map(key=>[key,value[key]]));
@@ -69,7 +69,8 @@ export function createFirebaseRepository({db,uid,role,onChange=()=>{},onError=()
   return {...decodeRecordContent(record),studentId:uid,photo:'',photoName:'',shared:Boolean(share),submitted:copies.length>0,sharedForCurrentTeacher:currentShare,submittedForCurrentTeacher:currentSubmission,needsTeacherConsent:(Boolean(share)||copies.length>0)&&!currentShare&&!currentSubmission,feedback:messages.join('\n\n'),submissionSnapshots:copies.map(decodeRecordContent)};
  }
  function studentViews(){
-  return [...originals.values()].map(studentView).sort((a,b)=>b.date.localeCompare(a.date));
+  // Same-day records come newest first, so the home cards open the record the student just saved.
+  return [...originals.values()].map(studentView).sort(compareRecordsNewestFirst);
  }
  function teacherViews(){
   if(globalThis.navigator?.onLine===false)return [];

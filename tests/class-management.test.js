@@ -64,3 +64,36 @@ test('the class capacity boundary refuses a new class before the directory becom
  const deps=firebaseClassManagementDependencies({servicesFactory:()=>({db:{collection:()=>query}}),env:{NODE_ENV:'test',CHAT_ALLOW_EMULATORS:'true',FIREBASE_PROJECT_ID:'demo-mind-color',FIREBASE_AUTH_EMULATOR_HOST:'127.0.0.1:9099',FIRESTORE_EMULATOR_HOST:'127.0.0.1:8080'}});
  await assert.rejects(()=>deps.preview({change,reason:'class-setup'},{uid:'admin'}),error=>error.code==='CLASS_LIMIT'&&error.status===409);
 });
+
+const testEnv={NODE_ENV:'test',CHAT_ALLOW_EMULATORS:'true',FIREBASE_PROJECT_ID:'demo-mind-color',FIREBASE_AUTH_EMULATOR_HOST:'127.0.0.1:9099',FIRESTORE_EMULATOR_HOST:'127.0.0.1:8080'};
+const emptyClass={id:'class-empty',name:'가상 6학년 2반',year:2026,grade:6,section:'2',status:'active',version:4,consentEpoch:0};
+// Minimal read-only Firestore stand-in: a path in `filled` returns one document, every other subcollection is empty.
+function deleteDeps(filled=[]){
+ const result=docs=>({docs,size:docs.length,empty:!docs.length});
+ const query=path=>({select(){return this;},limit(){return this;},where(){return query(path+'?where');},
+  async get(){if(path==='classes')return result([emptyClass].map(item=>({id:item.id,data:()=>item})));return result(filled.includes(path)?[{id:'synthetic'}]:[]);},
+  doc(id){return {collection:name=>query(path+'/'+id+'/'+name)};}});
+ return firebaseClassManagementDependencies({servicesFactory:()=>({db:{collection:name=>query(name)}}),env:testEnv});
+}
+const deletion={kind:'delete',classId:emptyClass.id,version:4,name:emptyClass.name};
+
+test('class deletion input needs the class, version, retyped name and a deletion-only reason',async()=>{
+ assert.deepEqual(validateClassChange({...deletion,name:' 가상 6학년 2반 '}),deletion);
+ for(const invalid of [{classId:undefined},{version:undefined},{version:-1},{name:''},{name:'\n'},{status:'inactive'},{uids:['a']},{year:2026}])assert.throws(()=>validateClassChange({...deletion,...invalid}));
+ const f=fixture();
+ assert.equal((await f.send({action:'preview',change:deletion,reason:'duplicate-class'})).status,200);
+ assert.equal((await f.send({action:'preview',change:deletion,reason:'created-by-mistake'})).status,200);
+ for(const reason of ['term-ended','class-correction','private free text'])assert.equal((await f.send({action:'preview',change:deletion,reason})).status,400);
+ // Deletion reasons do not unlock any other kind of change.
+ assert.equal((await f.send({action:'preview',change,reason:'duplicate-class'})).status,400);
+ assert.equal(f.calls.length,2);
+});
+
+test('only an empty class with the exact name and current version produces a deletion review',async()=>{
+ const preview=await deleteDeps().preview({change:deletion,reason:'duplicate-class'},{uid:'admin'});
+ assert.match(preview.review,/^[a-f0-9]{64}$/);assert.equal(preview.after,null);assert.equal(preview.before.name,emptyClass.name);
+ await assert.rejects(()=>deleteDeps().preview({change:{...deletion,name:'가상 6학년 3반'},reason:'duplicate-class'},{uid:'admin'}),error=>error.code==='CLASS_NAME_MISMATCH'&&error.status===409);
+ await assert.rejects(()=>deleteDeps().preview({change:{...deletion,version:3},reason:'duplicate-class'},{uid:'admin'}),error=>error.code==='CLASS_CHANGED'&&error.status===409);
+ for(const filled of ['classes/class-empty/members','classes/class-empty/sharedRecords','classes/class-empty/activities','classes/class-empty/feedback','learningWorksheets?where'])
+  await assert.rejects(()=>deleteDeps([filled]).preview({change:deletion,reason:'created-by-mistake'},{uid:'admin'}),error=>error.code==='CLASS_NOT_EMPTY'&&error.status===409,filled);
+});

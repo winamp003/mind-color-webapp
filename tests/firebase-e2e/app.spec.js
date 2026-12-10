@@ -1,4 +1,5 @@
 import {test,expect} from '@playwright/test';
+import {openAdminPage} from './helpers/admin-pages.js';
 import {dateKey} from '../../src/data.js';
 import {createHmac} from 'node:crypto';
 test.use({trace:'off',video:'off',screenshot:'off'});
@@ -110,7 +111,7 @@ test('공유 생성과 개인 원본 삭제가 동시에 발생해도 고아 공
  }finally{await deleteClientApp(clientApp);const cleanup=db.batch();cleanup.delete(privateRef);cleanup.delete(shareRef);await cleanup.commit();}
 });
 test('승인되지 않은 교사와 운영자 화면은 개인 기록을 표시하지 않는다',async({page})=>{
-  await login(page,'unapproved');await nav(page,'teacher/shared');await expect(page.getByRole('heading',{name:'승인된 학급이 없어요'})).toBeVisible();await expect(page.locator('main')).not.toContainText('비공개 하늘');await logout(page);await login(page,'admin');await expect(page.getByRole('heading',{name:'운영자 공간'})).toBeVisible();await expect(page.locator('main')).not.toContainText('비공개 하늘');
+  await login(page,'unapproved');await nav(page,'teacher/shared');await expect(page.getByRole('heading',{name:'승인된 학급이 없어요'})).toBeVisible();await expect(page.locator('main')).not.toContainText('비공개 하늘');await logout(page);await login(page,'admin');await expect(page.getByRole('heading',{name:'오늘 할 일',exact:true})).toBeVisible();await expect(page.locator('main')).not.toContainText('비공개 하늘');for(const target of ['users','classes','research']){await openAdminPage(page,target);await expect(page.locator('main')).not.toContainText('비공개 하늘');}
 });
 test('교사 배정이 철회되면 이미 열린 상세도 즉시 비운다',async({page})=>{
   const source=(await db.doc(`privateRecords/${users.b.uid}/records/ui-private-b`).get()).data();
@@ -421,6 +422,17 @@ test('운영자만 모의 PDF를 등록하고 철회하며 실제 Firestore 공�
  await expect(page.locator('#research-admin-title')).toHaveCount(0);
  await logout(page);
  await login(page,'admin');
+ // The directory reload lives on the 사용자 page. Start one there and hold its response so that it
+ // completes later, while the administrator is filling in the research form on its own page.
+ let holdDirectory=false,releaseDirectory,directoryFinished;const directoryGate=new Promise(resolve=>{releaseDirectory=resolve;}),finished=new Promise(resolve=>{directoryFinished=resolve;});
+ await page.route('**/.netlify/functions/admin-directory',async route=>{
+  if(!holdDirectory)return route.continue();
+  holdDirectory=false;const response=await route.fetch();await directoryGate;try{await route.fulfill({response});}catch{}finally{directoryFinished();}
+ });
+ await openAdminPage(page,'users');
+ // The button is enabled only when no directory load is in flight, so the held request is the reload itself.
+ const refresh=page.locator('[data-action=directory-reload]');await expect(refresh).toBeEnabled();holdDirectory=true;await refresh.click();await expect(refresh).toBeDisabled();
+ await openAdminPage(page,'research');
  await page.locator('[data-action="research-admin-load"]').click();
  await page.locator('[data-action="research-admin-new"]').click();
  const form=page.locator('#research-admin-form');
@@ -435,7 +447,10 @@ test('운영자만 모의 PDF를 등록하고 철회하며 실제 Firestore 공�
  expect(events).toEqual([]);
  await approval.check();
  // An unrelated administrator refresh must preserve typed metadata and the chosen PDF.
- const refresh=page.locator('[data-action=directory-reload]');await expect(refresh).toBeEnabled();await refresh.click();await expect(refresh).toBeEnabled();
+ await page.locator('#main-content').evaluate(node=>{node.dataset.beforeDirectoryRefresh='true';});
+ releaseDirectory();await finished;
+ // The page re-rendered for the unrelated refresh (the marked main element was replaced)...
+ await expect(page.locator('#main-content[data-before-directory-refresh]')).toHaveCount(0);
  for(const [name,value]of Object.entries({title:paper.title,authors:paper.authors.join('\n'),year:String(paper.year),journal:paper.journal,url:paper.url,doi:paper.doi,claim:paper.claim,quote:paper.quote,topic:paper.topic}))await expect(form.locator('[name="'+name+'"]')).toHaveValue(value);
  expect(await form.locator('[name=pdf]').evaluate(input=>input.files.length)).toBe(1);await expect(approval).toBeChecked();
  await form.locator('button[type="submit"]').click();

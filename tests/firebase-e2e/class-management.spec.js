@@ -1,4 +1,5 @@
 import {test,expect} from '@playwright/test';
+import {openAdminPage} from './helpers/admin-pages.js';
 import {initializeApp,deleteApp} from 'firebase-admin/app';
 import {getAuth} from 'firebase-admin/auth';
 import {getFirestore,Timestamp} from 'firebase-admin/firestore';
@@ -151,6 +152,57 @@ test('class create is idempotent and prevents a second class with the same acade
  const duplicate=await post(bearer,first.body);expect(duplicate.status).toBe(200);expect(duplicate.data.operation.id).toBe(first.data.operation.id);
  const conflicting=await post(bearer,{action:'preview',change:{...change,name:prefix+'duplicate'},reason:'class-setup'});
  expect(conflicting.status).toBe(409);expect((await post(bearer,{action:'list',year:2026,grade:6,section:'9'})).data.total).toBe(1);
+});
+
+test('only an empty class can be deleted, with its name retyped, and the deletion stays in history',async()=>{
+ const bearer=await token('admin');
+ const createClass=async section=>{
+  const change={kind:'create',name:prefix+'delete-'+section,year:2026,grade:3,section};
+  await apply(bearer,change,'class-setup');
+  const listed=await post(bearer,{action:'list',query:change.name});expect(listed.status).toBe(200);expect(listed.data.total).toBe(1);
+  const id=listed.data.classes[0].id;generatedClasses.add(id);return id;
+ };
+ const deletion=async classId=>{const current=(await detail(bearer,classId)).classroom;return {kind:'delete',classId,version:current.version,name:current.name};};
+ const refused=async(change,reason,status,code)=>{const result=await post(bearer,{action:'preview',change,reason});expect(result.status).toBe(status);expect(result.data.code).toBe(code);};
+ const emptyId=await createClass('empty'),busyId=await createClass('busy');
+
+ // A deletion needs a deletion reason and the exact current name; neither unlocks other changes.
+ const change=await deletion(emptyId);
+ await refused(change,'class-correction',400,'INVALID_REASON');
+ await refused({...change,name:prefix+'delete-other'},'created-by-mistake',409,'CLASS_NAME_MISMATCH');
+ await refused({...change,version:change.version+1},'created-by-mistake',409,'CLASS_CHANGED');
+ const current=(await detail(bearer,emptyId)).classroom;
+ await refused({kind:'update',classId:emptyId,version:current.version,name:current.name,year:current.year,grade:current.grade,section:current.section,status:current.status},'created-by-mistake',400,'INVALID_REASON');
+ // Browsers still cannot delete a class directly.
+ const direct=await fetch('http://'+process.env.FIRESTORE_EMULATOR_HOST+'/v1/projects/'+project+'/databases/(default)/documents/classes/'+emptyId,{method:'DELETE',headers:{Authorization:'Bearer '+bearer}});
+ expect(direct.status).toBe(403);expect((await db.doc('classes/'+emptyId).get()).exists).toBe(true);
+
+ const deleted=await apply(bearer,change,'created-by-mistake');
+ expect(deleted.data.operation.type).toBe('delete');expect(deleted.data.operation.after).toBeNull();
+ const replay=await post(bearer,deleted.body);expect(replay.status).toBe(200);expect(replay.data.operation.id).toBe(deleted.data.operation.id);
+ expect((await db.doc('classes/'+emptyId).get()).exists).toBe(false);
+ const missing=await post(bearer,{action:'detail',classId:emptyId});expect(missing.status).toBe(404);expect(missing.data.code).toBe('CLASS_NOT_FOUND');
+ expect((await post(bearer,{action:'list',query:prefix+'delete-empty'})).data.total).toBe(0);
+ const history=await post(bearer,{action:'history',classId:emptyId});expect(history.status).toBe(200);
+ expect(history.data.operations.some(operation=>operation.type==='delete'&&operation.status==='completed'&&operation.after===null&&operation.reason==='created-by-mistake')).toBe(true);
+
+ // Any past member or class data keeps the class; deletion is refused and 운영 종료 remains the option.
+ const memberPath='classes/'+busyId+'/members/'+account('student-b').uid;seededPaths.add(memberPath);
+ await db.doc(memberPath).set({role:'student',status:'inactive',displayName:account('student-b').displayName,createdAt:Timestamp.now(),updatedAt:Timestamp.now()});
+ await refused(await deletion(busyId),'duplicate-class',409,'CLASS_NOT_EMPTY');
+ await db.doc(memberPath).delete();
+ const sheetPath='learningWorksheets/'+prefix+'delete-guard';seededPaths.add(sheetPath);
+ await db.doc(sheetPath).set({classId:busyId,createdAt:Timestamp.now()});
+ await refused(await deletion(busyId),'duplicate-class',409,'CLASS_NOT_EMPTY');
+ await db.doc(sheetPath).delete();
+ // Data added after the review is caught inside the commit transaction.
+ const busyChange=await deletion(busyId),body={action:'apply',change:busyChange,reason:'duplicate-class',review:await review(bearer,busyChange,'duplicate-class'),requestId:randomUUID()};
+ const sharedPath='classes/'+busyId+'/sharedRecords/'+prefix+'delete-guard';seededPaths.add(sharedPath);
+ await db.doc(sharedPath).set({...record(account('student-b').uid,'Synthetic delete guard'),recordId:prefix+'delete-guard'});
+ const late=await post(bearer,body);expect(late.status).toBe(409);expect(late.data.code).toBe('CLASS_NOT_EMPTY');
+ expect((await db.doc('classes/'+busyId).get()).exists).toBe(true);expect((await db.doc(sharedPath).get()).exists).toBe(true);
+ const busyHistory=await post(bearer,{action:'history',classId:busyId});
+ expect(busyHistory.data.operations.some(operation=>operation.status==='rejected'&&operation.code==='CLASS_NOT_EMPTY')).toBe(true);
 });
 
 test('concurrent class edits accept one version and preserve the conflicting proposal',async()=>{
@@ -306,6 +358,7 @@ async function login(page){
   document.querySelector('#login-password').value=password;
   document.querySelector('#login-form').requestSubmit();
  },{email:account('admin').email,password:process.env.MIND_COLOR_TEST_PASSWORD});
+ await expect(page.locator('.account-role')).toHaveText('운영자');await openAdminPage(page,'classes');
  await expect(page.locator('#class-management-section')).toBeVisible();
  await expect(page.locator('#class-list-search-form button[type="submit"]')).toBeEnabled();
 }

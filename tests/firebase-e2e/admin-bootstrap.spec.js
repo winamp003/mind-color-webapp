@@ -1,4 +1,5 @@
 import {test, expect} from '@playwright/test';
+import {openAdminPage} from './helpers/admin-pages.js';
 import {initializeApp, deleteApp} from 'firebase-admin/app';
 import {getAuth} from 'firebase-admin/auth';
 import {getFirestore} from 'firebase-admin/firestore';
@@ -48,10 +49,12 @@ test('단일 계정 claim 등록 후 재로그인하면 프로필 문서 없이 
   await openAccountMenu(page);await page.getByRole('button', {name: '로그아웃', exact: true}).click();
   await signIn(page);
   await expect(page.locator('.account-role')).toHaveText('운영자');
-  await expect(page.getByRole('heading', {name: '운영자 공간', exact: true})).toBeVisible();
+  await expect(page.getByRole('heading', {name: '오늘 할 일', exact: true})).toBeVisible();
+  await openAdminPage(page, 'users');
   await expect(page.getByRole('heading', {name: '계정과 학급 권한 관리'})).toBeVisible();
   await page.reload();
-  await expect(page.getByRole('heading', {name: '운영자 공간', exact: true})).toBeVisible();
+  await expect(page.locator('.account-role')).toHaveText('운영자');
+  await expect(page.getByRole('heading', {name: '계정과 학급 권한 관리'})).toBeVisible();
   expect((await db.doc('users/' + target.uid).get()).exists).toBe(false);
 });
 

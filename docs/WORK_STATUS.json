@@ -1,7 +1,7 @@
 {
-  "stage": "production-class-management-ux-completed",
+  "stage": "ui-v3-redesign-completed-local",
   "developmentStatus": "production-published-real-ai-e2e-verified",
-  "currentTask": "관리자 한글 입력·인라인 학급 등록·담당 교사 배정 편의 개선 완료",
+  "currentTask": "README·AGENTS.md 정리 완료",
   "f1Progress": {
     "beforeBackup": "mind-color-f1-ai-quality-before-20261205-091502-903-KST-6ef6b2",
     "authorization": {
@@ -208,7 +208,7 @@
     "전체 통합 선행 실행에서 이전 Rules 검사가 남긴 가상 관리자 예약 문서 때문에 새 작업이 HTTP 409로 차단됐다. demo-mind-color의 예약 문서와 마지막 Rules fixture 구성을 대조했다. 기록은 test-results/admin-2b/firebase-20261203T234258Z/summary.json이다.",
     "교차 경합 보강과 겹친 이전 통합 실행에서 공유·제출·피드백·삭제 브라우저 시나리오가 제한 시간에 도달했다. 실행 중 코드가 달라져 현재 코드의 검증 증거로 사용하지 않는다. 기록은 test-results/admin-2b/firebase-20261203T234928Z/summary.json이다."
   ],
-  "nextTask": "현재 로컬 완성본 결과 인계. 별도 승인 전 운영 배포/Firebase 변경 없음.",
+  "nextTask": "코드 가독성 개선(핵심 파일부터). 운영 배포·Commit·Push는 별도 승인 후.",
   "applicationRegression": {
     "previous765": "preserved; not rerun",
     "thisTaskUnit": 38,
@@ -1306,7 +1306,7 @@
       "priorCompletedBackupRetained": true
     }
   },
-  "updatedAt": "2026-12-07T10:06:51.974Z",
+  "updatedAt": "2026-12-09T21:45:59.854Z",
   "releaseReadiness": {
     "status": "conditional-go",
     "reviewCompletedAt": "2026-12-05T10:52:52.982Z",
@@ -4071,5 +4071,104 @@
     "indexChanges": 0,
     "backup": "latest independently verified mind-color-class-management-ux-completed-*",
     "updatedAt": "2026-12-09T14:09:10.984Z"
+  },
+  "uiV3Redesign": {
+    "date": "2026-12-10",
+    "report": "docs/UI_V3_REDESIGN_20261210.md",
+    "scope": [
+      "Student home v3: Gowun Dodum titles thickened with text-stroke, lighter paper background, weekly self-chosen colors, help contacts 1388/109.",
+      "Administrator menu split into 오늘 할 일 / 사용자 / 학급 / 연구 자료 via adminNav(); histories stay on 사용자 and 학급 pages.",
+      "Class cleanup: 운영 종료 for any class; deletion only for a class with no past member, shared copy, activity, feedback or worksheet, with a deletion reason, retyped name and in-transaction recheck."
+    ],
+    "failures": [
+      {
+        "run": "npm run test:firebase #1",
+        "result": "159 passed / 3 failed",
+        "tests": [
+          "app.spec.js research PDF registration",
+          "user-approval.spec.js approve student",
+          "user-approval.spec.js approve teacher"
+        ],
+        "causes": [
+          "Research test clicked the directory reload, which now lives only on the 사용자 page.",
+          "Shared user-approval login helper expected the 운영자 role for every account after the menu update."
+        ],
+        "fixes": [
+          "Start the directory reload on the 사용자 page, hold its response, release it while the research form is filled and verify both the re-render and the preserved values and PDF.",
+          "Open the 사용자 page only for the administrator login."
+        ],
+        "appCodeChanged": false
+      },
+      {
+        "run": "npm run test:firebase #2",
+        "result": "161 passed / 1 failed",
+        "tests": [
+          "app.spec.js empty activities and emotion-only record reload"
+        ],
+        "causes": [
+          "App bug: same-day private records kept Firestore document-ID order, so the home emotion card could open an earlier record instead of the one just saved (run #1 passed by chance)."
+        ],
+        "fixes": [
+          "compareRecordsNewestFirst in src/domain.js orders by date, then last saved time (pending server time counts as newest); used by the student record list in src/firebase/repository.js. Two unit tests added."
+        ],
+        "appCodeChanged": true
+      }
+    ],
+    "status": "passed-local",
+    "updatedAt": "2026-12-09T17:54:09.727Z",
+    "validation": {
+      "unitPassed": 614,
+      "unitFailed": 0,
+      "demoBrowserPassed": 44,
+      "demoBrowserFailed": 0,
+      "rulesPassed": 41,
+      "rulesFailed": 0,
+      "emulatorChromePassed": 162,
+      "emulatorChromeFailed": 0,
+      "emulatorRun": 3,
+      "buildPassed": true,
+      "bundleWarning": "existing >500 kB chunk warning (main JS about 865 kB)",
+      "viewports": [
+        360,
+        768,
+        1440
+      ],
+      "keyboardChecked": true,
+      "screenshots": "DEV demo student/admin/classes/class-delete/teacher at 360/768/1440 without horizontal overflow"
+    },
+    "notVerified": [
+      "Production deployment and production Firebase (not performed, needs separate approval).",
+      "Real mobile device font rendering (text-stroke); only desktop Chrome captures."
+    ],
+    "notDone": [
+      "Users table side panel for 관리 and a step-by-step class creation wizard (no atomic create+assign on the server).",
+      "A \"students without a class\" overview card (no complete server-side total).",
+      "README/AGENTS.md cleanup and readability work (next)."
+    ],
+    "realAccountChanges": 0,
+    "openAiCalls": 0,
+    "rulesChanges": 0,
+    "indexChanges": 0,
+    "commitPushDeploy": false
+  },
+  "docsCleanup": {
+    "date": "2026-12-10",
+    "status": "completed-local",
+    "changes": [
+      "AGENTS.md rewritten to current rules only, grouped by topic (68 KB -> 32 KB). Superseded policies resolved to their latest form; one-off approvals are not carried over.",
+      "docs/AGENTS_HISTORY.md keeps the previous AGENTS.md byte-for-byte under a short archive header (verified with cmp).",
+      "README.md rewritten for new readers: current state, features by role (local-only v3 items marked), principles, demo URLs, real Firebase/server setup, tests, deployment, folder map, docs index. Corrected Node requirement to 22.13+ and removed the outdated \"Netlify deployment stopped\" notice.",
+      "Start-of-work reading now points to the latest WORK_STATUS entry and its report; docs/DEMO_HANDOFF_20261202.md stays as the 2026-12-02 full handoff."
+    ],
+    "validation": {
+      "unitPassed": 614,
+      "unitFailed": 0,
+      "buildPassed": true,
+      "linksChecked": true,
+      "referencedIdentifiersChecked": true
+    },
+    "codeChanges": 0,
+    "commitPushDeploy": false,
+    "updatedAt": "2026-12-09T21:45:59.854Z"
   }
 }

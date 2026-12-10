@@ -188,3 +188,46 @@ test('assignment shortcuts reset a previous removal or move intent before choosi
   assert.deepEqual(calls,[['mode','assign'],['role',role],['search']]);
  }
 });
+test('an empty class can be deleted only after a deletion reason, the exact name, server preview and confirmation',async()=>{
+ const {controller,sent}=fixture(body=>{
+  if(body.action==='detail')return Response.json({classroom:{...room,id:body.classId},members:[]});
+  if(body.action==='preview'&&body.change.kind==='delete')return Response.json({review:'d'.repeat(64),before:room,after:null});
+  return null;
+ });
+ await controller.selectClass(room.id);controller.startDelete();assert.equal(controller.state.deleting,true);
+ controller.setReason('term-ended');assert.equal(controller.state.reason,'');
+ controller.setReason('duplicate-class');controller.setDeleteName('가상 학급 ');
+ controller.setDeleteName('다른 학급');assert.equal(await controller.previewDelete(),false);
+ assert.match(controller.state.error,/학급 이름/);assert.equal(sent.some(item=>item.body.action==='preview'),false);
+ controller.setDeleteName(' 가상 학급 ');assert.equal(await controller.previewDelete(),true);
+ assert.deepEqual(sent.find(item=>item.body.action==='preview').body,{action:'preview',change:{kind:'delete',classId:room.id,version:3,name:'가상 학급'},reason:'duplicate-class'});
+ const dialog=renderClassManagement({...controller.state,confirming:true});
+ assert.match(dialog,/삭제하기/);assert.match(dialog,/되돌릴 수 없어요/);assert.match(dialog,/누가 언제 삭제했는지는 변경 이력에 남습니다/);assert.doesNotMatch(dialog,/새로 생성합니다/);
+ assert.equal(controller.openConfirmation(),true);assert.equal(await controller.apply(),true);await tick();
+ assert.deepEqual(sent.find(item=>item.body.action==='apply').body,{action:'apply',change:{kind:'delete',classId:room.id,version:3,name:'가상 학급'},reason:'duplicate-class',review:'d'.repeat(64),requestId:id});
+ assert.equal(controller.state.classroom,null);assert.equal(controller.state.deleting,false);assert.match(controller.state.notice,/삭제/);
+ const after=sent.slice(sent.findIndex(item=>item.body.action==='apply')+1);
+ assert.ok(after.some(item=>item.body.action==='list'));assert.ok(after.some(item=>item.body.action==='history'&&!item.body.classId));
+ assert.equal(after.some(item=>item.body.action==='detail'),false);
+});
+
+test('a class with any member, including a past member, never opens deletion and offers closing instead',async()=>{
+ const {controller,sent}=fixture(body=>body.action==='detail'?Response.json({classroom:{...room,id:body.classId},members:[{...student('past'),status:'inactive'}]}):null);
+ await controller.selectClass(room.id);
+ const html=renderClassManagement(controller.state);
+ assert.match(html,/id="class-cleanup"/);assert.match(html,/id="class-delete-start"[^>]*disabled/);assert.match(html,/대신 운영 종료를 사용해/);
+ controller.startDelete();assert.equal(controller.state.deleting,false);assert.equal(await controller.previewDelete(),false);
+ assert.equal(sent.some(item=>item.body.action==='preview'),false);
+ controller.startClose();assert.equal(controller.state.editor.kind,'update');assert.equal(controller.state.editor.status,'inactive');assert.equal(controller.state.reason,'term-ended');
+});
+
+test('server refusal of a non-empty class keeps the class and explains closing instead',async()=>{
+ const {controller}=fixture(body=>{
+  if(body.action==='detail')return Response.json({classroom:{...room,id:body.classId},members:[]});
+  if(body.action==='preview')return Response.json({code:'CLASS_NOT_EMPTY'},{status:409});
+  return null;
+ });
+ await controller.selectClass(room.id);controller.startDelete();controller.setReason('created-by-mistake');controller.setDeleteName('가상 학급');
+ assert.equal(await controller.previewDelete(),false);
+ assert.match(controller.state.error,/운영 종료/);assert.equal(controller.state.preview,null);assert.equal(controller.state.classroom.id,room.id);
+});

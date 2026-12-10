@@ -1,15 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {renderStudentHome} from '../src/views/student-home.js';
+import {compareRecordsNewestFirst} from '../src/domain.js';
 
 const day='2026-12-05',studentId='synthetic-student';
 const record=patch=>({id:'record-1',studentId,date:day,title:'',body:'',color:'',colorName:'',emotions:[],photo:'',...patch});
 const render=records=>renderStudentHome({records,studentId,day});
+// Visible text without tags: the heading wraps one word in a decorative underline.
+const textOf=html=>html.replace(/<[^>]+>/g,'');
+function weekDay(html,label){const value=html.match(new RegExp(`<li class="week-color[^"]*"><span class="week-color-dot"[^>]*><\\/span><span class="week-color-day">[^<]*<\\/span><span class="sr-only">${label}요일 [^<]*<\\/span><\\/li>`));assert.ok(value,`missing ${label} day`);return value[0];}
 function card(html,activity){const value=html.match(new RegExp(`<a\\b[^>]*data-activity="${activity}"[^>]*>[\\s\\S]*?<\\/a>`));assert.ok(value,`missing ${activity} card`);return value[0];}
 
 test('empty home offers all five independent activities without a completion demand',()=>{
   const html=render([]);
-  assert.match(html,/오늘은 어떤 방식으로 마음을 표현하고 싶나요\?/);
+  assert.match(textOf(html),/오늘은 어떤 방식으로 마음을 표현하고 싶나요\?/);
   assert.match(html,/하고 싶은 활동만 선택해도 괜찮아요\./);
   assert.equal((html.match(/data-activity=/g)||[]).length,5);
   for(const activity of ['color','emotion','photo','write','chat'])assert.match(card(html,activity),new RegExp(`href="#/student/${activity}"`));
@@ -106,4 +110,55 @@ test('completion disappears when a saved field or record is removed without muta
   assert.equal(JSON.stringify(records),before);
   assert.doesNotMatch(card(render([record({color:''})]),'color'),/is-complete/);
   assert.doesNotMatch(card(render([]),'color'),/is-complete/);
+});
+
+test('the weekly strip shows only the student\'s own saved colors on the matching Seoul weekday',()=>{
+  // 2026-12-05 is a Saturday, so the week runs from Monday 11-30 to Sunday 12-06.
+  const html=render([
+    record({id:'mon',date:'2026-11-30',color:'#A8BFCF',colorName:'WEEK_NAME_NOT_SHOWN'}),
+    record({id:'wed',date:'2026-12-02',body:'NO_COLOR_TEXT'}),
+    record({id:'thu',date:'2026-12-03',color:'#B9AED0',persisted:false}),
+    record({id:'fri',date:'2026-12-04',color:'#DCA786',temporary:true}),
+    record({id:'other',studentId:'another-synthetic-student',date:'2026-12-01',color:'#123456'}),
+    record({id:'last-week',date:'2026-11-29',color:'#654321'}),
+    record({id:'future',date:'2026-12-06',color:'#EACF88'}),
+  ]);
+  assert.equal((html.match(/class="week-color /g)||[]).length,7);
+  assert.match(weekDay(html,'월'),/is-filled[\s\S]*background:#A8BFCF/);
+  for(const label of ['화','수','목','금'])assert.match(weekDay(html,label),/is-empty/);
+  assert.match(weekDay(html,'토'),/is-today/);assert.match(weekDay(html,'토'),/>오늘</);
+  assert.match(weekDay(html,'일'),/is-future/);assert.doesNotMatch(weekDay(html,'일'),/background:/);
+  const week=html.match(/<section class="week-colors"[\s\S]*?<\/section>/)[0];
+  assert.doesNotMatch(week,/#B9AED0|#DCA786|#EACF88/);
+  assert.doesNotMatch(html,/#123456|#654321|WEEK_NAME_NOT_SHOWN|NO_COLOR_TEXT|is-complete/);
+});
+
+test('the weekly strip never injects invalid color values and survives an invalid day',()=>{
+  const html=render([record({color:'red;position:fixed'}),record({id:'record-2',color:'#12345G'})]);
+  assert.match(weekDay(html,'토'),/is-empty/);
+  assert.doesNotMatch(html,/position:fixed|#12345G/);
+  const invalid=renderStudentHome({records:[],studentId,day:'not-a-day'});
+  assert.equal((invalid.match(/class="week-color /g)||[]).length,0);
+  assert.equal((invalid.match(/data-activity=/g)||[]).length,5);
+});
+
+test('home shows fixed counselling lines without dialling or sending anything',()=>{
+  const html=render([]);
+  assert.match(html,/href="tel:1388"/);
+  assert.match(html,/href="tel:109"/);
+  assert.match(textOf(html),/담임·상담 선생님/);
+  assert.doesNotMatch(html,/data-action="(?:call|dial)|<form/);
+});
+
+test('two emotion records on one day: the card shows and opens the one saved last',()=>{
+  const at=millis=>({toMillis:()=>millis});
+  // Firestore delivers same-day records in document-ID order; the repository sorts them newest first.
+  const records=[
+    record({id:'aaa-earlier',emotions:['조용한 용기'],createdAt:at(1000),updatedAt:at(1000)}),
+    record({id:'zzz-latest',emotions:['편안해요'],createdAt:at(2000),updatedAt:at(2000)}),
+  ].sort(compareRecordsNewestFirst);
+  const emotion=card(render(records),'emotion');
+  assert.match(emotion,/href="#\/student\/emotion\/zzz-latest"/);
+  assert.match(emotion,/편안해요 · 기록 완료/);
+  assert.doesNotMatch(emotion,/조용한 용기/);
 });

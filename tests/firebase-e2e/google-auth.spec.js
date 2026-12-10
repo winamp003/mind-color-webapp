@@ -52,7 +52,7 @@ test('기존 관리자 계정에 Google을 연결하고 같은 UID와 권한으�
  await openAccountMenu(page);await page.getByRole('button',{name:'로그아웃',exact:true}).click();
  await expect(page.locator('#login-form')).toBeVisible();
  await chooseGoogle(await openGoogle(page,'Google로 로그인'),users[0].email);
- await expect(page.getByRole('heading',{name:'운영자 공간',exact:true})).toBeVisible();
+ await expect(page.getByRole('heading',{name:'오늘 할 일',exact:true})).toBeVisible();
  await openAccountMenu(page);await expect(page.locator('.account-identity')).toHaveText(users[0].email);
  expect((await auth.getUserByEmail(users[0].email)).uid).toBe(users[0].uid);
 });
@@ -63,7 +63,7 @@ test('새 Google 계정에 역할을 자동 부여하지 않는다',async({page}
  const user=await auth.getUserByEmail(newcomer);
  expect(user.customClaims?.role).toBeUndefined();
  expect((await db.doc('users/'+user.uid).get()).exists).toBe(false);
- await expect(page.getByRole('heading',{name:'운영자 공간',exact:true})).toHaveCount(0);
+ await expect(page.getByRole('heading',{name:'오늘 할 일',exact:true})).toHaveCount(0);await expect(page.locator('.main-nav a[href^="#/admin/"]')).toHaveCount(0);
 });
 test('다른 UID에 연결된 Google 계정은 병합하거나 권한을 옮기지 않는다',async({page})=>{
  await passwordLogin(page,users[1]);

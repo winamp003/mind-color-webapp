@@ -1,5 +1,6 @@
 import './style.css';
 import './ui-preview.css';
+import './theme.css';
 import {renderAuth} from './views/auth.js';
 if(!import.meta.env.DEV)throw Error('Development-only preview.');
 const app=document.querySelector('#app');

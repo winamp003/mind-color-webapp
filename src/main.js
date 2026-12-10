@@ -2,6 +2,7 @@ import {createLearningWorksheetController} from './learning-worksheets.js';
 import {renderLearningWorksheets,renderLearningConsent} from './views/learning-worksheets.js';
 import './style.css';
 import './ui-preview.css';
+import './theme.css';
 import {renderAppHeader,renderAppFooter} from './views/shell.js';
 import {createAdminController} from './admin.js';
 import {createAdminDirectoryController} from './admin-directory.js';
@@ -26,6 +27,7 @@ import { initializeFirebase } from './firebase/client.js';
 import { login, logout, observeSession, authErrorMessage, loginWithGoogle, linkGoogleAccount, hasGoogleProvider } from './firebase/auth.js';
 import { createFirebaseRepository } from './firebase/repository.js';
 import { renderAuth, renderAdmin } from './views/auth.js';
+import {adminNav,renderAdminOverview,renderAdminPageHeading} from './views/admin-overview.js';
 import { icon, flower, escapeHtml as esc, formatDate } from './ui.js';
 import {STUDENT_FLOW_PAGES} from './student-flow.js';
 import {readPhoto} from './photo.js';
@@ -145,8 +147,22 @@ function startAuthSession(){
 function renderAdminUserManagement(){
  const enabled=accountManagementAvailable();
  return renderAdminDirectory(adminDirectory.state,{manage:enabled,currentUid:session.user.uid})+
-   (enabled?renderAccountManagement(accountManagement.state):'')+
-   (classManagementAvailable()?renderClassManagement(classManagement.state):'');
+   (enabled?renderAccountManagement(accountManagement.state):'');
+}
+// Totals for the overview come only from complete server answers; partial pages show no number.
+function adminOverviewState(){
+ const counts=adminDirectory.state.counts||null,pendingList=admin.state.users||[];
+ const pending=counts?{count:counts.pending}:{count:admin.state.loading||admin.state.error?null:pendingList.length,more:Boolean(admin.state.cursor),error:Boolean(admin.state.error)};
+ if(!classManagementAvailable())return {pending,counts,classes:null};
+ const list=classManagement.state,unfiltered=!list.listQuery&&Object.values(list.filters||{}).every(value=>!value||value==='all');
+ const complete=unfiltered&&!list.listLoading&&!list.listError&&list.page===1&&list.pageCount===1;
+ return {pending,counts,classes:{total:unfiltered&&!list.listLoading&&!list.listError?list.total:null,active:complete?list.classes.filter(item=>item.status==='active').length:null,noTeacher:complete?list.classes.filter(item=>item.status==='active'&&!item.teacherCount).length:null,error:Boolean(list.listError)}};
+}
+function renderAdminPage(page){
+ if(page==='users')return renderAdmin(session.user,admin.state,renderAdminUserManagement(),{heading:renderAdminPageHeading('사용자','가입한 사람을 승인하고, 역할과 사용 상태를 관리해요.')});
+ if(page==='classes'&&classManagementAvailable())return renderAdminPageHeading('학급','학급을 만들고, 담당 교사와 학생을 배정하고, 학년이 끝나면 정리해요.')+renderClassManagement(classManagement.state);
+ if(page==='research')return renderAdminPageHeading('연구 자료','학생에게 보여줄 논문 근거를 확인하고 관리해요.')+renderResearchAdmin(researchAdmin.state);
+ return renderAdminOverview({...adminOverviewState(),research:true});
 }
 function renderAdminAccessDenied(){
  return `<section class="panel"><h1>운영자 권한을 확인해 주세요</h1><p class="access-note access-error" role="alert">${esc(adminDirectory.state.error||'현재 관리자 권한을 확인할 수 없어 사용자 정보를 숨겼습니다.')}</p><button class="button secondary" data-action="directory-reload" ${adminDirectory.state.loading?'disabled':''}>관리자 권한 다시 확인</button></section>`;
@@ -252,7 +268,8 @@ function saveLeavingActivity(){
 function route() {
   const [, requestedRole, page, id] = location.hash.split('/');
   const role=session.role || 'student';
-  return requestedRole===role && routes[role]?.includes(page) ? {role,page,id} : {role,page:role==='teacher'?'overview':role==='admin'?'admin':'home',id:''};
+  const allowed=role==='admin'?adminNav({classes:classManagementAvailable()}).map(([path])=>path):routes[role];
+  return requestedRole===role && allowed?.includes(page) ? {role,page,id} : {role,page:role==='teacher'?'overview':role==='admin'?'admin':'home',id:''};
 }
 function go(path) { if (location.hash === `#${path}`) render(); else location.hash=path; }
 function toast(message) {
@@ -298,12 +315,12 @@ function render(focusMain = false) {
   const isAdmin=role==='admin';
   const consent=aiConsent.state;
   const privacyNotice=role==='student'&&page!=='settings'&&!consent.noticeRead?'<aside class="access-note privacy-notice" aria-label="개인정보 이용 안내"><p>내 기록은 기본 비공개예요. AI를 사용할 때는 텍스트와 사진 전송을 각각 선택할 수 있어요.</p><a class="text-link" href="#/student/settings">개인정보와 AI 이용 안내</a><button type="button" class="button secondary small" data-action="dismiss-consent-notice">확인</button></aside>':'';
-  const nav=isAdmin?[['admin','users','사용자·학급 관리']]:isTeacher?[['overview','users','학급 현황'],['shared','book','학생 기록'],['alerts','chat','확인 필요 알림'],['worksheets','book','맞춤 학습지']]:[['home','home','홈'],['records','book','마음 기록'],['chat','chat','AI 대화'],['worksheets','book','내 학습지']];
+  const nav=isAdmin?adminNav({classes:classManagementAvailable()}):isTeacher?[['overview','users','학급 현황'],['shared','book','학생 기록'],['alerts','chat','확인 필요 알림'],['worksheets','book','맞춤 학습지']]:[['home','home','홈'],['records','book','마음 기록'],['chat','chat','AI 대화'],['worksheets','book','내 학습지']];
   const flow=STUDENT_FLOW_PAGES.includes(page);
   const activePage=isTeacher&&['student','submissions','feedback'].includes(page)?'shared':!isTeacher && flow?'home':['record','sharing'].includes(page)?'records':page;
   const teacherContent=!isTeacher?'':dataError?'<section class="panel empty-state"><h1>학급 데이터를 확인할 수 없어요</h1><p class="muted">서버에서 접근 권한과 기록을 확인할 때까지 통계와 학생 상세를 숨깁니다. 연결과 담당 학급 배정을 확인해 주세요.</p></section>':page==='alerts'?'<section class="panel teacher-support-inactive"><h1>확인 필요 알림</h1><p class="access-note">알림 시범 기능은 실제 서비스에서 활성화되지 않았습니다.</p><p>비공개 기록이나 AI 대화를 자동으로 감시하지 않습니다. 전달 범위·사전 안내·학교 대응 절차·담당자·보존 기간을 확정한 뒤 별도 승인으로 적용합니다.</p><p class="principle-note">교사 알림만으로 긴급 대응이 보장되지 않습니다. 급한 도움이 필요하면 가까운 신뢰할 수 있는 성인에게 바로 알려 주세요.</p></section>':renderTeacher({page,records,students,assignment,selectedId:teacherSelected,filter:teacherFilter,query:teacherQuery,dashboard:{...teacherDashboard,studentId:id||teacherDashboard.studentId,alerts:null,demo:false}});
   const accountControls=`<button class="button secondary small google-link-button" data-action="google-link" ${providerBusy||hasGoogleProvider(session.user)?'disabled':''}>${providerBusy?'Google 연결 중…':hasGoogleProvider(session.user)?'Google 연결됨':'Google 계정 연결'}</button><button class="button secondary small" data-action="logout" ${providerBusy?'disabled':''}>로그아웃</button>`;
-  app.innerHTML=`<div class="ui-preview">${renderAppHeader({role,activePage,nav,accountName:session.user.email||"",accountControls})}<div class="app-layout ui-layout"><div class="workspace"><main id="main-content" tabindex="-1">${providerFeedback}${privacyNotice}${classPicker}${dataError?`<p class="access-note access-error" role="alert">${esc(dataError)}</p>`:''}${dataLoading?'<p class="access-note" role="status">승인된 기록을 불러오고 있어요.</p>':''}${role==="student"&&page==="chat"?renderChat(chat.state,{activity:true,referencePanel:renderResearch(research.state,researchContext())}):role==="student"&&page==="settings"?renderAiConsentSettings(consent)+renderLearningConsent(worksheets.state):page==='worksheets'&&['teacher','student'].includes(role)?renderLearningWorksheets(worksheets.state):isAdmin?(adminDirectoryDenied?renderAdminAccessDenied():renderAdmin(session.user,admin.state,renderAdminUserManagement())+renderResearchAdmin(researchAdmin.state)):dataLoading?'<section class="panel empty-state"><h1>기록을 준비하고 있어요</h1><p class="muted">인증된 사용자와 승인된 학급 정보를 확인하고 있어요.</p></section>':isTeacher&&!repository?.classId?'<section class="panel empty-state"><h1>승인된 학급이 없어요</h1><p class="muted">관리자에게 교사 배정을 요청해 주세요. 다른 학급의 기록에는 접근할 수 없습니다.</p></section>':isTeacher?teacherContent:renderStudent({page,records,draft,recordId:id,recordFilter,recordQuery,studentId:session.user.uid,studentName:profileName,assignment,canShare:Boolean(repository?.canShare),error:draftError,assistContent:page==='assist'?renderChat(chat.state,{embedded:true,availableExpressionContext:availableExpressionContext(),referencePanel:renderResearch(research.state)}):'',returnToReview:returningToReview,photoAnalysis:photoAnalysis.state,photoConsent:consent.photo,researchContent:renderResearch(research.state,researchContext()),chatCompleted})}</main>${renderAppFooter({role,accountLabel:isAdmin?"운영자":isTeacher?"교사":"학생",className,classNotice})}</div></div><dialog id="guide-dialog" aria-labelledby="guide-title"><form method="dialog"><button class="dialog-close button ghost small" aria-label="안내 닫기">${icon('close')}</button></form><span class="tiny-icon">${icon('leaf')}</span><h2 id="guide-title">내 마음의 주인은 나예요</h2><p>사진이나 색으로 감정을 단정하지 않아요. 나의 감정은 직접 선택하고 언제든 바꿀 수 있어요.</p><p>기록은 기본 비공개예요. 공유와 수행평가 제출은 각각 동의한 기록에만 적용되며, 두 항목을 모두 해제하면 현재 선택한 학급의 교사 화면에서 숨겨져요. 다른 학급의 동의는 학급을 바꿔 각각 확인해요.</p><p>감정의 종류나 긍정적인 정도로 점수를 매기지 않아요. 관찰하고 표현하며 돌아보는 과정을 함께 살펴봐요.</p><div class="principle-note"><strong>현재는 테스트 계정으로 이용해요.</strong><p>인증된 계정과 승인된 학급에 따라 접근을 제한합니다. 실제 학생 정보는 입력하지 마세요. 글·색·감정은 Firestore에 저장하며 사진 설명을 요청할 때 별도로 동의한 사진만 OpenAI로 보내요. 사진과 설명은 기록에 자동으로 저장되지 않아요. 사진 미리보기와 작성 중인 초안은 새로고침이나 로그아웃 시 사라집니다.</p></div></dialog>${renderActivityLeaveDialog({activity:activityPage,error:draftError})}</div>`;
+  app.innerHTML=`<div class="ui-preview">${renderAppHeader({role,activePage,nav,accountName:session.user.email||"",accountControls})}<div class="app-layout ui-layout"><div class="workspace"><main id="main-content" tabindex="-1">${providerFeedback}${privacyNotice}${classPicker}${dataError?`<p class="access-note access-error" role="alert">${esc(dataError)}</p>`:''}${dataLoading?'<p class="access-note" role="status">승인된 기록을 불러오고 있어요.</p>':''}${role==="student"&&page==="chat"?renderChat(chat.state,{activity:true,referencePanel:renderResearch(research.state,researchContext())}):role==="student"&&page==="settings"?renderAiConsentSettings(consent)+renderLearningConsent(worksheets.state):page==='worksheets'&&['teacher','student'].includes(role)?renderLearningWorksheets(worksheets.state):isAdmin?(adminDirectoryDenied?renderAdminAccessDenied():renderAdminPage(page)):dataLoading?'<section class="panel empty-state"><h1>기록을 준비하고 있어요</h1><p class="muted">인증된 사용자와 승인된 학급 정보를 확인하고 있어요.</p></section>':isTeacher&&!repository?.classId?'<section class="panel empty-state"><h1>승인된 학급이 없어요</h1><p class="muted">관리자에게 교사 배정을 요청해 주세요. 다른 학급의 기록에는 접근할 수 없습니다.</p></section>':isTeacher?teacherContent:renderStudent({page,records,draft,recordId:id,recordFilter,recordQuery,studentId:session.user.uid,studentName:profileName,assignment,canShare:Boolean(repository?.canShare),error:draftError,assistContent:page==='assist'?renderChat(chat.state,{embedded:true,availableExpressionContext:availableExpressionContext(),referencePanel:renderResearch(research.state)}):'',returnToReview:returningToReview,photoAnalysis:photoAnalysis.state,photoConsent:consent.photo,researchContent:renderResearch(research.state,researchContext()),chatCompleted})}</main>${renderAppFooter({role,accountLabel:isAdmin?"운영자":isTeacher?"교사":"학생",className,classNotice})}</div></div><dialog id="guide-dialog" aria-labelledby="guide-title"><form method="dialog"><button class="dialog-close button ghost small" aria-label="안내 닫기">${icon('close')}</button></form><span class="tiny-icon">${icon('leaf')}</span><h2 id="guide-title">내 마음의 주인은 나예요</h2><p>사진이나 색으로 감정을 단정하지 않아요. 나의 감정은 직접 선택하고 언제든 바꿀 수 있어요.</p><p>기록은 기본 비공개예요. 공유와 수행평가 제출은 각각 동의한 기록에만 적용되며, 두 항목을 모두 해제하면 현재 선택한 학급의 교사 화면에서 숨겨져요. 다른 학급의 동의는 학급을 바꿔 각각 확인해요.</p><p>감정의 종류나 긍정적인 정도로 점수를 매기지 않아요. 관찰하고 표현하며 돌아보는 과정을 함께 살펴봐요.</p><div class="principle-note"><strong>현재는 테스트 계정으로 이용해요.</strong><p>인증된 계정과 승인된 학급에 따라 접근을 제한합니다. 실제 학생 정보는 입력하지 마세요. 글·색·감정은 Firestore에 저장하며 사진 설명을 요청할 때 별도로 동의한 사진만 OpenAI로 보내요. 사진과 설명은 기록에 자동으로 저장되지 않아요. 사진 미리보기와 작성 중인 초안은 새로고침이나 로그아웃 시 사라집니다.</p></div></dialog>${renderActivityLeaveDialog({activity:activityPage,error:draftError})}</div>`;
   syncMutationLock();
   if(activityLeaveTarget&&!mutationBusy)document.querySelector('#activity-leave-dialog')?.showModal();
   if(isAdmin&&!adminDirectoryDenied){
@@ -680,7 +697,7 @@ async function acceptSession(next) {
   if(next.user&&next.role==='student')chat.setConsent(aiConsent.bind(next.user.uid).text);
   loginBusy=false;loginError=next.error || '';
   if(!next.user || !next.role) {render();return;}
-  if(next.role==='admin') {history.replaceState(null,'','#/admin');render();void admin.load();void adminDirectory.load();if(classManagementAvailable())void classManagement.loadList();return;}
+  if(next.role==='admin') {if(!['#/admin/users','#/admin/classes','#/admin/research'].includes(location.hash))history.replaceState(null,'','#/admin');render();void admin.load();void adminDirectory.load();if(classManagementAvailable())void classManagement.loadList();return;}
   if(!location.hash.startsWith('#/'+next.role+'/'))history.replaceState(null,'','#/'+next.role+'/'+(next.role==='teacher'?'overview':'home'));
   dataLoading=true;
   const activeRepository=createFirebaseRepository({db:firebase.db,uid:next.user.uid,role:next.role,

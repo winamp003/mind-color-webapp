@@ -1,6 +1,8 @@
 import {createHash} from 'node:crypto';
 
 export const CLASS_REASONS = ['class-setup','class-correction','staff-change','student-transfer','access-review','term-ended'];
+// Deleting is only for an empty class created by mistake. Classes with history are closed (status inactive) instead.
+export const CLASS_DELETE_REASONS = ['created-by-mistake','duplicate-class'];
 export class ClassManagementError extends Error {
  constructor(status,code){super(code);this.status=status;this.code=code;}
 }
@@ -12,8 +14,13 @@ function keys(value,allowed){if(!value||typeof value!=='object'||Array.isArray(v
 function text(value,max){if(typeof value!=='string'||!value.trim()||value.length>max||/[\u0000-\u001f\u007f]/.test(value))classFail(400,'INVALID_REQUEST');return value.trim().normalize('NFC');}
 export function validateClassChange(change){
  keys(change,['kind','classId','version','name','year','grade','section','status','role','uids','mode','fromClassId']);
- if(!['create','update','membership'].includes(change.kind))classFail(400,'INVALID_REQUEST');
+ if(!['create','update','membership','delete'].includes(change.kind))classFail(400,'INVALID_REQUEST');
  if(change.kind!=='create'&&(!id(change.classId)||!Number.isSafeInteger(change.version)||change.version<0))classFail(400,'INVALID_REQUEST');
+ if(change.kind==='delete'){
+  // The administrator retypes the class name; the server compares it with the stored name.
+  keys(change,['kind','classId','version','name']);
+  return {...change,name:text(change.name,80)};
+ }
  if(change.kind==='membership'){
   keys(change,['kind','classId','version','role','uids','mode','fromClassId']);
   if(!['student','teacher'].includes(change.role)||!['assign','remove','move'].includes(change.mode)||!Array.isArray(change.uids)||!change.uids.length||change.uids.length>20||change.uids.some(uid=>!id(uid))||new Set(change.uids).size!==change.uids.length)classFail(400,'INVALID_REQUEST');
@@ -34,7 +41,7 @@ function input(body){
  if(body.action==='detail'&&!id(body.classId))classFail(400,'INVALID_REQUEST');
  if(['preview','apply'].includes(body.action)){
   body={...body,change:validateClassChange(body.change)};
-  if(!CLASS_REASONS.includes(body.reason))classFail(400,'INVALID_REASON');
+  if(!(body.change.kind==='delete'?CLASS_DELETE_REASONS:CLASS_REASONS).includes(body.reason))classFail(400,'INVALID_REASON');
  }
  if(body.action==='apply'&&(!/^[a-f0-9]{64}$/.test(body.review||'')||!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.requestId||'')))classFail(400,'INVALID_REQUEST');
  if(body.query!==undefined&&(typeof body.query!=='string'||body.query.length>120))classFail(400,'INVALID_REQUEST');

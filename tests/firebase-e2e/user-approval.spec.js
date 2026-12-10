@@ -1,5 +1,6 @@
 ﻿import {test,expect} from '@playwright/test';
 import {initializeApp,deleteApp} from 'firebase-admin/app';
+import {openAdminPage} from './helpers/admin-pages.js';
 import {getAuth} from 'firebase-admin/auth';
 import {getFirestore} from 'firebase-admin/firestore';
 import {createHash} from 'node:crypto';
@@ -24,6 +25,8 @@ test.afterAll(async()=>{if(app)await deleteApp(app);});
 async function login(page,uid){
  await page.goto('/#/login');await expect(page.locator('#login-form')).toBeVisible();
  await page.evaluate(({email,password})=>{document.querySelector('#login-email').value=email;document.querySelector('#login-password').value=password;document.querySelector('#login-form').requestSubmit();},{email:email(uid),password:process.env.MIND_COLOR_TEST_PASSWORD});
+ // Approvals are on the 사용자 page; other accounts keep the original login without waiting here.
+ if(uid===adminUid){await expect(page.locator('.account-role')).toHaveText('운영자');await openAdminPage(page,'users');}
 }
 async function api(page,body){
  return page.evaluate(async body=>{

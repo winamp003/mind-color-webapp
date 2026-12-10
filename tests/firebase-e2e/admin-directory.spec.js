@@ -1,4 +1,5 @@
 import {test,expect} from '@playwright/test';
+import {openAdminPage} from './helpers/admin-pages.js';
 import {initializeApp,deleteApp} from 'firebase-admin/app';
 import {getAuth} from 'firebase-admin/auth';
 import {getFirestore,Timestamp} from 'firebase-admin/firestore';
@@ -56,7 +57,7 @@ async function login(page,index=0){
  await page.goto('/#/login');await expect(page.locator('#login-form')).toBeVisible();
  await page.evaluate(({email,password})=>{document.querySelector('#login-email').value=email;document.querySelector('#login-password').value=password;document.querySelector('#login-form').requestSubmit();},{email:fixtures[index].email,password:process.env.MIND_COLOR_TEST_PASSWORD});
  await expect(page.locator('.account-role')).toHaveText(index===1?'학생':index===2?'교사':'운영자');
- if(index!==1&&index!==2)await expect(page.locator('#admin-directory-section')).toBeVisible();
+ if(index!==1&&index!==2){await openAdminPage(page,'users');await expect(page.locator('#admin-directory-section')).toBeVisible();}
 }
 async function search(page,query){
  await expect(page.locator('#admin-directory-search-submit')).toBeEnabled();
@@ -158,9 +159,14 @@ test('logout and a different account discard a delayed directory response',async
 for(const [action,path] of [['admin-reload','admin-users'],['research-admin-load','research-admin']])test('permission denial from '+path+' also hides directory and approval data',async({page})=>{
  await login(page);await search(page,prefix);await expect(rows(page)).toHaveCount(20);
  await page.route('**/.netlify/functions/'+path,route=>route.fulfill({status:403,json:path==='research-admin'?{error:{code:'ADMIN_REQUIRED'}}:{code:'ADMIN_REQUIRED'}}));
+ if(action==='research-admin-load')await openAdminPage(page,'research');
  await page.locator('[data-action="'+action+'"]').click();
  await expect(page.getByRole('heading',{name:'운영자 권한을 확인해 주세요',exact:true})).toBeVisible();
- await expect(page.locator('#admin-directory-section')).toHaveCount(0);await expect(page.locator('#admin-approval-section')).toHaveCount(0);await expect(page.locator('main')).not.toContainText(fixtures[28].email);
+ // The denial applies to every administrator page, not only the one where it happened.
+ for(const target of ['users','research','admin']){
+  await openAdminPage(page,target);await expect(page.getByRole('heading',{name:'운영자 권한을 확인해 주세요',exact:true})).toBeVisible();
+  await expect(page.locator('#admin-directory-section')).toHaveCount(0);await expect(page.locator('#admin-approval-section')).toHaveCount(0);await expect(page.locator('main')).not.toContainText(fixtures[28].email);
+ }
 });
 
 test('server permission withdrawal clears an already displayed administrator directory',async({page})=>{

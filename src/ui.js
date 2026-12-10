@@ -27,7 +27,10 @@ const paths = {
   leaf: '<path d="M20 3c-9-2-18 5-15 12 4 9 17 2 15-12ZM4 21 16 9"/>',
   refresh: '<path d="M20 8a8 8 0 1 0 0 9M20 3v5h-5"/>',
   close: '<path d="m6 6 12 12M6 18 18 6"/>',
+  phone: '<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2Z"/>',
 };
+// Three overlapping mood dots used as the app mark. Decorative only.
+export const brandMark = '<span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></span>';
 export const icon = (name, cls = '') => `<svg class="icon ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name] || paths.book}</svg>`;
 export const flower = (cls = '') => `<svg class="flower ${cls}" viewBox="0 0 200 200" fill="none" aria-hidden="true"><path d="M100 100C8 112 20 8 80 32c20 8 20 40 20 68Z" fill="#D6A18A"/><path d="M100 100C88 8 192 20 168 80c-8 20-40 20-68 20Z" fill="#A9B996"/><path d="M100 100c92-12 80 92 20 68-20-8-20-40-20-68Z" fill="#B1B8CD"/><path d="M100 100c12 92-92 80-68 20 8-20 40-20 68-20Z" fill="#E0C57D"/><circle cx="100" cy="100" r="5" fill="#F7F3EB"/></svg>`;
 export function face(type) {

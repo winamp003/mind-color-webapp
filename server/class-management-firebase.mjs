@@ -32,6 +32,13 @@ export function firebaseClassManagementDependencies({servicesFactory=getFirebase
  async function memberList(id,tx){const query=classRef(services().db,id).collection('members').select(...memberFields).limit(limit+1);return bounded(await (tx?tx.get(query):query.get())).map(doc=>({uid:doc.id,...doc.data()}));}
  async function enrollments(uid,tx){const query=services().db.collection('users').doc(uid).collection('enrollments').select('className','role','status').limit(limit+1);return bounded(await (tx?tx.get(query):query.get())).map(doc=>({classId:doc.id,...doc.data()}));}
  async function readClass(id,tx){const ref=classRef(services().db,id),snap=await (tx?tx.get(ref):ref.get());if(!snap.exists)classFail(404,'CLASS_NOT_FOUND');return classroom(id,snap.data());}
+ // Deletion is allowed only when nothing was ever attached to the class. Inactive members are
+ // history too, so any member document blocks it. Everything else must use status inactive.
+ async function requireEmptyClass(id,tx){
+  const {db}=services(),room=classRef(db,id);
+  const queries=[room.collection('members'),room.collection('sharedRecords'),room.collection('activities'),room.collection('feedback'),db.collection('learningWorksheets').where('classId','==',id)];
+  for(const query of queries){const first=query.select().limit(1),snap=await (tx?tx.get(first):first.get());if(!snap.empty)classFail(409,'CLASS_NOT_EMPTY');}
+ }
  async function targetAccounts(change){
   if(change.kind!=='membership')return [];
   const {auth}=services(),users=[];
@@ -53,6 +60,11 @@ export function firebaseClassManagementDependencies({servicesFactory=getFirebase
   }
   if(!current)classFail(404,'CLASS_NOT_FOUND');
   if(current.version!==change.version)classFail(409,'CLASS_CHANGED');
+  if(change.kind==='delete'){
+   if(current.name.normalize('NFC').trim()!==change.name)classFail(409,'CLASS_NAME_MISMATCH');
+   await requireEmptyClass(id,tx);
+   return {classId:id,before:current,after:null,members:[]};
+  }
   if(change.kind==='update'){
    if(classes.some(row=>row.id!==id&&row.year===change.year&&row.grade===change.grade&&normalized(row.section)===normalized(change.section)))classFail(409,'DUPLICATE_CLASS');
    return {classId:id,before:current,after:{...current,name:change.name,year:change.year,grade:change.grade,section:change.section,status:change.status,version:current.version+1,consentEpoch:current.consentEpoch+(current.status==='inactive'&&change.status==='active'?1:0)},members:[]};
@@ -119,6 +131,8 @@ export function firebaseClassManagementDependencies({servicesFactory=getFirebase
     const change=body.change,now=new Date(),target=classRef(db,plan.classId);
     if(change.kind==='create'||change.kind==='update'){
      const {id,...data}=plan.after;tx.set(target,{...data,updatedAt:now,...(change.kind==='create'?{createdAt:now}:{})},{merge:true});
+    }else if(change.kind==='delete'){
+     tx.delete(target);
     }else{
      tx.update(target,{version:plan.after.version,consentEpoch:plan.after.consentEpoch,updatedAt:now});
      if(plan.source)tx.update(classRef(db,plan.source.id),{version:plan.source.version+1,updatedAt:now});

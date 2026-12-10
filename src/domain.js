@@ -76,6 +76,30 @@ export function decodeRecordContent(record) {
   };
 }
 
+// When a record was last saved, in milliseconds, for ordering records of the same day.
+// Firestore reports a server time that is still pending as null, and this tab briefly keeps the
+// serverTimestamp() placeholder right after saving: both mean "just saved", so they count as newest.
+// A record without any saved time counts as oldest.
+function savedAt(record) {
+  const value = record && 'updatedAt' in record ? record.updatedAt : record?.createdAt;
+  if (value === null) return Infinity;
+  if (typeof value?.toMillis === 'function') return value.toMillis();
+  if (value instanceof Date) return value.getTime();
+  if (typeof value === 'string' || typeof value === 'number') {
+    const time = new Date(value).getTime();
+    return Number.isFinite(time) ? time : 0;
+  }
+  return value && typeof value === 'object' ? Infinity : 0;
+}
+
+// Newest first: the later date, then the most recently saved record of that day.
+export function compareRecordsNewestFirst(a, b) {
+  const byDate = String(b?.date || '').localeCompare(String(a?.date || ''));
+  if (byDate) return byDate;
+  const byTime = savedAt(b) - savedAt(a);
+  return Number.isNaN(byTime) ? 0 : byTime;
+}
+
 export function recordLabel(record) {
   return actualText(record?.title) ? text(record.title) : '오늘의 마음 기록';
 }

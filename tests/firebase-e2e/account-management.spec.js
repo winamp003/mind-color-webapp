@@ -1,4 +1,5 @@
 import {test,expect} from '@playwright/test';
+import {openAdminPage} from './helpers/admin-pages.js';
 import {initializeApp,deleteApp} from 'firebase-admin/app';
 import {getAuth} from 'firebase-admin/auth';
 import {getFirestore,Timestamp} from 'firebase-admin/firestore';
@@ -97,7 +98,7 @@ async function login(page,key='admin-a'){
  await page.evaluate(({email,password})=>{document.querySelector('#login-email').value=email;document.querySelector('#login-password').value=password;document.querySelector('#login-form').requestSubmit();},{email:user(key).email,password:process.env.MIND_COLOR_TEST_PASSWORD});
  const role=user(key).claims.role;
  await expect(page.locator('.account-role')).toHaveText(role==='admin'?'운영자':role==='student'?'학생':'교사');
- if(role==='admin')await expect(page.locator('#admin-directory-search-submit')).toBeEnabled();
+ if(role==='admin'){await openAdminPage(page,'users');await expect(page.locator('#admin-directory-search-submit')).toBeEnabled();}
 }
 async function findUser(page,key){
  await expect(page.locator('#admin-directory-search-submit')).toBeEnabled();await page.locator('#admin-directory-search').fill(user(key).email);

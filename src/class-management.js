@@ -1,12 +1,15 @@
 import {apiEndpoint} from './api.js';
 
 export const CLASS_CHANGE_REASONS=[['class-setup','학급 구성'],['class-correction','학급 정보 정정'],['staff-change','담당 교사 변경'],['student-transfer','학생 학급 이동'],['access-review','접근 권한 검토'],['term-ended','학기 종료']];
-const reasons=CLASS_CHANGE_REASONS.map(([value])=>value);
+// Deletion has its own reasons; the server accepts them only for an empty class.
+export const CLASS_DELETE_REASONS=[['created-by-mistake','잘못 만든 학급'],['duplicate-class','같은 학급을 두 번 만듦']];
+const reasons=[...CLASS_CHANGE_REASONS,...CLASS_DELETE_REASONS].map(([value])=>value);
+const deleteReasons=CLASS_DELETE_REASONS.map(([value])=>value);
 const recoveryMessages={OPERATION_NOT_FOUND:'저장된 요청을 찾을 수 없습니다.',ORIGINAL_ACTOR_REQUIRED:'이 요청을 시작한 관리자로 로그인한 뒤 결과를 확인해 주세요.'};
 const messages={AUTH_REQUIRED:'로그인 상태를 다시 확인해 주세요.',ADMIN_REQUIRED:'관리자 권한을 확인할 수 없어 학급 정보를 숨겼습니다.',
  INVALID_REQUEST:'학급 정보와 대상, 변경 사유를 확인해 주세요.',TARGET_CHANGED:'학급 정보가 바뀌었습니다. 목록을 다시 조회한 뒤 변경 내용을 확인해 주세요.',
  CLASS_CHANGED:'학급 정보가 바뀌었습니다. 목록을 다시 조회해 주세요.',CLASS_NOT_FOUND:'선택한 학급을 찾지 못했습니다.',TARGET_NOT_FOUND:'대상 계정을 찾지 못했습니다.',
- CLASS_INACTIVE:'비활성 학급에는 새로 배정할 수 없습니다.',CLASS_CONFLICT:'학급 배정 상태를 먼저 확인해 주세요.',MEMBERSHIP_CONFLICT:'기존 학급 배정과 요청이 일치하지 않습니다.',
+ CLASS_INACTIVE:'운영 종료된 학급에는 새로 배정할 수 없습니다.',CLASS_CONFLICT:'학급 배정 상태를 먼저 확인해 주세요.',MEMBERSHIP_CONFLICT:'기존 학급 배정과 요청이 일치하지 않습니다.',
  ROLE_MISMATCH:'선택한 계정의 승인된 역할을 확인해 주세요.',TARGET_UNSUPPORTED:'이 계정은 학급 배정 대상이 아닙니다.',ACCOUNT_DISABLED:'비활성 계정은 새로 배정할 수 없습니다.',
  ACCOUNT_CHANGE_BUSY:'계정 변경 결과를 먼저 확인해 주세요.',ACCOUNT_OPERATION_BUSY:'계정 변경 결과를 먼저 확인해 주세요.',OPERATION_CONFLICT:'다른 작업과 충돌했습니다. 기존 결과를 먼저 확인해 주세요.',
  IDEMPOTENCY_CONFLICT:'같은 요청 식별자에 다른 내용이 있습니다. 기존 처리 내역을 확인해 주세요.',NO_CHANGE:'현재와 같은 내용입니다. 변경 내용을 확인해 주세요.',
@@ -16,7 +19,8 @@ const messages={AUTH_REQUIRED:'로그인 상태를 다시 확인해 주세요.',
  CONSENT_WITHDRAWAL_REQUIRED:'학생이 이전 학급의 공유와 제출을 먼저 철회해야 합니다.',DUPLICATE_CLASS:'같은 학년도·학년·반의 학급이 이미 있습니다.',
  REQUEST_CONFLICT:'다른 작업과 충돌했습니다. 기존 처리 결과를 먼저 확인해 주세요.',CLASS_LIMIT:'학급 조회 범위를 초과했습니다. 운영자가 범위를 확인해야 합니다.',
  SEARCH_TOO_BROAD:'검색 범위가 넓습니다. 이름이나 이메일을 더 구체적으로 입력해 주세요.',INVALID_REASON:'변경 사유를 선택해 주세요.',
- OUTCOME_UNKNOWN:'처리 결과를 확인하지 못했습니다. 새 변경을 보내지 말고 같은 요청으로 결과를 확인해 주세요.'};
+ OUTCOME_UNKNOWN:'처리 결과를 확인하지 못했습니다. 새 변경을 보내지 말고 같은 요청으로 결과를 확인해 주세요.',
+ CLASS_NOT_EMPTY:'구성원이 배정된 적이 있거나 기록이 남아 있는 학급은 삭제할 수 없어요. 대신 운영 종료를 사용해 주세요.',CLASS_NAME_MISMATCH:'입력한 학급 이름이 서버의 학급 이름과 달라요. 다시 확인해 주세요.'};
 Object.assign(messages,recoveryMessages);
 const uid=value=>typeof value==='string'&&value.length>0&&value.length<=128;
 const string=value=>typeof value==='string'?value:'';
@@ -49,7 +53,7 @@ function operation(value){
 }
 const initial=()=>({classes:[],total:0,page:1,pageCount:1,listQuery:'',filters:{year:'',grade:'',section:'',status:'all'},listLoading:false,listError:'',
  classroom:null,members:[],detailLoading:false,detailError:'',editor:null,candidateQuery:'',candidateRole:'student',candidates:[],candidateClasses:[],candidatesLoading:false,candidatesError:'',
- selectedUids:[],membershipMode:'assign',fromClassId:'',reason:'',preview:null,previewChange:null,confirming:false,busy:false,error:'',notice:'',requestId:'',uncertain:false,operation:null,
+ selectedUids:[],membershipMode:'assign',fromClassId:'',reason:'',deleting:false,deleteName:'',preview:null,previewChange:null,confirming:false,busy:false,error:'',notice:'',requestId:'',uncertain:false,operation:null,
  operations:[],historyLoading:false,historyError:'',historyLoaded:false});
 
 export function createClassManagementController({getToken,onChange=()=>{},onAccessDenied=()=>{},onApplied=()=>{},fetchImpl=fetch,makeRequestId=()=>globalThis.crypto.randomUUID()}){
@@ -90,11 +94,12 @@ export function createClassManagementController({getToken,onChange=()=>{},onAcce
   if(state.busy||!pendingIntent)return false;state.confirming=false;
   const stamp=epoch;
   const succeeded=await run('apply',copy(pendingIntent),data=>{const result=operation(data.operation);if(!result||result.id!==state.requestId)throw Error();state.operation=result;
-   if(result.status==='completed'){state.uncertain=false;state.preview=null;state.previewChange=null;pendingIntent=null;state.notice='학급 변경 결과를 서버에서 확인했습니다.';state.selectedUids=[];}
+   if(result.status==='completed'){state.uncertain=false;state.preview=null;state.previewChange=null;pendingIntent=null;state.notice=result.type==='delete'?'빈 학급을 삭제했습니다. 변경 이력은 남아 있습니다.':'학급 변경 결과를 서버에서 확인했습니다.';state.selectedUids=[];}
    else if(result.status==='rejected'){state.uncertain=false;state.preview=null;state.previewChange=null;pendingIntent=null;state.notice=messages[result.code]||'학급 변경이 거부되었습니다. 변경 내용을 다시 확인해 주세요.';}
    else{state.uncertain=true;state.notice='저장된 처리 결과를 확인해야 합니다. 같은 요청으로 결과를 다시 확인해 주세요.';}},'error','busy');
   if(succeeded&&stamp===epoch&&state.operation?.status==='completed'){
    const result=state.operation;try{Promise.resolve(onApplied(result)).catch(()=>{});}catch{}
+   if(result.type==='delete'){state.classroom=null;state.members=[];state.deleting=false;state.deleteName='';state.reason='';void api.loadList({page:1});void api.loadHistory();return true;}
    void api.loadList({page:state.page});if(result.classId)void api.selectClass(result.classId,{preserveResult:true});else void api.loadHistory();return true;
   }
   return false;
@@ -106,13 +111,23 @@ export function createClassManagementController({getToken,onChange=()=>{},onAcce
   loadList({page=1}={}){state.classes=[];state.total=0;state.pageCount=1;const filters=Object.fromEntries(Object.entries(state.filters).filter(([,value])=>value&&value!=='all').map(([key,value])=>[key,['year','grade'].includes(key)?Number(value):value]));
    return run('list',{action:'list',query:state.listQuery.trim(),...filters,page},data=>{if(!Array.isArray(data.classes)||!Number.isSafeInteger(data.total)||data.total<0||!Number.isSafeInteger(data.page)||data.page<1||!Number.isSafeInteger(data.pageCount)||data.pageCount<1)throw Error();
     const values=data.classes.map(classroom);if(values.some(value=>!value))throw Error();Object.assign(state,{classes:values,total:data.total,page:data.page,pageCount:data.pageCount});},'listError','listLoading');},
-  selectClass(classId,{preserveResult=false}={}){if(!editable()||!uid(classId))return Promise.resolve(false);cancel('candidates');cancel('history');state.historyLoading=false;state.candidatesLoading=false;if(!preserveResult)invalidate();state.classroom=null;state.members=[];state.editor=null;state.candidates=[];state.selectedUids=[];state.operations=[];state.historyLoaded=false;
+  selectClass(classId,{preserveResult=false}={}){if(!editable()||!uid(classId))return Promise.resolve(false);cancel('candidates');cancel('history');state.historyLoading=false;state.candidatesLoading=false;if(!preserveResult)invalidate();state.classroom=null;state.members=[];state.editor=null;state.deleting=false;state.deleteName='';state.candidates=[];state.selectedUids=[];state.operations=[];state.historyLoaded=false;
    return run('detail',{action:'detail',classId},data=>{const value=classroom(data.classroom);if(!value||value.id!==classId||!Array.isArray(data.members))throw Error();const members=data.members.map(person);if(members.some(item=>!item))throw Error();state.classroom=value;state.members=members;void api.loadHistory();},'detailError','detailLoading');},
-  startCreate(){if(!editable())return;cancel('detail');cancel('candidates');state.detailLoading=false;state.candidatesLoading=false;invalidate();state.classroom=null;state.members=[];state.candidates=[];state.selectedUids=[];state.editor={kind:'create',name:'',year:String(new Date().getFullYear()),grade:'',section:'',status:'active'};state.reason='class-setup';changed();},
+  startCreate(){if(!editable())return;cancel('detail');cancel('candidates');state.detailLoading=false;state.candidatesLoading=false;invalidate();state.classroom=null;state.members=[];state.candidates=[];state.selectedUids=[];state.deleting=false;state.deleteName='';state.editor={kind:'create',name:'',year:String(new Date().getFullYear()),grade:'',section:'',status:'active'};state.reason='class-setup';changed();},
   cancelEditor(){if(!editable())return;invalidate();state.editor=null;state.reason='';changed();},
-  startEdit(){if(!editable()||!state.classroom)return;invalidate();state.editor={kind:'update',name:state.classroom.name,year:state.classroom.year===null?'':String(state.classroom.year),grade:state.classroom.grade===null?'':String(state.classroom.grade),section:state.classroom.section,status:state.classroom.status};state.reason='';changed();},
+  startEdit(){if(!editable()||!state.classroom)return;invalidate();state.deleting=false;state.deleteName='';state.editor={kind:'update',name:state.classroom.name,year:state.classroom.year===null?'':String(state.classroom.year),grade:state.classroom.grade===null?'':String(state.classroom.grade),section:state.classroom.section,status:state.classroom.status};state.reason='';changed();},
   setEditor(field,value){if(!editable()||!state.editor||!['name','year','grade','section','status'].includes(field))return;if(field==='status'&&!['active','inactive'].includes(value))return;invalidate();state.editor[field]=String(value||'').slice(0,field==='name'?80:20);changed({inputOnly:true});},
-  setReason(value){if(!editable())return;invalidate();state.reason=reasons.includes(value)?value:'';changed();},
+  setReason(value){if(!editable())return;invalidate();state.reason=reasons.includes(value)&&deleteReasons.includes(value)===state.deleting?value:'';changed();},
+  // Closing keeps every record: it is the existing status change to inactive, prefilled for the administrator to review.
+  startClose(){if(!editable()||!state.classroom||state.classroom.status!=='active')return;api.startEdit();if(!state.editor)return;state.editor.status='inactive';state.reason='term-ended';changed();},
+  startDelete(){if(!editable()||!state.classroom||state.members.length)return;invalidate();state.editor=null;state.selectedUids=[];state.deleting=true;state.deleteName='';state.reason='';changed();},
+  cancelDelete(){if(!editable()||!state.deleting)return;invalidate();state.deleting=false;state.deleteName='';state.reason='';changed();},
+  setDeleteName(value){if(!editable()||!state.deleting)return;invalidate();state.deleteName=String(value||'').slice(0,80);changed({inputOnly:true});},
+  previewDelete(){const room=state.classroom,name=state.deleteName.trim().normalize('NFC');
+   if(!state.deleting||!room||!editable())return Promise.resolve(false);
+   if(!deleteReasons.includes(state.reason)){state.error=messages.INVALID_REASON;changed();return Promise.resolve(false);}
+   if(name!==room.name.trim().normalize('NFC')){state.error=messages.CLASS_NAME_MISMATCH;changed();return Promise.resolve(false);}
+   return previewChange({kind:'delete',classId:room.id,version:room.version,name});},
   setCandidateQuery(value){state.candidateQuery=String(value||'').slice(0,120);},
   setCandidateRole(value){if(!editable()||!['student','teacher'].includes(value))return;cancel('candidates');state.candidatesLoading=false;invalidate();state.candidateRole=value;state.candidates=[];state.selectedUids=[];changed();},
   searchCandidates(){if(!editable())return Promise.resolve(false);invalidate();state.selectedUids=[];state.candidates=[];state.candidateClasses=[];return run('candidates',{action:'candidates',query:state.candidateQuery.trim(),role:state.candidateRole},data=>{if(!Array.isArray(data.users))throw Error();const users=data.users.map(person);if(users.some(value=>!value||value.role!==state.candidateRole))throw Error();state.candidates=users;state.candidateClasses=Array.isArray(data.classes)?data.classes.map(classroom).filter(Boolean):[];},'candidatesError','candidatesLoading');},
@@ -137,9 +152,9 @@ export function createClassManagementController({getToken,onChange=()=>{},onAcce
 }
 
 export function bindClassManagement(root,controller){
- const input=event=>{const target=event.target;if(target.id==='class-list-query')controller.setListQuery(target.value);if(target.id==='class-candidate-query')controller.setCandidateQuery(target.value);const editor=target.id?.match(/^class-editor-(name|year|grade|section)$/);if(editor)controller.setEditor(editor[1],target.value);};
+ const input=event=>{const target=event.target;if(target.id==='class-list-query')controller.setListQuery(target.value);if(target.id==='class-candidate-query')controller.setCandidateQuery(target.value);if(target.id==='class-delete-name')controller.setDeleteName(target.value);const editor=target.id?.match(/^class-editor-(name|year|grade|section)$/);if(editor)controller.setEditor(editor[1],target.value);};
  const change=event=>{const target=event.target,filter=target.id?.match(/^class-filter-(year|grade|section|status)$/);if(filter){void controller.setFilter(filter[1],target.value);return;}
-  if(target.id==='class-editor-status')controller.setEditor('status',target.value);if(target.id==='class-change-reason')controller.setReason(target.value);
+  if(target.id==='class-editor-status')controller.setEditor('status',target.value);if(target.id==='class-change-reason'||target.id==='class-delete-reason')controller.setReason(target.value);
   if(target.id==='class-candidate-role')controller.setCandidateRole(target.value);if(target.id==='class-membership-mode')controller.setMembershipMode(target.value);if(target.id==='class-membership-source')controller.setFromClass(target.value);
   if(target.matches?.('[data-class-candidate]'))controller.toggleCandidate(target.dataset.classCandidate,target.checked);};
  const assignRole=role=>{controller.setMembershipMode('assign');controller.setCandidateRole(role);if(!controller.state.reason)controller.setReason(role==='teacher'?'staff-change':'class-setup');void controller.searchCandidates();const field=root.querySelector('#class-candidate-query');field?.focus({preventScroll:true});field?.scrollIntoView({block:'nearest'});};
@@ -147,9 +162,11 @@ export function bindClassManagement(root,controller){
   const actions={'class-load':()=>controller.loadList({'page':1}),'class-select':()=>controller.selectClass(button.dataset.classId),'class-create':()=>{controller.startCreate();const field=root.querySelector('#class-editor-name');field?.focus({preventScroll:true});field?.scrollIntoView({block:'nearest'});},
    'class-cancel-editor':()=>controller.cancelEditor(),'class-edit':()=>{controller.startEdit();const field=root.querySelector('#class-editor-name');field?.focus({preventScroll:true});field?.scrollIntoView({block:'nearest'});},
    'class-assign-teacher':()=>assignRole('teacher'),'class-assign-student':()=>assignRole('student'),
+   'class-close':()=>{controller.startClose();const field=root.querySelector('#class-editor-status');field?.focus({preventScroll:true});field?.scrollIntoView({block:'nearest'});},
+   'class-delete-start':()=>{controller.startDelete();const field=root.querySelector('#class-delete-reason');field?.focus({preventScroll:true});field?.scrollIntoView({block:'nearest'});},'class-delete-cancel':()=>controller.cancelDelete(),
    'class-prev':()=>controller.loadList({page:controller.state.page-1}),'class-next':()=>controller.loadList({page:controller.state.page+1}),'class-open-confirm':()=>controller.openConfirmation(),
    'class-cancel-confirm':()=>controller.cancelConfirmation(),'class-apply':()=>controller.apply(),'class-retry':()=>controller.retry(),'class-history':()=>controller.loadHistory(),'class-recover':()=>controller.recover(button.dataset.operationId)};void actions[button.dataset.action]?.();};
- const submit=event=>{const actions={'class-list-search-form':()=>controller.loadList({page:1}),'class-editor-form':()=>controller.previewClass(),'class-candidates-form':()=>controller.searchCandidates(),'class-membership-form':()=>controller.previewMembership()};if(actions[event.target.id]){event.preventDefault();void actions[event.target.id]();}};
+ const submit=event=>{const actions={'class-list-search-form':()=>controller.loadList({page:1}),'class-editor-form':()=>controller.previewClass(),'class-candidates-form':()=>controller.searchCandidates(),'class-membership-form':()=>controller.previewMembership(),'class-delete-form':()=>controller.previewDelete()};if(actions[event.target.id]){event.preventDefault();void actions[event.target.id]();}};
  const cancel=event=>{if(event.target.id==='class-change-confirm-dialog'){event.preventDefault();controller.cancelConfirmation();}};
  root.addEventListener('input',input);root.addEventListener('change',change);root.addEventListener('click',click);root.addEventListener('submit',submit);root.addEventListener('cancel',cancel,true);
  return ()=>{root.removeEventListener('input',input);root.removeEventListener('change',change);root.removeEventListener('click',click);root.removeEventListener('submit',submit);root.removeEventListener('cancel',cancel,true);};

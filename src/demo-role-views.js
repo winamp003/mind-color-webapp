@@ -1,8 +1,9 @@
 import {renderTeacher} from './views/teacher.js';
 import {renderAdmin} from './views/auth.js';
+import {renderAdminOverview,renderAdminPageHeading} from './views/admin-overview.js';
 import {renderAdminDirectory} from './views/admin-directory.js';
 import {renderAccountManagement,syncAccountManagementDialog} from './views/account-management.js';
-import {renderClassManagement,syncClassManagementDialog} from './views/class-management.js';
+import {renderClassManagement,syncClassManagementDialog,syncClassManagementDraft} from './views/class-management.js';
 import {createRoleDemoData} from './demo-role-data.js';
 import {escapeHtml as esc} from './ui.js';
 import {dateKey} from './data.js';
@@ -23,7 +24,9 @@ export function createRoleDemo({role,onChange=()=>{},onNotice=()=>{}}){
  const directory={query:'',appliedQuery:'',role:'all',status:'all',sort:'displayName',direction:'asc',page:1,pageSize:10};
  const approval={selectedUid:'',role:'student',confirmed:false};
  const accounts={selected:null,changeType:'role',nextRole:'student',nextDisabled:true,reason:'',preview:null,confirming:false,history:[],historyLoaded:true};
- const classroom={classes:[],listQuery:'',filters:{year:'',grade:'',section:'',status:'all'},classroom:null,members:[],candidateRole:'student',candidateQuery:'',candidates:[],selectedUids:[],membershipMode:'assign',fromClassId:'',reason:'',editor:null,preview:null,confirming:false,operations:[],historyLoaded:true};
+ const classroom={classes:[],listQuery:'',filters:{year:'',grade:'',section:'',status:'all'},classroom:null,members:[],candidateRole:'student',candidateQuery:'',candidates:[],selectedUids:[],membershipMode:'assign',fromClassId:'',reason:'',editor:null,deleting:false,deleteName:'',preview:null,confirming:false,operations:[],historyLoaded:true};
+ // Demo stand-in for the server's emptiness check: only a class created in this tab and never assigned can be deleted.
+ const emptyDemoClasses=new Set();
  const notice=message=>onNotice('가상 체험 · '+message+' 실제 서버에는 반영하지 않았습니다.');
  const change=()=>onChange();
  function teacherClasses(){return data.classes.filter(c=>c.status==='active'&&data.users.find(u=>u.uid==='demo-teacher'&&!u.disabled&&u.role==='teacher')?.classes.some(k=>k.id===c.id));}
@@ -49,12 +52,12 @@ export function createRoleDemo({role,onChange=()=>{},onNotice=()=>{}}){
   for(const c of data.classes){c.studentCount=data.users.filter(u=>u.role==='student'&&u.classes.some(k=>k.id===c.id)).length;c.teacherCount=data.users.filter(u=>u.role==='teacher'&&u.classes.some(k=>k.id===c.id)).length;}
   const needle=normalize(classroom.listQuery),f=classroom.filters;
   const list=data.classes.filter(c=>(!needle||normalize(c.name).includes(needle))&&(!f.year||String(c.year)===f.year)&&(!f.grade||String(c.grade)===f.grade)&&(!f.section||c.section===f.section)&&(f.status==='all'||c.status===f.status));
-  return {...classroom,classes:list,total:list.length,page:1,pageCount:1,candidateClasses:data.classes};
+  return {...classroom,classes:list,total:list.length,page:1,pageCount:1,candidateClasses:data.classes,previewChange:classroom.preview?.type==='delete'?{kind:'delete'}:null};
  }
  function selectClass(id){
   classroom.classroom=clone(data.classes.find(c=>c.id===id)||null);
   classroom.members=classroom.classroom?data.users.filter(u=>u.classes.some(c=>c.id===id)).map(u=>({uid:u.uid,displayName:u.displayName,role:u.role,status:'active'})):[];
-  classroom.preview=null;classroom.editor=null;classroom.selectedUids=[];
+  classroom.preview=null;classroom.editor=null;classroom.selectedUids=[];classroom.deleting=false;classroom.deleteName='';
  }
  function render(page){
   if(role==='teacher'){
@@ -68,9 +71,12 @@ export function createRoleDemo({role,onChange=()=>{},onNotice=()=>{}}){
    const periodTools=page==='alerts'?renderTeacherPeriodControls(dashboard):'';
    return teacherTools()+periodTools+content;
   }
-  const content=renderAdminDirectory(directoryState(),{manage:true,currentUid:'demo-admin'})+renderAccountManagement(accounts)+renderClassManagement(classState());
   const pending=data.users.filter(u=>u.role==='pending').map(u=>({...u,providers:['google.com']}));
-  return renderAdmin({email:'admin@example.test'},{...approval,users:pending},content);
+  if(page==='users')return renderAdmin({email:'admin@example.test'},{...approval,users:pending},renderAdminDirectory(directoryState(),{manage:true,currentUid:'demo-admin'})+renderAccountManagement(accounts),{heading:renderAdminPageHeading('사용자','가입한 사람을 승인하고, 역할과 사용 상태를 관리해요.')});
+  if(page==='classes')return renderAdminPageHeading('학급','학급을 만들고, 담당 교사와 학생을 배정하고, 학년이 끝나면 정리해요.')+renderClassManagement(classState());
+  classState();// refreshes the per-class member counts used below
+  const active=data.classes.filter(c=>c.status==='active');
+  return renderAdminOverview({pending:{count:pending.length},counts:directoryState().counts,classes:{total:data.classes.length,active:active.length,noTeacher:active.filter(c=>!c.teacherCount).length,error:false},research:false});
  }
  function syncDialogs(){
   syncAccountManagementDialog(accounts,{onCancel:()=>{accounts.confirming=false;change();}});
@@ -103,15 +109,23 @@ export function createRoleDemo({role,onChange=()=>{},onNotice=()=>{}}){
    target.role=operation.after.role||'pending';target.disabled=operation.after.disabled;accounts.selected=clone(target);accounts.operation=operation;accounts.history.unshift(operation);accounts.preview=null;accounts.confirming=false;change();notice('가상 계정의 상태만 변경했어요.');return true;
   }
   if(action==='class-select'){selectClass(button.dataset.classId);change();return true;}
-  if(action==='class-create'){classroom.editor={kind:'create',name:'',year:2026,grade:2,section:''};classroom.preview=null;change();return true;}
-  if(action==='class-edit'&&classroom.classroom){classroom.editor={kind:'update',...clone(classroom.classroom)};classroom.preview=null;change();return true;}
+  if(action==='class-create'){classroom.editor={kind:'create',name:'',year:2026,grade:2,section:''};classroom.preview=null;classroom.deleting=false;change();return true;}
+  if(action==='class-edit'&&classroom.classroom){classroom.editor={kind:'update',...clone(classroom.classroom)};classroom.preview=null;classroom.deleting=false;change();return true;}
+  if(action==='class-close'&&classroom.classroom?.status==='active'){classroom.editor={kind:'update',...clone(classroom.classroom),status:'inactive'};classroom.reason='term-ended';classroom.preview=null;classroom.deleting=false;change();return true;}
+  if(action==='class-delete-start'&&classroom.classroom&&!classroom.members.length){classroom.deleting=true;classroom.deleteName='';classroom.reason='';classroom.editor=null;classroom.preview=null;classroom.error='';change();return true;}
+  if(action==='class-delete-cancel'){classroom.deleting=false;classroom.deleteName='';classroom.reason='';classroom.preview=null;classroom.error='';change();return true;}
   if(action==='class-open-confirm'){classroom.confirming=true;change();return true;}
   if(action==='class-cancel-confirm'){classroom.confirming=false;change();return true;}
   if(action==='class-apply'){
    const p=classroom.preview;if(!p)return true;
-   if(p.type==='membership'){
+   if(p.type==='delete'){
+    const index=data.classes.findIndex(c=>c.id===p.classId);if(index>=0)data.classes.splice(index,1);emptyDemoClasses.delete(p.classId);
+    classroom.operations.unshift({...clone(p),id:crypto.randomUUID(),actorUid:'demo-admin',reason:classroom.reason,createdAt:new Date().toISOString(),status:'completed'});
+    Object.assign(classroom,{classroom:null,members:[],preview:null,confirming:false,deleting:false,deleteName:'',reason:''});change();notice('가상 빈 학급을 삭제했어요.');return true;
+   }
+   if(p.type==='membership'){emptyDemoClasses.delete(p.classId);
     for(const uid of p.after.uids){const u=data.users.find(u=>u.uid===uid);if(!u)continue;if(p.after.mode==='remove')u.classes=u.classes.filter(c=>c.id!==p.classId);else {if(p.after.mode==='move')u.classes=u.classes.filter(c=>c.id!==p.after.fromClassId);if(!u.classes.some(c=>c.id===p.classId))u.classes.push({id:p.classId,name:classroom.classroom.name});}}
-   }else if(p.type==='create')data.classes.push({...p.after,studentCount:0,teacherCount:0});
+   }else if(p.type==='create'){data.classes.push({...p.after,studentCount:0,teacherCount:0});emptyDemoClasses.add(p.classId);}
    else Object.assign(data.classes.find(c=>c.id===p.classId),p.after);
    const operation={...clone(p),id:crypto.randomUUID(),actorUid:'demo-admin',reason:classroom.reason,createdAt:new Date().toISOString(),status:'completed'};
    classroom.operations.unshift(operation);const selectedId=p.classId;classroom.preview=null;classroom.confirming=false;classroom.editor=null;selectClass(selectedId);change();notice('가상 학급 변경을 확인했어요.');return true;
@@ -126,6 +140,7 @@ export function createRoleDemo({role,onChange=()=>{},onNotice=()=>{}}){
   if(t.id==='admin-directory-search'){directory.query=t.value;return true;}
   if(t.id==='class-list-query'){classroom.listQuery=t.value;return true;}
   if(t.id==='class-candidate-query'){classroom.candidateQuery=t.value;return true;}
+  if(t.id==='class-delete-name'&&classroom.deleting){classroom.deleteName=t.value.slice(0,80);classroom.preview=null;syncClassManagementDraft(classState());return true;}
   if(classroom.editor&&t.id.startsWith('class-editor-')){const key=t.id.replace('class-editor-','');if(['name','section','year','grade'].includes(key))classroom.editor[key]=['year','grade'].includes(key)?Number(t.value):t.value;return true;}
   return false;
  }
@@ -145,6 +160,7 @@ export function createRoleDemo({role,onChange=()=>{},onNotice=()=>{}}){
   if(t.id==='approval-confirm'){approval.confirmed=t.checked;change();return true;}
   if(t.id.startsWith('class-filter-')){classroom.filters[t.id.replace('class-filter-','')]=t.value;change();return true;}
   if(t.id==='class-change-reason'){classroom.reason=t.value;classroom.preview=null;change();return true;}
+  if(t.id==='class-delete-reason'&&classroom.deleting){classroom.reason=['created-by-mistake','duplicate-class'].includes(t.value)?t.value:'';classroom.preview=null;change();return true;}
   if(t.id==='class-candidate-role'){classroom.candidateRole=t.value;classroom.selectedUids=[];change();return true;}
   if(t.id==='class-membership-mode'){classroom.membershipMode=t.value;classroom.selectedUids=[];change();return true;}
   if(t.id==='class-membership-source'){classroom.fromClassId=t.value;change();return true;}
@@ -175,6 +191,13 @@ export function createRoleDemo({role,onChange=()=>{},onNotice=()=>{}}){
    accounts.preview=accounts.error?null:{uid:target.uid,before,after};change();return true;
   }
   if(form.id==='class-list-search-form'){change();return true;}
+  if(form.id==='class-delete-form'){
+   const c=classroom.classroom;classroom.error='';if(!c||!classroom.deleting)return true;
+   if(!['created-by-mistake','duplicate-class'].includes(classroom.reason))classroom.error='삭제하는 이유를 선택해 주세요.';
+   else if(classroom.deleteName.trim().normalize('NFC')!==c.name.trim().normalize('NFC'))classroom.error='입력한 학급 이름이 학급 이름과 달라요. 다시 확인해 주세요.';
+   else if(classroom.members.length||!emptyDemoClasses.has(c.id))classroom.error='구성원이 배정된 적이 있거나 기록이 남아 있는 학급은 삭제할 수 없어요. 대신 운영 종료를 사용해 주세요.';
+   classroom.preview=classroom.error?null:{classId:c.id,type:'delete',before:clone(c),after:null};change();return true;
+  }
   if(form.id==='class-editor-form'){
    const e=classroom.editor;if(!e)return true;classroom.error='';
    if(!classroom.reason)classroom.error='변경 사유를 선택해 주세요.';
@@ -189,7 +212,7 @@ export function createRoleDemo({role,onChange=()=>{},onNotice=()=>{}}){
   if(form.id==='class-membership-form'){
    const c=classroom.classroom;classroom.error='';
    if(!c||!classroom.reason||!classroom.selectedUids.length)classroom.error='학급, 대상과 변경 사유를 확인해 주세요.';
-   else if(c.status!=='active'&&classroom.membershipMode!=='remove')classroom.error='비활성 학급에는 새로 배정할 수 없어요.';
+   else if(c.status!=='active'&&classroom.membershipMode!=='remove')classroom.error='운영 종료된 학급에는 새로 배정할 수 없어요.';
    else if(classroom.selectedUids.some(uid=>{const u=data.users.find(u=>u.uid===uid);return !u||u.disabled&&classroom.membershipMode!=='remove'||u.role!==classroom.candidateRole;}))classroom.error='배정할 계정의 역할과 활성 상태를 확인해 주세요.';
    else if(classroom.membershipMode==='assign'&&classroom.selectedUids.some(uid=>{const u=data.users.find(u=>u.uid===uid);return u.classes.some(k=>k.id===c.id)||u.role==='student'&&u.classes.length;}))classroom.error='중복 배정은 차단해요. 기존 학급이 있는 학생은 학급 이동을 선택해 주세요.';
    else if(classroom.membershipMode==='move'&&!classroom.fromClassId)classroom.error='이전 학급을 선택해 주세요.';

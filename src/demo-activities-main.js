@@ -2,6 +2,7 @@ import {createLearningWorksheetController} from './learning-worksheets.js';
 import {renderLearningWorksheets,renderLearningConsent} from './views/learning-worksheets.js';
 import './style.css';
 import './ui-preview.css';
+import './theme.css';
 import {renderAppHeader,renderAppFooter} from './views/shell.js';
 import {newDraft} from './domain.js';
 import {createDemoRepository,DEMO_STUDENT_UID} from './demo-repository.js';
@@ -14,6 +15,7 @@ import {createDemoActivityResearchController} from './demo-research.js';
 import {getActivityResearchContext,toggleActivityResearch,searchActivityResearch} from './activity-research.js';
 import {isStudentActivity,activityDraft,activityFingerprint,validateActivity,renderActivityLeaveDialog} from './student-activities.js';
 import {createRoleDemo} from './demo-role-views.js';
+import {adminNav} from './views/admin-overview.js';
 
 if(!import.meta.env.DEV)throw Error('Development-only entry.');
 const requested=new URL(location.href).searchParams.get('demo');
@@ -38,7 +40,7 @@ const roles=createRoleDemo({role,onChange:()=>{if(active)renderPreservingFocus()
 
 function page(hash=location.hash){
  const [,requestedRole,value,encodedId]=hash.split('/');let id='';try{id=decodeURIComponent(encodedId||'');}catch{}
- const allowed=role==='student'?['home','color','emotion','photo','write','chat','records','record','sharing','settings','help','worksheets']:role==='teacher'?['overview','shared','submissions','feedback','student','alerts','worksheets']:['admin'];
+ const allowed=role==='student'?['home','color','emotion','photo','write','chat','records','record','sharing','settings','help','worksheets']:role==='teacher'?['overview','shared','submissions','feedback','student','alerts','worksheets']:adminNav({research:false}).map(([path])=>path);
  return requestedRole===role&&allowed.includes(value)?{name:value,id}:{name:role==='teacher'?'overview':role==='admin'?'admin':'home',id:''};
 }
 function records(){return repository.records.map(record=>({...record,photo:photos.get(record.id)||''}));}
@@ -110,7 +112,7 @@ function render(){
  if(!active){app.innerHTML=`<div class="ui-preview demo-entry-screen"><main id="main-content" class="auth-main"><section class="panel auth-panel"><h1>${roleLabels[role]} 화면 체험</h1><p>가상 데이터로 기존 기능과 화면을 확인해요.</p><p class="principle-note">실제 Firebase·OpenAI에 연결하지 않아요. 변경 내용은 이 탭에만 남고 새로고침하면 사라져요.</p><button type="button" class="button primary full" data-action="demo-start">${startLabels[role]}</button><nav class="demo-role-links" aria-label="역할별 개발 체험"><a class="text-link" href="/?demo=student">학생 체험</a><a class="text-link" href="/?demo=teacher">교사 체험</a><a class="text-link" href="/?demo=admin">관리자 체험</a></nav><a class="button secondary full" href="/">실제 로그인으로 돌아가기</a></section></main></div>`;return;}
  const current=page();
  worksheets.context(role==='teacher'?{role,...roles.worksheetContext}:{role,classId:'demo-class-1',students:[],sources:[{id:'demo-shared-a',date:new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Seoul'}),emotions:[]}]});worksheets.setActive(['worksheets','settings'].includes(current.name),current.name);if(current.name==='worksheets')worksheets.ensureLoaded();
- const nav=role==='student'?[['home','home','홈'],['records','book','마음 기록'],['chat','chat','AI 대화'],['help','chat','도움 요청 체험'],['worksheets','book','내 학습지']]:role==='teacher'?[['overview','users','학급 현황'],['shared','share','학생 기록'],['alerts','chat','확인 필요 알림'],['worksheets','book','맞춤 학습지']]:[['admin','users','사용자·학급 관리']];
+ const nav=role==='student'?[['home','home','홈'],['records','book','마음 기록'],['chat','chat','AI 대화'],['help','chat','도움 요청 체험'],['worksheets','book','내 학습지']]:role==='teacher'?[['overview','users','학급 현황'],['shared','share','학생 기록'],['alerts','chat','확인 필요 알림'],['worksheets','book','맞춤 학습지']]:adminNav({research:false});
  const reference=role==='student'?renderResearch(research.state,context()):'';
  const settings='<section class="panel"><h1>개인정보 및 공유 설정</h1><p>일반 체험 내용은 탭 메모리에, 학습지는 이 탭에 연결된 로컬 서버 메모리에 보관해요. 새로고침하면 이전 체험에 다시 접근하지 않습니다. 학습지 서버 메모리는 30분 후 만료되며 다음 요청에서 정리합니다.</p><h2>사진과 AI 대화</h2><p>사진 원본·사진 설명·대화는 실제 서버에 저장하지 않아요. 사진 설명과 AI 대화는 명시한 모의 응답만 사용해요.</p><h2>공유와 제출</h2><p>체험 기록은 실제 교사에게 공유하거나 제출되지 않아요. 실제 서비스에서는 각 기록에서 별도로 동의한 사본만 담당 교사에게 공개돼요.</p></section>';
  const content=current.name==='worksheets'&&['teacher','student'].includes(role)?(role==='teacher'?roles.renderWorksheetPicker():'')+renderLearningWorksheets(worksheets.state,{demo:true}):role!=='student'?roles.render(current.name):current.name==='help'?roles.renderHelp():current.name==='settings'?settings+renderLearningConsent(worksheets.state):current.name==='chat'?renderChat(chat.state,{demo:true,activity:true,referencePanel:reference}):renderStudent({page:current.name,records:records(),draft,recordId:current.id,studentId:DEMO_STUDENT_UID,studentName:'가상 학생',assignment,canShare:false,error,demo:true,recordQuery,recordFilter,photoAnalysis,photoConsent,researchContent:reference,chatCompleted});
