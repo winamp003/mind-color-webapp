@@ -1,7 +1,7 @@
 {
-  "stage": "code-readability-completed-local",
+  "stage": "main-js-split-committed-local",
   "developmentStatus": "production-published-real-ai-e2e-verified",
-  "currentTask": "src/main.js 분할 계획 수립(승인 대기, 코드 변경 없음)",
+  "currentTask": "src/main.js 나누기 0–4단계 완료, 로컬 커밋(이 기록이 들어 있는 커밋, [skip netlify]), 푸시 전",
   "f1Progress": {
     "beforeBackup": "mind-color-f1-ai-quality-before-20261205-091502-903-KST-6ef6b2",
     "authorization": {
@@ -208,7 +208,7 @@
     "전체 통합 선행 실행에서 이전 Rules 검사가 남긴 가상 관리자 예약 문서 때문에 새 작업이 HTTP 409로 차단됐다. demo-mind-color의 예약 문서와 마지막 Rules fixture 구성을 대조했다. 기록은 test-results/admin-2b/firebase-20261203T234258Z/summary.json이다.",
     "교차 경합 보강과 겹친 이전 통합 실행에서 공유·제출·피드백·삭제 브라우저 시나리오가 제한 시간에 도달했다. 실행 중 코드가 달라져 현재 코드의 검증 증거로 사용하지 않는다. 기록은 test-results/admin-2b/firebase-20261203T234928Z/summary.json이다."
   ],
-  "nextTask": "docs/MAIN_JS_SPLIT_PLAN_20261210.md 승인 뒤 0단계(안전망 테스트)부터. 시작 전 현재 작업 로컬 커밋 여부는 사용자 결정(커밋은 별도 승인).",
+  "nextTask": "사용자 결정: 쓰이지 않는 처리 코드 7개를 지울지(제안만 함). 푸시는 운영 배포이므로 별도 승인(로컬 커밋 3개가 함께 배포됨).",
   "applicationRegression": {
     "previous765": "preserved; not rerun",
     "thisTaskUnit": 38,
@@ -307,138 +307,35 @@
   "currentTaskStatus": "completed-local",
   "git": {
     "branch": "main",
-    "head": "72712134f39c8434d7673a71098933e30e2e162c",
-    "aheadOfOriginMain": 0,
+    "head": "33ec832de959d5a5676dad70247ab7ce2fdd01e1",
+    "aheadOfOriginMain": 3,
     "behindOriginMain": 0,
+    "localCommits": [
+      {
+        "hash": "b5e9cc72ed31c8a4f1a3746aade0033dd3b4775a",
+        "subject": "feat: redesign student, teacher and admin screens (UI v3)",
+        "source": "tree built from backup mind-color-readability-before-20261210-065123-281-KST-369459 (38 changed paths, none redacted); working tree untouched",
+        "checkedAlone": "git worktree at b5e9cc7: npm test 614 passed, npm run build succeeded"
+      },
+      {
+        "hash": "33ec832de959d5a5676dad70247ab7ce2fdd01e1",
+        "subject": "style: format JavaScript with Prettier and split long HTML templates",
+        "contents": "Prettier formatting, template splitting, readability tools, docs, backup allowlist for Prettier configs, research panel CSS fix, split plan"
+      },
+      {
+        "hash": "this commit (see git log)",
+        "subject": "refactor: split src/main.js into src/app modules [skip netlify]",
+        "approval": "응 로컬 커밋해줘 (2026-12-10)",
+        "pushed": false
+      }
+    ],
+    "pushed": false,
+    "deployed": false,
+    "approval": "사용자 \"응 로컬 커밋하고 0단계부터 진행해줘\" (로컬 커밋만, 푸시 승인 없음)",
     "statusPorcelain": [
-      "M AGENTS.md",
-      " M docs/DEMO_HANDOFF_20261202.md",
-      " M docs/WORK_STATUS.json",
-      " M firestore.rules",
-      " M netlify.toml",
-      " M package-lock.json",
-      " M package.json",
-      " M scripts/lib/workspace-backup.mjs",
-      " M server/api-observation.mjs",
-      " M server/api-pricing.mjs",
-      " M src/api.js",
-      " M src/demo-main.js",
-      " M src/demo-repository.js",
-      " M src/entry.js",
-      " M src/firebase/repository.js",
-      " M src/main.js",
-      " M src/photo-analysis.js",
-      " M src/views/auth.js",
-      " M src/views/chat.js",
-      " M src/views/research.js",
-      " M src/views/student.js",
-      " M src/views/teacher.js",
-      " M tests/api-routing.test.js",
-      " M tests/e2e/student-flow.spec.js",
-      " M tests/firebase-e2e/admin-bootstrap.spec.js",
-      " M tests/firebase-e2e/admin-directory.spec.js",
-      " M tests/firebase-e2e/api-observation.spec.js",
-      " M tests/firebase-e2e/app.spec.js",
-      " M tests/firebase-e2e/chat-quality.spec.js",
-      " M tests/firebase-e2e/google-auth.spec.js",
-      " M tests/firebase-e2e/mutation-lock.spec.js",
-      " M tests/firebase-e2e/photo-camera.spec.js",
-      " M tests/firebase-e2e/research-http.spec.js",
-      " M tests/firebase-e2e/research-ux.spec.js",
-      " M tests/firebase-e2e/student-start.spec.js",
-      " M tests/firebase-e2e/user-approval.spec.js",
-      " M tests/rules/firestore.test.js",
-      " M tests/workspace-backup.test.js",
-      " M vite.config.js",
-      "?? api/learning-worksheets.mjs",
-      "?? docs/FINAL_STABILIZATION_20261207.md",
-      "?? docs/LEARNING_LIVE_APPROVAL_20261207.md",
-      "?? docs/LEARNING_LIVE_CONNECTION_20261207.md",
-      "?? docs/LEARNING_LIVE_VALIDATION_20261208.md",
-      "?? docs/LEARNING_REGISTRATION_20261207.md",
-      "?? docs/LEARNING_RESEARCH_EVIDENCE_20261206.md",
-      "?? docs/LEARNING_TEACHER_CRITERIA_REVIEW_20261207.md",
-      "?? docs/LEARNING_TEACHER_CRITERIA_REVIEW_20261208.md",
-      "?? docs/LEARNING_WORKSHEETS_20261206.md",
-      "?? docs/TEACHER_DASHBOARD_20261206.md",
-      "?? docs/UI_REFRESH_COMPLETION_20261206.md",
-      "?? docs/UI_REFRESH_PLAN_20261205.md",
-      "?? docs/WORKSHEET_PDF_IMPORT_20261206.md",
-      "?? netlify/functions/learning-worksheets.mjs",
-      "?? scripts/prepare-learning-research.mjs",
-      "?? scripts/register-learning-papers.mjs",
-      "?? scripts/verify-learning-live.mjs",
-      "?? scripts/verify-worksheet-pdf.mjs",
-      "?? server/assets/",
-      "?? server/learning-ai-policy.mjs",
-      "?? server/learning-criteria-documents.mjs",
-      "?? server/learning-generation-live.mjs",
-      "?? server/learning-research-catalog.mjs",
-      "?? server/learning-research-live.mjs",
-      "?? server/learning-worksheet-core.mjs",
-      "?? server/learning-worksheet-demo.mjs",
-      "?? server/learning-worksheet-dev-plugin.mjs",
-      "?? server/learning-worksheet-firebase.mjs",
-      "?? server/learning-worksheet-memory.mjs",
-      "?? server/worksheet-import.mjs",
-      "?? server/worksheet-pdf.mjs",
-      "?? src/activity-research.js",
-      "?? src/demo-activities-main.js",
-      "?? src/demo-research-catalog.js",
-      "?? src/demo-research.js",
-      "?? src/demo-role-data.js",
-      "?? src/demo-role-views.js",
-      "?? src/learning-worksheets.js",
-      "?? src/login-preview.js",
-      "?? src/student-activities.js",
-      "?? src/teacher-dashboard.js",
-      "?? src/teacher-support-demo.js",
-      "?? src/ui-preview.css",
-      "?? src/views/learning-worksheets.js",
-      "?? src/views/shell.js",
-      "?? src/views/student-home.js",
-      "?? src/views/teacher-dashboard.js",
-      "?? src/views/teacher-support.js",
-      "?? tests/activity-research.test.js",
-      "?? tests/e2e/activity-research.spec.js",
-      "?? tests/e2e/helpers/",
-      "?? tests/e2e/learning-worksheets.spec.js",
-      "?? tests/e2e/role-preview.spec.js",
-      "?? tests/e2e/teacher-dashboard.spec.js",
-      "?? tests/e2e/ui-preview.spec.js",
-      "?? tests/firebase-e2e/learning-worksheets.spec.js",
-      "?? tests/firebase-e2e/teacher-dashboard.spec.js",
-      "?? tests/firebase-e2e/ui-activities.spec.js",
-      "?? tests/fixtures/worksheet-sample.mjs",
-      "?? tests/learning-criteria-flow.test.js",
-      "?? tests/learning-criteria-live.test.js",
-      "?? tests/learning-criteria-priority.test.js",
-      "?? tests/learning-criteria-registration.test.js",
-      "?? tests/learning-generation-live.test.js",
-      "?? tests/learning-live-flow.test.js",
-      "?? tests/learning-live-verifier.test.js",
-      "?? tests/learning-registration.test.js",
-      "?? tests/learning-research-live.test.js",
-      "?? tests/learning-research.test.js",
-      "?? tests/learning-worksheet-client.test.js",
-      "?? tests/learning-worksheet.test.js",
-      "?? tests/student-activities.test.js",
-      "?? tests/student-home.test.js",
-      "?? tests/teacher-dashboard.test.js",
-      "?? tests/teacher-support-demo.test.js",
-      "?? tests/worksheet-import.test.js",
-      "?? tests/worksheet-pdf.test.js"
+      "(clean after this commit)"
     ],
-    "stagedByTask": false,
-    "commitsByTask": 0,
-    "pushesByTask": 0,
-    "comparisonBase": "mind-color-learning-criteria-live-validation-before-20261208-150609-760-KST-1fac0f",
-    "changedExistingFilesSinceResume": [
-      "AGENTS.md",
-      "docs/DEMO_HANDOFF_20261202.md",
-      "docs/WORK_STATUS.json"
-    ],
-    "allPriorWorkingTreePreserved": true
+    "updatedAt": "2026-12-10T04:42:16.069Z"
   },
   "currentBuild": {
     "status": "passed",
@@ -1306,7 +1203,7 @@
       "priorCompletedBackupRetained": true
     }
   },
-  "updatedAt": "2026-12-10T00:25:25.532Z",
+  "updatedAt": "2026-12-10T12:57:33.564Z",
   "releaseReadiness": {
     "status": "conditional-go",
     "reviewCompletedAt": "2026-12-05T10:52:52.982Z",
@@ -4300,12 +4197,12 @@
   },
   "mainJsSplitPlan": {
     "date": "2026-12-10",
-    "status": "planned-awaiting-approval",
+    "status": "in-progress-stage1-completed",
     "plan": "docs/MAIN_JS_SPLIT_PLAN_20261210.md",
     "codeChanges": 0,
     "findings": [
       "src/main.js 1,975 lines; 43 top-level let variables with 534 references (152 writes); no local shadowing; 41 functions; 13 top-level listeners.",
-      "Actions finish-without-record and skip-assist are handled but no view renders them (to be proposed separately after the split).",
+      "Handled but never rendered in the real app (recounted in stage 0): actions finish-without-record, skip-assist, review-edit, next-color, next-emotion, next-photo; form journal-form. Kept as is during the split; to be proposed separately.",
       "Behaviors without integration tests: beforeunload prompt, record search/filter, teacher search/filter, privacy notice dismiss, custom color/emotion/clear color, review-edit, cross-tab AI consent (storage)."
     ],
     "stages": [
@@ -4316,7 +4213,7 @@
       "4 docs and completed backup"
     ],
     "commitPushDeploy": false,
-    "updatedAt": "2026-12-10T00:00:06.299Z"
+    "updatedAt": "2026-12-10T04:42:16.069Z"
   },
   "researchLocalContextFix": {
     "date": "2026-12-10",
@@ -4345,5 +4242,394 @@
     "screenshots": "output/screenshots-20261210 (synthetic demo data only, not in Git or backups)",
     "commitPushDeploy": false,
     "updatedAt": "2026-12-10T00:25:25.532Z"
+  },
+  "mainJsSplitStage0": {
+    "date": "2026-12-10",
+    "status": "completed-local",
+    "plan": "docs/MAIN_JS_SPLIT_PLAN_20261210.md (section \"0단계 결과\")",
+    "appCodeChanged": false,
+    "added": [
+      "tests/firebase-e2e/main-safety-net.spec.js: 6 real-app behaviours (record search/filter with caret kept, teacher search/feedback filter, privacy notice dismiss per account, custom colour/clear colour/custom emotions incl. empty, duplicate and 7 limit, beforeunload synthetic and real browser prompt, cross-tab AI consent via storage)",
+      "tests/firebase-e2e/listener-order.spec.js + tests/fixtures/app-listener-order.js: 20 startup listeners registered by /src/ code (7 class-management guards, 13 main.js, offline/online last); 0 more after student sign-in; two fresh loads identical",
+      "scripts/readability/handler-inventory.mjs + tests/app-handler-inventory.test.js + tests/fixtures/app-handler-inventory.js: 64 actions, 45 ids (53 checks), 1 prefix, 1 attribute, 2 dataset fields; 7 unrendered names fixed",
+      "tests/firebase-e2e/app-dom-snapshot.spec.js + scripts/readability/compare-dom-snapshots.mjs: 19 real-app screens (#app innerHTML) with fixed accounts and clock; repeatable within a run, across two emulator runs and inside the full suite",
+      "tests/e2e/helpers/local-preview.js: demo isolation also fails on /src/app/ modules",
+      "package.json test:unit includes tests/app-handler-inventory.test.js"
+    ],
+    "removedFromPlan": "review-edit browser test: no real-app screen renders the review-edit action, so it cannot be exercised.",
+    "fixturesAsJsModules": "Baselines are .js modules because the backup tool deliberately excludes JSON under source folders (only docs/WORK_STATUS.json is allowed); backup policy unchanged.",
+    "mutationCheck": {
+      "method": "Temporary edits to src/main.js, original copied aside first and restored; restored file SHA-256 080695d6...17c7 equals HEAD blob f0f08155...",
+      "browserTests": "6 deliberate faults (storage listener renamed, record search loses caret, notice dismissal not stored, custom colour name changed, beforeunload removed, teacher filter ignored): all 7 new browser tests failed",
+      "inventory": "removing the guide check and duplicating the logout check were both detected"
+    },
+    "validation": {
+      "unitPassed": 617,
+      "formatCheck": true,
+      "e2ePassed": 44,
+      "rulesPassed": 41,
+      "emulatorPassed": 170,
+      "emulatorNewTests": 8,
+      "productionGatePassed": 1,
+      "buildPassed": true,
+      "appDomScreensIdentical": 19,
+      "srcChangedFiles": 0,
+      "rulesSha256": "88a250585b9e85fb3100e3034f79e7b11e79ce82033197ff39bb36b9e0daa323",
+      "rulesSha256Unchanged": true
+    },
+    "stage1Baseline": "output/readability/app-dom-before-stage1.json (copied from the full test:firebase run; ignored by Git, synthetic data only)",
+    "backups": {
+      "before": "C:/Dev/mind-color-backups/mind-color-main-split-stage0-before-20261210-093509-844-KST-7a2736 (302 files, verified)",
+      "inProgress": [
+        "C:/Dev/mind-color-backups/mind-color-main-split-stage0-in-progress-20261210-095417-568-KST-470120 (308 files; lacks the two baselines while they were JSON)",
+        "C:/Dev/mind-color-backups/mind-color-main-split-stage0-in-progress-20261210-095513-012-KST-f89077 (310 files, verified)"
+      ]
+    },
+    "notVerified": [
+      "Real smartphone camera, real Google popup and production deployment are outside this stage.",
+      "The DOM capture blocks API requests, so administrator and worksheet screens are captured in their offline state only."
+    ],
+    "commitPushDeploy": false,
+    "updatedAt": "2026-12-10T01:05:47.522Z"
+  },
+  "mainJsSplitStage1": {
+    "date": "2026-12-10",
+    "status": "completed-local",
+    "plan": "docs/MAIN_JS_SPLIT_PLAN_20261210.md (section \"1단계 결과\")",
+    "mainJsLines": {
+      "before": 1975,
+      "after": 1839
+    },
+    "newFiles": [
+      "src/app/messages.js",
+      "src/app/routes.js",
+      "src/app/admin-pages.js",
+      "src/views/app-layout.js",
+      "tests/app-modules.test.js"
+    ],
+    "changedFiles": [
+      "src/main.js",
+      "src/views/admin-overview.js (renderAdminAccessDenied)",
+      "package.json (test:unit list)"
+    ],
+    "rules": "Strings moved verbatim; reads of main.js state became arguments; unused imports removed (flower, formatDate, icon, esc, adminNav, shell); removed import targets have no top-level statements other than declarations.",
+    "validation": {
+      "unitPassed": 622,
+      "formatCheck": true,
+      "e2ePassed": 44,
+      "rulesPassed": 41,
+      "emulatorPassed": 170,
+      "productionGatePassed": 1,
+      "buildPassed": true,
+      "appDomScreensIdentical": 19,
+      "appDomCompare": "output/readability/app-dom-before-stage1.json vs app-dom-latest.json: 19 identical, 0 changed",
+      "handlerInventorySame": true,
+      "listenerOrderSame": true,
+      "rulesSha256Unchanged": true,
+      "widths": "360/768/1440 real-app first screens for synthetic student, teacher, admin: no horizontal overflow in 9 shots; student 360, teacher 768, admin 1440 viewed; first Tab reaches the header brand link in all 9 (temporary spec deleted after use; screenshots in output/screenshots-stage1, not in Git)",
+      "screenshotRunNote": "First temporary screenshot run stalled after starting its first test and was stopped (cause not identified); a second run with a global timeout finished in 25.9s."
+    },
+    "stage2Baseline": "output/readability/app-dom-before-stage2.json",
+    "backups": {
+      "before": "C:/Dev/mind-color-backups/mind-color-main-split-stage1-before-20261210-100607-986-KST-* (310 files, verified)",
+      "inProgress": "C:/Dev/mind-color-backups/mind-color-main-split-stage1-in-progress-20261210-120823-712-* (315 files, verified)"
+    },
+    "commitPushDeploy": false,
+    "updatedAt": "2026-12-10T04:42:16.069Z"
+  },
+  "mainJsSplitStage2": {
+    "date": "2026-12-10",
+    "status": "completed-local",
+    "plan": "docs/MAIN_JS_SPLIT_PLAN_20261210.md (section \"2단계 결과\")",
+    "mainJsLines": {
+      "before": 1839,
+      "after": 1865,
+      "note": "Prettier split lines that grew with the appState. prefix"
+    },
+    "tool": "scripts/readability/move-top-level-state.mjs --write (syntax-tree rewrite, then npm run format)",
+    "moved": {
+      "lets": 43,
+      "maps": [
+        "photoPreviews",
+        "temporaryRecords",
+        "feedbackDrafts",
+        "photoDescriptions"
+      ]
+    },
+    "references": {
+      "rewritten": 483,
+      "appStateMembersAfter": 483,
+      "bareReferencesAfter": 0,
+      "shadowingBindings": 0
+    },
+    "objectName": "appState (not state: main.js callbacks already use a parameter named state)",
+    "newFiles": [
+      "src/app/state.js",
+      "scripts/readability/move-top-level-state.mjs"
+    ],
+    "changedFiles": [
+      "src/main.js",
+      "tests/class-management-client.test.js (vm context gets appState: { adminDirectoryDenied }; the 16 checked combinations unchanged)"
+    ],
+    "validation": {
+      "unitPassed": 622,
+      "formatCheck": true,
+      "e2ePassed": 44,
+      "rulesPassed": 41,
+      "emulatorPassed": 170,
+      "productionGatePassed": 1,
+      "buildPassed": true,
+      "appDomCompare": "output/readability/app-dom-before-stage2.json vs app-dom-latest.json: 19 identical, 0 changed",
+      "handlerInventorySame": true,
+      "listenerOrderSame": true,
+      "rulesSha256Unchanged": true
+    },
+    "backups": {
+      "inProgress": "mind-color-main-split-stage2-in-progress-20261210-134605-684-KST-699681 (317 files, verified)",
+      "completed": "mind-color-main-split-stage2-completed-20261210-135512-809-KST-97ba4f (317 files, verified twice: after creation and after the power loss)"
+    }
+  },
+  "mainJsSplitStage3": {
+    "date": "2026-12-10",
+    "status": "completed-local",
+    "order": "3a session → 3b student-activity → 3c record-mutations → 3e render → 3f controllers → 3d events (events last: they use every other module)",
+    "tools": {
+      "split": "scripts/readability/split-main.mjs <sub-stage> --write: moves statements as text, rebuilds every import/export from the syntax tree (scope-aware), stops on unresolved names or duplicate declarations",
+      "compare": "scripts/readability/compare-statements.mjs --before <files> --after <files>: multiset of every statement with inner blocks folded; moved code cancels out, only glue remains",
+      "baselines": "output/readability/before-<sub-stage>/ (copies of the participating files before each sub-stage, not in Git)"
+    },
+    "transitional": "Ended at 3f: from then no module imports src/main.js (checked by tests/app-module-rules.test.js).",
+    "css": "dist/assets/*.css SHA-256 before stage 3: cd771a8055b91467ea6d3b17dff70146994e167a907669e19ea37a1a6cb0b93a (CSS is imported only by src/main.js; order of the three files kept)",
+    "stage3a": {
+      "status": "completed-local",
+      "moved": [
+        "getStudentToken",
+        "getAdminToken",
+        "startAuthSession",
+        "clearSessionData",
+        "acceptSession",
+        "submitLogin",
+        "submitGoogleLogin",
+        "resetProviderState",
+        "connectGoogleAccount",
+        "endSession",
+        "offline/online listeners → bindConnectivityEvents()"
+      ],
+      "mainJsLines": {
+        "before": 1865,
+        "after": 1593
+      },
+      "statementCompare": "before 1127, after 1129; only added: function bindConnectivityEvents(){…} and its call",
+      "importCleanup": "relink dropped the unused validateDraft import of src/domain.js (the module is still imported)",
+      "addedTest": "tests/app-module-rules.test.js (2 tests: src/app modules run no app code when loaded, with a per-file allowlist; self-test) added to test:unit",
+      "validation": {
+        "unitPassed": 622,
+        "formatCheck": true,
+        "buildPassed": true,
+        "cssSha256Unchanged": true,
+        "e2ePassed": 44,
+        "rulesPassed": 41,
+        "emulatorPassed": 170,
+        "productionGatePassed": 1,
+        "appDomCompare": "app-dom-before-stage3a.json vs app-dom-latest.json: 19 identical, 0 changed",
+        "rulesSha256Unchanged": true,
+        "moduleRulesPassed": 2,
+        "note": "unit count 622 was measured before tests/app-module-rules.test.js was added"
+      }
+    },
+    "interruption": {
+      "at": "2026-12-10 ~14:18 KST",
+      "what": "Computer powered off while `npm run format; format:check; build; npm test` for 3a was running; outcome unknown.",
+      "recovery": "Checked after restart: git HEAD 33ec832 unchanged, files intact (format:check passes, split-main relink resolves every name, statement compare unchanged), stage 2 completed backup re-verified. Verification of 3a rerun from the start."
+    },
+    "stage3b": {
+      "status": "completed-local",
+      "moved": [
+        "availableExpressionContext",
+        "invalidateDraftChatContext",
+        "resetPhotoAnalysis",
+        "applyAiConsent",
+        "changeAiConsent",
+        "discardPhotoLoad",
+        "finishDraft",
+        "currentActivityPage",
+        "researchContext",
+        "prepareActivity",
+        "hasActivityChanges",
+        "navigateActivity",
+        "requestActivityLeave",
+        "finishChatActivity",
+        "discardActivity",
+        "saveLeavingActivity",
+        "loadPhoto"
+      ],
+      "newFile": "src/app/student-activity.js",
+      "mainJsLines": {
+        "before": 1593,
+        "after": 1416
+      },
+      "statementCompare": "before 1129, after 1129; nothing added or removed (pure move)",
+      "validation": {
+        "unitPassed": 624,
+        "formatCheck": true,
+        "buildPassed": true,
+        "cssSha256Unchanged": true,
+        "e2ePassed": 44,
+        "rulesPassed": 41,
+        "emulatorPassed": 170,
+        "productionGatePassed": 1,
+        "appDomCompare": "19 identical, 0 changed",
+        "rulesSha256Unchanged": true
+      }
+    },
+    "stage3c": {
+      "status": "completed-local",
+      "moved": [
+        "visibleRecords",
+        "persistenceMessage",
+        "the record-form part of the submit listener → submitRecordMutation(event, form)"
+      ],
+      "newFile": "src/app/record-mutations.js",
+      "mainJsLines": {
+        "before": 1416,
+        "after": 1246
+      },
+      "statementCompare": "before 1129, after 1131; only added: async function submitRecordMutation(event, form){…} and await submitRecordMutation(event, form); the form.id check stays in the listener",
+      "validation": {
+        "unitPassed": 624,
+        "formatCheck": true,
+        "buildPassed": true,
+        "cssSha256Unchanged": true,
+        "e2ePassed": 44,
+        "rulesPassed": 41,
+        "emulatorPassed": 170,
+        "productionGatePassed": 1,
+        "appDomCompare": "19 identical, 0 changed",
+        "rulesSha256Unchanged": true
+      }
+    },
+    "stage3e": {
+      "status": "completed-local",
+      "moved": [
+        "emptyAssignment",
+        "app",
+        "renderAdminUserManagement",
+        "renderAdminPage",
+        "route",
+        "go",
+        "toast",
+        "syncMutationLock",
+        "render",
+        "renderPreservingFocus"
+      ],
+      "newFile": "src/app/render.js (the <admin-confirmation-sync> marker block moved with render())",
+      "testChanged": "tests/class-management-client.test.js reads the marker block from src/app/render.js instead of src/main.js; the 16 checked combinations unchanged",
+      "mainJsLines": {
+        "after": 897
+      },
+      "statementCompare": "before 1131, after 1131; nothing added or removed (pure move)",
+      "validation": {
+        "unitPassed": 624,
+        "formatCheck": true,
+        "buildPassed": true,
+        "cssSha256Unchanged": true,
+        "e2ePassed": 44,
+        "rulesPassed": 41,
+        "emulatorPassed": 170,
+        "productionGatePassed": 1,
+        "appDomCompare": "19 identical, 0 changed",
+        "rulesSha256Unchanged": true
+      }
+    },
+    "stage3f": {
+      "status": "completed-local",
+      "moved": [
+        "onAdminChange",
+        "denyAdminAccess",
+        "accountManagementAvailable",
+        "classManagementAvailable",
+        "12 controllers and bindClassManagement(app, classManagement) → createControllers()"
+      ],
+      "newFile": "src/app/controllers.js (export let + createControllers(), live bindings)",
+      "mainJsLines": {
+        "after": 763
+      },
+      "statementCompare": "before 1131, after 1145; the 12 'const X = create…()' became 'let X;' plus 'X = create…()' with the same right-hand side, plus function createControllers(){…} and its call",
+      "noImportOfMain": "from 3f no module imports src/main.js; tests/app-module-rules.test.js now checks it (a probe import of ../main.js made it fail, then the file was restored to its backup hash)",
+      "toolFix": "split-main.mjs init: drops the transitional export keyword before wrapping (first dry run stopped with a parse error and wrote nothing)",
+      "validation": {
+        "unitPassed": 625,
+        "formatCheck": true,
+        "buildPassed": true,
+        "cssSha256Unchanged": true,
+        "e2ePassed": 44,
+        "rulesPassed": 41,
+        "emulatorPassed": 170,
+        "productionGatePassed": 1,
+        "appDomCompare": "19 identical, 0 changed",
+        "rulesSha256Unchanged": true
+      }
+    },
+    "stage3d": {
+      "status": "completed-local",
+      "newFiles": [
+        "src/app/events.js",
+        "src/app/events-admin.js",
+        "src/app/events-student.js",
+        "src/app/events-teacher.js"
+      ],
+      "moved": "11 listener registrations → bindAppEvents(); click admin block → handleAdminClick; click student and teacher blocks → handleStudentClick, handleTeacherClick; change admin/student/teacher blocks → handleAdminChange, handleStudentChange, handleTeacherChange; chat form body → sendChatMessage(); closure restoreSelectionFocus → render.js function restoreSelectionFocus(action, button)",
+      "dispatch": "Role handlers keep their original return; lines and return CONTINUE (a Symbol in events.js) at their end. Click order unchanged (admin → re-check → worksheets → student → teacher → guide). Change blocks regrouped by role (admin → student → class-selector → teacher): each block matches distinct element ids (data-expression-context only on assist, data-ai-consent only on settings), and the change listener already runs after await worksheets.change, so the result is the same. Input and submit order unchanged; every submit preventDefault still runs synchronously.",
+      "microtaskNote": "For an admin click on a non-admin action (e.g. guide) the later checks run one microtask later because handleAdminClick is async; those checks do not use the event object.",
+      "statementCompare": "before 1145, after 1172; removed: 2 admin if-wrappers, the closure and its 3 bare calls; added: 6 role-handler calls with their return;, 6 return CONTINUE;, the CONTINUE Symbol, function wrappers, bindAppEvents() and its call, restoreSelectionFocus(action, button) ×3, await sendChatMessage()",
+      "mainJsHeader": "src/main.js got a header comment describing the start order",
+      "validation": {
+        "unitPassed": 625,
+        "formatCheck": true,
+        "buildPassed": true,
+        "cssSha256Unchanged": true,
+        "e2ePassed": 44,
+        "rulesPassed": 41,
+        "emulatorPassed": 170,
+        "listenerOrderSafetyNetMutationLockOk": 12,
+        "productionGatePassed": 1,
+        "appDomCompare": "19 identical vs before 3d, and 19 identical vs before stage 1",
+        "rulesSha256Unchanged": true
+      }
+    },
+    "validationEverySubStage": "unit, format, build, CSS hash, e2e 44, rules 41, emulator 170, DOM 19 identical, production gate 1, Rules hash — all passed for 3a, 3b, 3c, 3e, 3f, 3d"
+  },
+  "mainJsSplitStage4": {
+    "date": "2026-12-10",
+    "status": "completed-local",
+    "docs": [
+      "AGENTS.md §1 status, §3 real-app structure and module rules, marker block location src/app/render.js",
+      "README.md status, verification note, folder structure",
+      "docs/MAIN_JS_SPLIT_PLAN_20261210.md: 3단계 결과, 4단계 결과, target table with actual line counts",
+      "docs/WORK_STATUS.json"
+    ],
+    "result": {
+      "mainJsLines": {
+        "original": 1975,
+        "final": 28
+      },
+      "appFiles": 13,
+      "appLines": 2231,
+      "appLayoutLines": 141
+    },
+    "unusedHandlersProposal": {
+      "names": [
+        "finish-without-record",
+        "skip-assist",
+        "review-edit",
+        "next-color",
+        "next-emotion",
+        "next-photo",
+        "journal-form"
+      ],
+      "decision": "Not removed; proposed only. journal-form is described in AGENTS.md §6, next-* are asserted unrendered by tests/student-activities.test.js, the demo has similar code. Removing needs approval and a hand edit of tests/fixtures/app-handler-inventory.js."
+    },
+    "commit": "committed locally with [skip netlify] after approval; not pushed",
+    "finalBackupBeforeCommit": "mind-color-main-split-completed-20261210-211245-575-KST-22f3f7 (329 files, verified)"
   }
 }

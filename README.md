@@ -10,7 +10,7 @@
 | 구분 | 상태 |
 | --- | --- |
 | 운영 사이트 | 2026-12-09 배포본(코드 `eafb519`). 실제 Google 로그인과 가상 교사·학생 계정으로 전체 흐름을 확인했습니다. → [운영 배포 기록](docs/PRODUCTION_SUBMISSION_20261209.md) |
-| 로컬 최신 작업 | UI v3 개편(학생 화면, 관리자 메뉴, 빈 학급 삭제) → [인계 문서](docs/UI_V3_REDESIGN_20261210.md)<br>코드 가독성 정리(서식 통일, 긴 HTML 줄 분할, 동작 변화 없음) → [인계 문서](docs/CODE_READABILITY_20261210.md)<br>로컬 테스트 전체 통과, 운영 미반영 |
+| 로컬 최신 작업 | UI v3 개편(학생 화면, 관리자 메뉴, 빈 학급 삭제) → [인계 문서](docs/UI_V3_REDESIGN_20261210.md)<br>코드 가독성 정리(서식 통일, 긴 HTML 줄 분할, 동작 변화 없음) → [인계 문서](docs/CODE_READABILITY_20261210.md)<br>두 작업은 로컬 커밋 `b5e9cc7`·`33ec832`(푸시 전), 로컬 테스트 전체 통과, 운영 미반영<br>`src/main.js` 나누기 완료(세 번째 로컬 커밋, 푸시 전): 1,975줄 → 시작 순서만 남은 28줄 + `src/app/` 13개 파일, 실제 앱 화면 HTML·리스너 순서·처리하는 이름이 나누기 전과 같음 → [계획과 진행](docs/MAIN_JS_SPLIT_PLAN_20261210.md) |
 | 진행 기록 | [docs/WORK_STATUS.json](docs/WORK_STATUS.json) |
 
 아직 확인하지 않은 것: 스마트폰 실제 카메라 촬영, 실제 학생의 학습 효과, 사람이 평가한 AI 대화 품질. 교사 알림과 도움 요청 전달은 실제 운영에서 꺼져 있습니다.
@@ -96,7 +96,7 @@ npm run build
 - Node.js 22.13 이상이 필요합니다. 에뮬레이터 테스트에는 Java 21 이상이 필요합니다(Windows에서는 Git에서 제외된 `.tools/java/`의 JRE를 사용).
 - 테스트는 로컬 `demo-mind-color` 에뮬레이터와 가상 계정만 쓰고, 실제 OpenAI를 호출하지 않습니다.
 - Vite는 한 프로젝트에 개발 서버를 하나만 띄우므로 `test:e2e`와 `test:firebase`는 차례로 실행합니다.
-- 서식만 바꾼 변경이 동작을 바꾸지 않았는지는 `scripts/readability/`의 두 도구로 전후를 비교합니다(사용법은 [가독성 정리 기록](docs/CODE_READABILITY_20261210.md)).
+- 서식만 바꾼 변경이 동작을 바꾸지 않았는지는 `scripts/readability/`의 두 도구로 전후를 비교합니다(사용법은 [가독성 정리 기록](docs/CODE_READABILITY_20261210.md)). 실제 앱 코드(`src/main.js`, `src/app/`)를 옮길 때는 처리하는 이름 목록, 리스너 등록 순서, 실제 앱 화면 HTML도 비교합니다([계획 문서](docs/MAIN_JS_SPLIT_PLAN_20261210.md)의 "0단계 결과"·"3단계 결과").
 - 2026-12-10 결과(가독성 정리 후 다시 실행): 단위 614, 체험 브라우저 44, 보안 규칙 41, 에뮬레이터 통합 162, 운영 빌드 체험 차단 1개 모두 통과, 서식 검사 통과, 빌드 성공.
 
 ## 배포
@@ -111,7 +111,10 @@ npm run build
 ```text
 src/
   entry.js                 개발 체험 모드와 실제 앱 분기
-  main.js                  실제 앱(로그인, 화면 전환, 상태)
+  main.js                  실제 앱 진입점(시작 순서만)
+  app/                     실제 앱: 상태(state), 컨트롤러 생성(controllers), 화면 그리기(render),
+                           로그인·세션(session), 학생 활동(student-activity), 기록 저장(record-mutations),
+                           이벤트 분배(events)와 역할별 처리(events-admin·student·teacher), 경로(routes)
   views/                   화면별 HTML 렌더링(학생, 교사, 관리자)
   firebase/                Firebase 설정·인증·데이터 접근
   domain.js                기록 입력 검증 같은 순수 로직
@@ -120,7 +123,7 @@ server/                    서버 로직(*-core.mjs)과 Firebase 연결(*-fireba
 netlify/functions/         Netlify 함수 진입점(api/ 는 Vercel용)
 firestore.rules            Firestore 보안 규칙(기본 거부)
 scripts/                   관리자 CLI, 에뮬레이터 실행, 백업 도구
-  readability/             긴 HTML 줄 분할과 서식 변경 전후 비교 도구
+  readability/             긴 HTML 줄 분할, 서식 변경 전후 비교, main.js 나누기 도구
 tests/                     단위, 브라우저(e2e), 에뮬레이터 통합(firebase-e2e), 보안 규칙(rules)
 docs/                      설정 안내, 단계별 인계·검증 기록
 ```

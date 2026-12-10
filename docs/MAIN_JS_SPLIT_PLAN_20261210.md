@@ -1,6 +1,6 @@
-# `src/main.js` 나누기 계획 (2026-12-10, 승인 대기)
+# `src/main.js` 나누기 계획과 결과 (2026-12-10, 0–4단계 완료, 로컬 커밋)
 
-사용자 요청("main.js 나누는 계획부터 세워줘")에 따라 세운 계획입니다. 아직 코드는 바꾸지 않았습니다. 목표는 **동작을 그대로 두고** 한 파일에 몰린 실제 앱의 상태·화면·이벤트·로그인 처리를 역할별 파일로 나누는 것입니다.
+사용자 요청("main.js 나누는 계획부터 세워줘")에 따라 세운 계획입니다. 사용자가 "로컬 커밋하고 0단계부터 진행해줘"로 승인해, 기존 작업을 로컬 커밋 2개로 나눈 뒤 0–4단계를 모두 마쳤습니다. `main.js`는 시작 순서만 남은 28줄이 되었고, 나머지는 `src/app/`로 옮겼습니다. 단계마다 동작, 실제 앱 화면 HTML, 리스너 등록 순서, 처리하는 이름이 그대로임을 확인했습니다(아래 단계별 "결과"). 사용자 승인("응 로컬 커밋해줘")으로 `[skip netlify]` 로컬 커밋 하나에 담았고, 푸시하지 않았습니다. 목표는 **동작을 그대로 두고** 한 파일에 몰린 실제 앱의 상태·화면·이벤트·로그인 처리를 역할별 파일로 나누는 것입니다.
 
 ## 지금 상태 (조사 결과)
 
@@ -24,33 +24,33 @@
 2. **이벤트 순서.** 클릭 처리는 정해진 순서로 검사합니다. 로그아웃 → 저장 중 차단 → 활동 이탈 → 로그인·시작 → 관리자 동작 → (로그인·저장 중 재확인) → 학습지·학생·교사 동작 순서입니다. 관리자 동작이 재확인 앞에 있는 것처럼 순서 자체가 규칙입니다. 리스너 등록 순서도 중요합니다. 학급 관리의 한글 입력 보호(`bindClassManagement…`)가 앱 리스너보다 먼저 등록돼야 합니다.
 3. **늦은 응답 버리기.** `sessionVersion`, `photoRequest`, `providerRequest`, `activityChatRequest` 비교로 계정이 바뀐 뒤 도착한 응답을 버립니다. 옮길 때 이 비교를 한 줄도 빠뜨리면 안 됩니다.
 4. **시작 순서.** 첫 렌더는 Firebase 준비 전에 하고, `online`·`offline` 리스너는 Firebase 시작이 끝난 뒤 등록합니다(최상위 `await`). 이 순서도 그대로 둡니다.
-5. **원문을 읽는 테스트.** `tests/class-management-client.test.js`는 `src/main.js`의 `// <admin-confirmation-sync>` 표식 사이 코드를 직접 실행합니다. 표식 묶음이 다른 파일로 가면 테스트도 그 파일을 읽게 바꿉니다(검사 내용은 그대로).
+5. **원문을 읽는 테스트.** `tests/class-management-client.test.js`는 `// <admin-confirmation-sync>` 표식 사이 코드를 직접 실행합니다. 3e에서 표식 묶음이 `src/app/render.js`로 가면서 테스트도 그 파일을 읽게 바꿨습니다(검사 내용은 그대로).
 6. **체험 모드 격리.** 체험 모드는 실제 앱 모듈을 불러오면 안 됩니다. 지금은 e2e가 `/src/main.js` 요청만 막는지 봅니다. 새 폴더(`/src/app/`)도 막는지 보도록 검사를 넓힙니다.
-7. **쓰이지 않는 동작 2개.** `finish-without-record`, `skip-assist`를 처리하는 코드가 있지만 그 버튼을 그리는 화면이 없습니다. 나누는 동안에는 그대로 옮기고, 정리는 끝난 뒤 따로 합니다.
+7. **쓰이지 않는 처리 코드 7개.** 처음 조사에서는 2개로 봤지만, 0단계의 동작 이름 검사로 다시 세어 보니 동작 6개(`finish-without-record`, `skip-assist`, `review-edit`, `next-color`, `next-emotion`, `next-photo`)와 폼 1개(`journal-form`)를 처리하는 코드가 있는데 실제 앱 화면 어디에서도 그리지 않습니다. `next-*`는 `tests/student-activities.test.js`가 오히려 "그리지 않음"을 확인하고 있습니다. 나누는 동안에는 그대로 옮기고, 정리는 끝난 뒤 따로 제안합니다. (`review-edit`가 없으므로 계획에 있던 "확인 화면에서 앞 단계 고치기" 테스트는 만들 수 없어 대상에서 뺐습니다.)
 
 ## 목표 구조
 
 `main.js`는 시작 순서만 남기는 짧은 진입 파일(약 80줄)이 됩니다. 나머지는 `src/app/`에 둡니다. 화면 HTML은 기존 규칙대로 `src/views/`에 둡니다.
 
-| 파일 | 맡는 일 | 예상 줄 수 |
-| --- | --- | ---: |
-| `src/main.js` | CSS 불러오기, 모듈 연결, 리스너 등록 순서, Firebase 시작 | ~80 |
-| `src/app/state.js` | 상태 객체 하나와 로그아웃·계정 변경 때의 초기화 | ~110 |
-| `src/app/controllers.js` | 기능 컨트롤러 생성과 토큰·변경 알림 연결 | ~170 |
-| `src/app/routes.js` | 역할별 허용 경로, 현재 경로 해석, 메뉴 목록(순수 함수) | ~70 |
-| `src/app/render.js` | `render()`, 포커스 유지 재렌더, 저장 중 잠금, 토스트 | ~200 |
-| `src/views/app-layout.js` | 로그인 후 화면 틀 HTML(머리·본문·바닥·안내창·학급 선택·알림 문구) | ~180 |
-| `src/app/admin-pages.js` | 관리자 화면 조립, 개요 숫자, 권한 거부 처리 | ~90 |
-| `src/app/student-activity.js` | 활동 초안, 이탈 확인·버리기·저장, 사진 불러오기, AI 동의 반영 | ~230 |
-| `src/app/record-mutations.js` | 기록 저장·공유·삭제·피드백 제출과 저장 중 잠금 | ~180 |
-| `src/app/events.js` | 이벤트 종류별 분배(지금 순서 그대로)와 이탈 경고·주소 변경 | ~200 |
-| `src/app/events-admin.js`, `events-student.js`, `events-teacher.js` | 역할별 클릭·입력·변경 처리 | ~150 / ~260 / ~70 |
-| `src/app/session.js` | 세션 수락·정리, 로그인·Google 연결·로그아웃, 온라인·오프라인 | ~250 |
-| `src/app/messages.js` | 오류 안내 문구(순수 함수) | ~20 |
+| 파일 | 맡는 일 | 예상 줄 수 | 실제 줄 수 |
+| --- | --- | ---: | ---: |
+| `src/main.js` | CSS 불러오기, 모듈 연결, 리스너 등록 순서, Firebase 시작 | ~80 | 28 |
+| `src/app/state.js` | 바뀌는 상태 객체 `appState`와 함께 쓰는 Map 4개 (계정 변경 때의 초기화는 `session.js`의 `clearSessionData`에 그대로 둠) | ~110 | 57 |
+| `src/app/controllers.js` | 기능 컨트롤러 생성(`createControllers()`)과 토큰·변경 알림 연결, 기능 사용 가능 여부 | ~170 | 174 |
+| `src/app/routes.js` | 역할별 허용 경로, 현재 경로 해석, 메뉴 목록(순수 함수) | ~70 | 61 |
+| `src/app/render.js` | `render()`, 포커스 유지 재렌더, 저장 중 잠금, 토스트, 경로·이동, 관리자 화면 조립, 선택 뒤 포커스 되돌리기 | ~200 | 383 |
+| `src/views/app-layout.js` | 로그인 후 화면 틀 HTML(머리·본문·바닥·안내창·학급 선택·알림 문구) | ~180 | 141 |
+| `src/app/admin-pages.js` | 관리자 개요 숫자(순수 함수). 화면 조립은 `render()`와 함께 `render.js`로 감(단위 테스트가 이 파일을 Node에서 불러오므로 앱 모듈을 가져오지 않게 둠) | ~90 | 34 |
+| `src/app/student-activity.js` | 활동 초안, 이탈 확인·버리기·저장, 사진 불러오기, AI 동의 반영 | ~230 | 202 |
+| `src/app/record-mutations.js` | 보이는 기록 목록, 기록 저장·공유·삭제·피드백 제출 | ~180 | 182 |
+| `src/app/events.js` | 리스너 등록(`bindAppEvents()`)과 이벤트 종류별 분배(지금 순서 그대로), 이탈 경고·주소 변경, 입력·키·제출 처리 | ~200 | 354 |
+| `src/app/events-admin.js`, `events-student.js`, `events-teacher.js` | 역할별 클릭·변경 처리와 대화 보내기 (입력 처리는 37줄이라 `events.js`에 둠) | ~150 / ~260 / ~70 | 112 / 292 / 52 |
+| `src/app/session.js` | 토큰, 세션 수락·정리, 로그인·Google 연결·로그아웃, 온라인·오프라인 | ~250 | 315 |
+| `src/app/messages.js` | 오류 안내 문구(순수 함수) | ~20 | 13 |
 
 모듈 규칙:
-- `state.js`는 아무것도 가져오지 않는 맨 아래 모듈입니다.
-- 각 모듈은 함수만 내보내고, 파일을 불러오는 순간 다른 앱 모듈 함수를 실행하지 않습니다. 시작 코드는 `main.js`만 실행합니다. 이렇게 해야 서로 가져오는 모듈 사이의 초기화 순서 오류를 막을 수 있습니다.
+- `state.js`는 맨 아래 모듈입니다. 초기값을 만드는 순수 함수(`newDraft`, `dateKey`) 말고는 아무것도 가져오지 않습니다.
+- 각 모듈은 함수(와 `createControllers()`가 채우는 컨트롤러 `let`)만 내보내고, 파일을 불러오는 순간 다른 앱 모듈 함수를 실행하지 않습니다(`tests/app-module-rules.test.js`). 시작 코드는 `main.js`만 실행합니다. 이렇게 해야 서로 가져오는 모듈 사이의 초기화 순서 오류를 막을 수 있습니다.
 - 늦은 응답 확인, 권한 확인, 한글 입력 보호 코드는 글자 그대로 옮기고 고쳐 쓰지 않습니다.
 
 ## 단계
@@ -70,13 +70,60 @@
 - 실제 앱 화면 HTML 비교 도구(시험): Emulator의 가상 학생·교사·관리자로 주요 화면 HTML을 모읍니다. 기록 ID·시각처럼 매번 바뀌는 값을 정리해도 결과가 반복되면 단계마다 비교에 씁니다. 반복되지 않으면 그렇다고 기록하고 테스트로만 확인합니다.
 - 체험 모드 격리 검사를 `/src/app/`까지 넓힙니다.
 
+### 0단계 결과 (2026-12-10 완료)
+
+앱 코드(`src/`)는 바꾸지 않았습니다. 더한 것:
+
+| 파일 | 내용 |
+| --- | --- |
+| `tests/firebase-e2e/main-safety-net.spec.js` | 실제 앱(Emulator)에서 6개 동작 확인: 내 기록 검색·범위 필터(입력 중 커서 유지 포함), 교사 학생 기록 검색·피드백 필터, 개인정보 안내 닫기(계정별·새로고침 후 유지·설정 화면에서 숨김), 색 직접 고르기·색 지우기·감정 직접 추가(빈 값·중복·최대 7개), 작성 중 이탈 경고(가짜 이벤트와 실제 브라우저 확인창), 다른 탭의 AI 동의 변경 반영(`storage`) |
+| `tests/firebase-e2e/listener-order.spec.js`, `tests/fixtures/app-listener-order.js` | 앱 시작 때 `/src/` 코드가 직접 등록하는 리스너 20개(학급 관리 한글 입력 보호 7개 → `main.js` 13개, 마지막에 `offline`·`online`)의 순서·대상·종류·옵션을 기준과 비교. 두 번 새로 불러와 같은지도 확인. 학생 로그인 뒤 추가 등록은 0개 |
+| `scripts/readability/handler-inventory.mjs`, `tests/app-handler-inventory.test.js`, `tests/fixtures/app-handler-inventory.js` | `src/main.js`(나중에 `src/app/**` 포함)가 처리하는 이름을 구문 트리에서 뽑아 개수까지 비교: 동작 64개, id 45개(검사 53번), 접두어 1, 속성 1, `dataset` 2. 화면에 없는 이름 7개도 고정 |
+| `tests/firebase-e2e/app-dom-snapshot.spec.js`, `scripts/readability/compare-dom-snapshots.mjs` | 고정 가상 계정·고정 시각으로 실제 앱 화면 19개(로그인 1, 학생 8, 교사 6, 관리자 4)의 `#app` HTML을 모음. 한 실행 안의 두 번 수집과, 에뮬레이터를 새로 띄운 두 실행 사이 모두 19개가 같아 반복성이 확인됨 → 단계마다 비교에 씀. 관리자·학습지 화면은 API를 막은 상태의 화면 |
+| `tests/e2e/helpers/local-preview.js` | 체험 모드가 `/src/app/` 모듈을 불러오면 실패하도록 격리 검사 확대 |
+
+안전망이 실제로 문제를 잡는지 확인(임시 변경 후 원본 복원, 복원본 해시가 HEAD와 같음을 확인):
+- `main.js`에 6가지 고장(다른 탭 동의 리스너 이름 변경, 기록 검색이 커서를 잃게 함, 안내 닫기를 기억하지 않음, 직접 고른 색 이름 변경, 이탈 경고 제거, 교사 필터 무시)을 넣자 새 브라우저 테스트 7개가 모두 실패했습니다.
+- 동작 이름 검사는 처리 코드 한 줄 삭제(`guide`)와 중복(`logout`)을 모두 잡았습니다. 이 검사는 이름과 개수만 보므로, 처리 내용이 바뀌는 것은 브라우저 테스트가 맡습니다.
+
+단계마다 쓰는 법:
+1. 단계 시작 전 `output/readability/app-dom-latest.json`을 `output/readability/app-dom-before-<단계>.json`으로 복사합니다(마지막 `npm run test:firebase` 결과).
+2. 단계 작업 뒤 `npm test`(동작 이름 검사 포함), `npm run test:firebase`(리스너 순서·안전망·화면 수집 포함)를 실행합니다.
+3. `node scripts/readability/compare-dom-snapshots.mjs output/readability/app-dom-before-<단계>.json output/readability/app-dom-latest.json`로 화면 19개가 같은지 확인합니다.
+
 ### 1단계: 상태와 무관한 부분 꺼내기 (위험 낮음)
 - `messages.js`(오류 문구), `routes.js`(경로·메뉴), `views/app-layout.js`(화면 틀 HTML), 관리자 개요 숫자 계산을 순수 함수로 꺼내고 단위 테스트를 붙입니다.
 - `main.js`는 약 1,700줄로 줄어듭니다. 크게 줄어드는 것은 2·3단계입니다.
 
+### 1단계 결과 (2026-12-10 완료)
+
+`src/main.js` 1,975줄 → 1,839줄. 새 파일(모두 입력만으로 결과가 정해지는 순수 함수, 시작 시 실행 코드 없음):
+
+| 파일 | 옮긴 것 |
+| --- | --- |
+| `src/app/messages.js` (13줄) | 데이터 오류 문구 `dataErrorMessage` |
+| `src/app/routes.js` (61줄) | 역할별 허용 페이지 `routes`, 주소 해석 `resolveRoute`(기존 `route()`는 이 함수를 부름), 활동 페이지 `activityPageFor`, 역할별 메뉴 `appNav`, 현재 메뉴 `activeNavPage` |
+| `src/app/admin-pages.js` (34줄) | 관리자 개요 숫자 `adminOverviewState`(완전한 총계일 때만 숫자) |
+| `src/views/app-layout.js` (141줄) | 로그인 후 화면 틀 `renderAppFrame`과 안내 문구·학급 선택·계정 버튼·고정 안내 패널·안내창 |
+| `src/views/admin-overview.js`(추가) | 관리자 권한 거부 화면 `renderAdminAccessDenied` |
+
+- 문자열은 글자 그대로 옮겼고, 원래 `main.js`의 상태를 직접 읽던 곳은 값을 인자로 받게만 바꿨습니다. 쓰지 않던 import(`flower`, `formatDate` 등)도 정리했습니다. 정리한 모듈은 시작 시 실행 코드가 없음을 구문 트리로 확인했습니다.
+- 새 단위 테스트 `tests/app-modules.test.js` 5개(오류 문구, 경로 해석과 다른 역할 주소 거부, 메뉴와 현재 메뉴, 관리자 개요 숫자의 부분 결과 처리, 화면 틀의 이스케이프와 구성).
+- 검증: 단위 622, 서식 검사, 체험 브라우저 44, 보안 규칙 41, 통합 170(리스너 순서·동작 이름·안전망 포함) 모두 통과, 빌드와 운영 빌드 체험 차단 1개 통과, Rules 해시 동일. **실제 앱 화면 19개 HTML이 1단계 전과 모두 같음**(`compare-dom-snapshots.mjs`, 0 changed). 동작 이름 검사는 `src/app/`까지 포함해 같았습니다.
+- 세 너비 확인: Emulator의 가상 학생·교사·관리자로 로그인한 실제 앱 첫 화면을 360·768·1440px에서 찍어(임시 테스트, 사용 후 삭제) 9장 모두 가로 넘침이 없음을 확인했고 학생 360, 교사 768, 관리자 1440을 직접 열어 봤습니다. 키보드 Tab도 9곳 모두 머리글 로고 링크로 이동했습니다. 관리자 화면은 API를 막아 "확인 중" 상태로 찍혔습니다. 사진은 `output/screenshots-stage1/`(Git 제외). 첫 촬영 시도는 첫 테스트에서 진행이 멈춰 중단했고(임시 스크립트 문제로 보이며 원인은 확인하지 못함), 전체 시간 제한을 두고 다시 찍은 두 번째 시도는 26초에 끝났습니다.
+
 ### 2단계: 상태를 객체 하나로 모으기 (기계적 변경)
 - 43개 변수와 함께 쓰는 Map을 `state.js`의 객체로 옮깁니다. 534곳의 참조는 이름 범위를 따지는 변환 도구로 바꿉니다. 사람이 하나씩 고치지 않습니다.
 - 변환 뒤 확인: 남은 참조 0, 새 지역 변수와 이름 충돌 0, 전체 테스트.
+
+### 2단계 결과 (2026-12-10 완료)
+
+- 변환 도구 `scripts/readability/move-top-level-state.mjs`(구문 트리 기반)로 최상위 `let` 43개와 함께 쓰는 Map 4개(`photoPreviews`, `temporaryRecords`, `feedbackDrafts`, `photoDescriptions`)를 새 파일 `src/app/state.js`로 옮겼습니다. 참조 483곳이 `appState.<이름>`으로 바뀌었고(줄여 쓴 `{ draft }`는 `{ draft: appState.draft }`), 변환 뒤 다시 읽어 `appState.<이름>` 483개·남은 맨 이름 0개를 확인했습니다. (처음 조사의 534곳은 선언과 속성 이름까지 센 수였습니다.)
+- 객체 이름은 `state`가 아니라 `appState`입니다. `main.js`의 콜백이 이미 `state`를 매개변수 이름으로 쓰고 있어(`onChange: state => …`) 헷갈리지 않게 했습니다. 도구는 옮기는 이름이나 `appState`와 같은 이름의 다른 변수·매개변수가 하나라도 있으면 멈추도록 했고, 실제로는 0개였습니다.
+- `state.js`는 초기값을 만드는 순수 함수 `newDraft`(`src/domain.js`)와 `dateKey`(`src/data.js`)만 가져옵니다. 두 파일은 다른 앱 모듈을 가져오지 않습니다. 계획의 "아무것도 가져오지 않는다"는 이 범위로 고칩니다.
+- `tests/class-management-client.test.js`의 표식 묶음 실행 테스트는 실행 환경에 `adminDirectoryDenied` 대신 `appState: { adminDirectoryDenied }`를 넣도록만 바꿨습니다(검사하는 16가지 조합은 그대로).
+- `main.js`는 1,839줄 → 1,865줄입니다. 줄 수가 오히려 는 것은 `appState.`가 붙어 Prettier가 긴 줄을 나눴기 때문이고, 줄어드는 것은 3단계입니다.
+- 검증: 단위 622, 서식 검사, 체험 브라우저 44, 보안 규칙 41, 통합 170(리스너 순서·안전망 포함) 모두 통과, 빌드와 운영 빌드 체험 차단 1개 통과, Rules 해시 동일, **실제 앱 화면 19개 HTML이 2단계 전과 모두 같음**.
 
 ### 3단계: 역할별 파일로 나누기 (하위 단계마다 검증)
 - 3a 로그인·세션(`session.js`)
@@ -87,9 +134,49 @@
 - 3f 컨트롤러 생성(`controllers.js`)
 - 마지막에 `main.js`에는 시작 순서만 남깁니다.
 
+### 3단계 결과 (2026-12-10 완료)
+
+진행 순서는 3a → 3b → 3c → 3e → 3f → 3d로 바꿨습니다. 이벤트 처리(3d)는 다른 모든 모듈을 쓰므로 마지막에 두는 편이 단순했습니다. 하위 단계마다 아래 검증을 모두 거친 뒤 다음으로 넘어갔고, 하위 단계마다 진행 중·완료 백업을 만들었습니다.
+
+도구 두 개를 새로 만들었습니다.
+- `scripts/readability/split-main.mjs <하위 단계> --write`: 선택한 문장을 **글자 그대로** 옮긴 뒤, 모든 파일의 import·export를 구문 트리(이름 범위까지 따짐)로 다시 계산합니다. 파일은 실제로 쓰는 이름만 가져오고, 다른 파일이 쓰는 이름만 내보냅니다. 어느 파일도 선언하지 않았고 import로도 받지 않는 브라우저 전역이 아닌 이름이 하나라도 남거나, 같은 이름을 두 파일이 선언하면 아무것도 쓰지 않고 멈춥니다.
+- `scripts/readability/compare-statements.mjs --before … --after …`: 전후 파일의 모든 문장(안쪽 블록은 `{…}`로 접고 공백·끝 쉼표는 무시)을 개수까지 비교합니다. 옮기기만 한 코드는 서로 지워지고, 새로 생긴 연결 코드만 남아 사람이 읽고 확인합니다.
+
+| 하위 단계 | 새 파일 | 옮긴 것 | 문장 비교에서 남은 차이 |
+| --- | --- | --- | --- |
+| 3a | `src/app/session.js` (315줄) | 토큰 가져오기, 세션 수락·정리, 로그인·Google 연결·로그아웃, 온라인·오프라인 리스너 | `bindConnectivityEvents()` 함수 틀과 호출 |
+| 3b | `src/app/student-activity.js` (202줄) | 활동 초안, 떠날 때 확인·버리기·저장, 사진 불러오기, AI 동의 반영 | 없음 |
+| 3c | `src/app/record-mutations.js` (182줄) | 보이는 기록 목록, 저장 결과 안내, 제출 처리기의 기록 저장·공유·삭제·피드백 부분 | `submitRecordMutation(event, form)` 함수 틀과 호출(`form.id` 확인은 처리기에 그대로) |
+| 3e | `src/app/render.js` (383줄) | `render()`, 포커스 유지 재렌더, 경로·이동, 토스트, 저장 중 잠금, 관리자 화면 조립, `#app` | 없음 |
+| 3f | `src/app/controllers.js` (174줄) | 컨트롤러 12개와 학급 관리 한글 입력 보호 연결 → `createControllers()` | `const X = create…()`가 `let X;`와 `X = create…()`로 나뉨(오른쪽 식은 그대로), 함수 틀과 호출 |
+| 3d | `src/app/events.js` (354줄), `events-admin.js` (112줄), `events-student.js` (292줄), `events-teacher.js` (52줄) | 리스너 11개 등록 → `bindAppEvents()`, 클릭·변경의 역할별 묶음, 대화 보내기 | 아래 설명 |
+
+3d에서 생긴 연결 코드:
+- 클릭: 관리자 묶음을 감싸던 `if (role === 'admin') {…}`가 `if (role === 'admin' && (await handleAdminClick(button, action)) !== CONTINUE) return;`이 되었습니다. 로그인·저장 중 재확인 뒤의 학생·교사 묶음도 같은 식으로 부릅니다. 검사 순서는 원래와 같습니다: 관리자 → 재확인 → 학습지 → 학생 → 교사 → 안내창.
+- 역할별 함수의 본문은 원래 `return;`을 그대로 둡니다. `return;`은 예전처럼 처리를 멈추고, 함수 끝까지 가면 `CONTINUE`(`events.js`의 Symbol)를 돌려줘 다음 검사로 넘어갑니다. 함수마다 끝에 `return CONTINUE;` 한 줄만 더했습니다.
+- 학생 선택 뒤 포커스를 되돌리던 클로저 `restoreSelectionFocus`는 학생과 교사가 함께 쓰므로 `render.js`의 함수 `restoreSelectionFocus(action, button)`이 되었습니다(호출 3곳).
+- 변경 처리: 원래 관리자·학생·교사 검사가 섞여 있던 것을 역할별로 모았습니다(관리자 → 학생 → 학급 선택 → 교사). 이 재배치로 결과가 달라지지 않는 이유는 두 가지입니다. 각 검사는 서로 다른 요소 id(또는 `assist` 화면의 `chat-context-…`, `settings` 화면의 `ai-consent-…`)에만 걸리므로 한 이벤트는 많아야 한 검사에만 해당합니다. 또 변경 처리는 첫 줄의 `await worksheets.change(event)` 뒤에 실행되므로 마이크로태스크 순서도 영향이 없습니다.
+- 입력·제출 처리는 순서를 바꾸지 않았습니다. 제출 처리의 `event.preventDefault()`는 모두 처리기 안에서 예전처럼 즉시 부릅니다. 대화 보내기 본문만 `sendChatMessage()`로 옮겼습니다.
+- 관리자가 관리자 동작이 아닌 버튼(예: 안내창)을 누르면, `handleAdminClick`이 async라서 뒤 검사가 마이크로태스크 한 번 뒤에 실행됩니다. 뒤 검사들은 `event` 객체를 쓰지 않으므로(`preventDefault` 없음) 결과는 같습니다.
+
+모듈 규칙은 새 단위 테스트 `tests/app-module-rules.test.js`(3개)가 확인합니다. `src/app/` 파일은 불러오는 순간 정해진 것 외에는 아무것도 실행하지 않습니다(`state.js`의 초기값, `render.js`의 `#app` 찾기, `events.js`의 `CONTINUE`). 3f부터는 어떤 모듈도 `src/main.js`를 가져오지 않습니다. 3a–3e 동안에는 전환 상태로 일부 모듈이 `../main.js`에서 컨트롤러와 `render`를 가져왔고, 함수 안에서만 썼으므로 순환 import여도 문제가 없었습니다. 일부러 `../main.js` import를 넣어 보니 테스트가 실패했고, 그 파일은 백업과 같은 해시로 되돌렸습니다.
+
+검증(하위 단계마다, 6번 모두): 단위 622 → 624(규칙 테스트 추가) → 625, 서식 검사, 체험 브라우저 44, 보안 규칙 41, 통합 170(리스너 순서·안전망·저장 중 잠금 포함), 운영 빌드 체험 차단 1개 모두 통과. 빌드 성공, 빌드된 CSS 해시(`cd771a80…`)와 Rules 해시 동일, **실제 앱 화면 19개 HTML이 하위 단계 전과 모두 같음**, 나누기 시작 전(1단계 전) 화면과 비교해도 19개 모두 같음. 동작 이름 검사(`src/main.js`+`src/app/**`)도 계속 같았습니다.
+
+중단과 복구: 3a 검증 중(서식·빌드·단위 테스트 실행 중) 컴퓨터가 꺼졌습니다. 다시 켠 뒤 Git HEAD가 그대로인지, 파일이 온전한지(서식 검사, `split-main.mjs relink`의 모든 이름 해결, 문장 비교 결과 동일), 2단계 완료 백업의 무결성을 확인했습니다. 그다음 3a 검증을 처음부터 다시 실행했습니다. 3f 첫 시험 실행에서는 도구가 전환 상태의 `export`를 벗기지 않아 구문 오류로 멈췄습니다. 쓰기 전에 멈췄으므로 소스는 바뀌지 않았고, 도구를 고친 뒤 다시 실행했습니다.
+
 ### 4단계: 정리
 - `AGENTS.md`(파일 구조·모듈 규칙), `README.md`(폴더 구조), 인계 문서, `WORK_STATUS.json`을 갱신하고 완료 백업을 만듭니다.
-- 쓰이지 않는 동작 2개는 이 단계에서 따로 제안합니다.
+- 쓰이지 않는 처리 코드 7개는 이 단계에서 따로 제안합니다.
+
+### 4단계 결과 (2026-12-10 완료, 로컬 커밋)
+
+- `AGENTS.md` §1(상태), §3(실제 앱 파일 구조와 모듈 규칙, 표식 묶음 위치 `src/app/render.js`), `README.md`(상태, 검증 안내, 폴더 구조), `docs/WORK_STATUS.json`을 갱신했습니다.
+- 최종 구조: `src/main.js` 1,975줄 → 28줄(시작 순서만). `src/app/` 13개 파일 2,231줄, `src/views/app-layout.js` 141줄. 줄 수 합이 조금 늘어난 것은 파일마다 머리 주석과 import가 생겼기 때문입니다.
+- **쓰이지 않는 처리 코드 7개(제안만, 바꾸지 않음):** 동작 `finish-without-record`, `skip-assist`, `review-edit`, `next-color`, `next-emotion`, `next-photo`와 폼 `journal-form`은 처리하는 코드가 있지만 실제 앱 화면 어디에서도 그리지 않습니다(동작 이름 검사의 "화면에 없는 이름"). 지우면 코드가 조금 줄지만 아래 이유로 지금은 그대로 둡니다. 지우려면 따로 승인받고, 동작 이름 기준 파일(`tests/fixtures/app-handler-inventory.js`)도 함께 고쳐야 합니다.
+  - `journal-form`은 `AGENTS.md` §6에 "이동만 하는 폼"으로 적혀 있습니다. 지우려면 지침도 함께 고쳐야 합니다.
+  - `next-*`는 `tests/student-activities.test.js`가 "그리지 않음"을 확인하는 대상입니다.
+  - 체험 모드(`demo-*.js`)에 비슷한 코드가 있어, 실제 앱에서만 지우면 두 쪽이 달라집니다.
 
 ## 단계마다 확인할 것
 
@@ -121,5 +208,5 @@
 
 ## 시작 전에 정할 것
 
-- **현재 작업 먼저 커밋할지(권장).** UI v3와 가독성 정리가 아직 커밋되지 않은 채 241개 파일이 바뀌어 있습니다. 그 위에 구조 변경을 얹으면 나중에 어떤 변경이 무엇 때문인지 가려내기 어렵습니다. 푸시 없이 로컬 커밋만 하면 운영에는 영향이 없습니다(`main` 푸시가 곧 배포). 커밋은 별도 승인이 필요합니다.
+- **현재 작업 먼저 커밋할지(권장).** → 승인받아 로컬 커밋만 했습니다(푸시·배포 없음). `b5e9cc7` UI v3(가독성 작업 전 백업 `mind-color-readability-before-20261210-065123-281-KST-369459`의 내용 그대로, 단독으로 단위 테스트 614개·빌드 통과 확인), `33ec832` 서식·가독성 정리와 그 뒤 수정. 이후 단계의 커밋은 따로 승인받습니다.
 - **범위.** 권장은 0–4단계 전체이며, 어느 단계에서 멈춰도 그때까지의 결과는 동작이 같은 상태로 남습니다. 위험을 가장 낮추려면 0·1단계만 하고 멈출 수도 있습니다.

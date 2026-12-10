@@ -5,7 +5,8 @@
 ## 1. 지금 상태 (2026-12-10)
 
 - 운영: https://mindcolorwebapp.netlify.app. GitHub `main`에 푸시하면 Netlify가 자동으로 빌드해 운영에 배포합니다. 마지막 운영 코드는 `eafb519`(2026-12-09)입니다.
-- 로컬 미커밋 작업: UI v3 개편(학생 화면, 관리자 메뉴, 빈 학급 삭제)과 같은 날 기록 순서 수정, 그리고 동작을 바꾸지 않은 코드 가독성 정리(Prettier 서식, 긴 HTML 문자열 분할). 로컬 검증은 끝났고 운영에는 반영하지 않았습니다. → [docs/UI_V3_REDESIGN_20261210.md](docs/UI_V3_REDESIGN_20261210.md), [docs/CODE_READABILITY_20261210.md](docs/CODE_READABILITY_20261210.md)
+- 로컬 커밋(푸시·배포 전, `origin/main`보다 3개 앞섬): `b5e9cc7` UI v3 개편(학생 화면, 관리자 메뉴, 빈 학급 삭제)과 같은 날 기록 순서 수정, `33ec832` 동작을 바꾸지 않은 코드 가독성 정리(Prettier 서식, 긴 HTML 문자열 분할). 로컬 검증은 끝났고 운영에는 반영하지 않았습니다. → [docs/UI_V3_REDESIGN_20261210.md](docs/UI_V3_REDESIGN_20261210.md), [docs/CODE_READABILITY_20261210.md](docs/CODE_READABILITY_20261210.md)
+- 그 위의 세 번째 로컬 커밋(`[skip netlify]`, 푸시 전): `src/main.js` 나누기 0–4단계. 1,975줄이던 `main.js`는 시작 순서만 남은 28줄이 되고 나머지는 `src/app/` 13개 파일로 옮겼습니다. 동작, 실제 앱 화면 HTML, 리스너 등록 순서, 처리하는 이름 목록이 하위 단계마다 그대로임을 확인했습니다. 운영에는 반영하지 않았습니다. → [docs/MAIN_JS_SPLIT_PLAN_20261210.md](docs/MAIN_JS_SPLIT_PLAN_20261210.md)
 - 진행 상태와 실제 검증 수치: [docs/WORK_STATUS.json](docs/WORK_STATUS.json)의 최신 항목.
 - Firestore Rules SHA-256 `88a250585b9e85fb3100e3034f79e7b11e79ce82033197ff39bb36b9e0daa323`: 로컬 파일과 2026-12-09 운영 readback이 같습니다.
 
@@ -30,7 +31,9 @@
 - 사용자 입력은 `escapeHtml`로 렌더링합니다.
 - 서식은 Prettier 3.10.2(`.prettierrc.json`, `.prettierignore`)로 맞춥니다. JS를 고친 뒤 `npm run format`을 실행하고 `npm run format:check`로 확인합니다. 문서·JSON·CSS·HTML과 `server/assets`는 서식 대상이 아닙니다(승인 문서는 해시로 확인하므로 건드리지 않습니다).
 - 긴 HTML을 한 줄에 몰아 쓰지 않습니다. 태그 경계에서 나눈 짧은 템플릿을 `+`로 잇고, 긴 `${}` 식은 `${` 뒤에서 줄을 바꿔 Prettier가 조건·반복 구조를 펼치게 합니다. `scripts/readability/split-long-templates.mjs`가 이 방식으로 나눕니다. 안내 문장은 검색·교정이 쉽도록 문장 중간에서 자르지 않습니다.
-- 서식·분할만 바꾼 변경은 전후 결과가 같은지 `scripts/readability/meaning-snapshot.mjs`(이어 붙인 문자열을 다시 합쳐 구문 트리 비교)와 `scripts/readability/demo-dom-snapshot.mjs`(DEV 체험 화면 HTML 비교)로 확인합니다. 테스트가 소스 원문 일부를 잘라 읽어야 하면 고정 문자열 대신 표식 주석(예: `src/main.js`의 `// <admin-confirmation-sync>`)을 씁니다.
+- 서식·분할만 바꾼 변경은 전후 결과가 같은지 `scripts/readability/meaning-snapshot.mjs`(이어 붙인 문자열을 다시 합쳐 구문 트리 비교)와 `scripts/readability/demo-dom-snapshot.mjs`(DEV 체험 화면 HTML 비교)로 확인합니다. 테스트가 소스 원문 일부를 잘라 읽어야 하면 고정 문자열 대신 표식 주석(예: `src/app/render.js`의 `// <admin-confirmation-sync>`)을 씁니다.
+- 실제 앱은 `src/main.js`(시작 순서만: 컨트롤러 생성 → 앱 리스너 → 첫 렌더 → Firebase → 온라인·오프라인 리스너)와 `src/app/`로 나눕니다. 바뀌는 상태는 `src/app/state.js`의 `appState` 하나에만 둡니다(다른 모듈의 `let`은 다시 대입할 수 없음). `src/app/` 모듈은 불러오는 순간 앱 코드를 실행하지 않고, `src/main.js`를 되가져오지 않습니다(`tests/app-module-rules.test.js`). 컨트롤러는 `controllers.js`의 `createControllers()`만 만듭니다. 이벤트 검사 순서는 `events.js` 한 곳에서 정하고, 역할별 처리 함수(`events-admin·student·teacher.js`)는 원래 `return;`을 그대로 두며 끝까지 가면 `CONTINUE`를 돌려줍니다. 늦은 응답 확인(`sessionVersion`, `photoRequest`, `providerRequest`, `activityChatRequest`), 권한 확인, 한글 입력 보호 코드는 옮길 때 고쳐 쓰지 않습니다.
+- 실제 앱 코드(`src/main.js`, `src/app/`)를 옮기거나 나눌 때는 처리하는 이름 목록(`tests/app-handler-inventory.test.js`), 앱 시작 리스너 등록 순서(`tests/firebase-e2e/listener-order.spec.js`), 실제 앱 화면 HTML(`tests/firebase-e2e/app-dom-snapshot.spec.js`가 `output/readability/app-dom-latest.json`에 남김 → `scripts/readability/compare-dom-snapshots.mjs`로 전후 비교)이 그대로여야 합니다. 기준 파일(`tests/fixtures/app-*.js`)은 의도한 변경인지 확인한 뒤에만 손으로 고칩니다.
 - `src/firebase/client.js`·`auth.js`·`repository.js`에 설정·인증·데이터를 나눕니다. `src/domain.js`는 순수 로직입니다. 1단계 `src/store.js`는 레거시이며 다시 연결하지 않습니다. 예전 localStorage 기록을 자동으로 옮기지 않습니다.
 - Firestore 디스크 캐시는 켜지 않습니다.
 - Firebase 설정이나 키가 없으면 값을 만들거나 추측하지 않고 개인 기록 접근을 차단합니다. 서버 AI 설정이 없으면 안전한 안내만 보여 줍니다.
@@ -197,7 +200,7 @@
 ## 14. 문서 안내
 
 - 시작과 실행: [README.md](README.md)
-- 현재 상태: [docs/WORK_STATUS.json](docs/WORK_STATUS.json), 최신 인계 [docs/CODE_READABILITY_20261210.md](docs/CODE_READABILITY_20261210.md), 화면 개편 [docs/UI_V3_REDESIGN_20261210.md](docs/UI_V3_REDESIGN_20261210.md)
+- 현재 상태: [docs/WORK_STATUS.json](docs/WORK_STATUS.json), 진행 중 [docs/MAIN_JS_SPLIT_PLAN_20261210.md](docs/MAIN_JS_SPLIT_PLAN_20261210.md), 가독성 정리 [docs/CODE_READABILITY_20261210.md](docs/CODE_READABILITY_20261210.md), 화면 개편 [docs/UI_V3_REDESIGN_20261210.md](docs/UI_V3_REDESIGN_20261210.md)
 - 운영 배포 기록: [docs/PRODUCTION_SUBMISSION_20261209.md](docs/PRODUCTION_SUBMISSION_20261209.md), [docs/CLASS_MANAGEMENT_PRODUCTION_20261209.md](docs/CLASS_MANAGEMENT_PRODUCTION_20261209.md), [docs/CLASS_MANAGEMENT_UX_20261209.md](docs/CLASS_MANAGEMENT_UX_20261209.md)
 - 계정과 권한: [docs/STUDENT_START.md](docs/STUDENT_START.md), [docs/USER_APPROVAL.md](docs/USER_APPROVAL.md), [docs/ADMIN_BOOTSTRAP.md](docs/ADMIN_BOOTSTRAP.md), [docs/GOOGLE_LOGIN.md](docs/GOOGLE_LOGIN.md)
 - Firebase: [docs/FIREBASE_SETUP.md](docs/FIREBASE_SETUP.md), [docs/FIRESTORE_DEPLOYMENT.md](docs/FIRESTORE_DEPLOYMENT.md), [docs/FIREBASE_CONNECTION_CHECK.md](docs/FIREBASE_CONNECTION_CHECK.md)

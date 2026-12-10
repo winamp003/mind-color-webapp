@@ -427,8 +427,9 @@ test('class event bindings attach once to a stable parent and detach all handler
 
 // Exercise the real render integration with the production feature flags independent.
 test('administrator render opens class confirmation independently of account-management enablement', () => {
-  const source = fs.readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
-  // The block is marked with comments in main.js so that formatting cannot move the boundaries.
+  // render() moved from src/main.js to src/app/render.js in stage 3e of the main.js split.
+  const source = fs.readFileSync(new URL('../src/app/render.js', import.meta.url), 'utf8');
+  // The block is marked with comments in render.js so that formatting cannot move the boundaries.
   const open = '// <admin-confirmation-sync>',
     close = '// </admin-confirmation-sync>';
   const start = source.indexOf(open),
@@ -449,7 +450,8 @@ test('administrator render opens class confirmation independently of account-man
           });
           vm.runInNewContext(block, {
             isAdmin,
-            adminDirectoryDenied,
+            // Since stage 2 of the main.js split the flag lives on the shared appState object.
+            appState: { adminDirectoryDenied },
             accountManagementAvailable: () => accountEnabled,
             classManagementAvailable: () => classEnabled,
             accountManagement: controller('account'),

@@ -19,7 +19,9 @@ export async function guardLocalPreview(page) {
     if (
       url.pathname.includes('/src/firebase/') ||
       url.pathname.includes('/deps/firebase_') ||
-      url.pathname === '/src/main.js'
+      url.pathname === '/src/main.js' ||
+      // Real-app modules split out of src/main.js live here and must never load in the demo.
+      url.pathname.startsWith('/src/app/')
     )
       modules.push(url.pathname);
   });

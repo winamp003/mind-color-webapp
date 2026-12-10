@@ -194,3 +194,15 @@ export function renderAdminOverview({
     `  </div>`
   );
 }
+
+// Shown on every administrator page while the current administrator role cannot be confirmed.
+export function renderAdminAccessDenied({ error, loading }) {
+  return (
+    `<section class="panel"><h1>운영자 권한을 확인해 주세요</h1>` +
+    `<p class="access-note access-error" role="alert">` +
+    `${esc(error || '현재 관리자 권한을 확인할 수 없어 사용자 정보를 숨겼습니다.')}` +
+    `</p>` +
+    `<button class="button secondary" data-action="directory-reload" ${loading ? 'disabled' : ''}>관리자 권한 다시 확인</button>` +
+    `</section>`
+  );
+}
