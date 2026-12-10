@@ -1,51 +1,170 @@
-import {test,expect} from '@playwright/test';
-import {guardLocalPreview,startDemo,openActivity,saveActivity,returnHome,expectHome,expectNoOverflow,syntheticImage} from './helpers/local-preview.js';
-test.use({trace:'off',video:'off',screenshot:'off'});
-const activities=[['color','색으로 표현하기'],['emotion','감정 선택하기'],['photo','사진으로 표현하기'],['write','글로 표현하기'],['chat','AI와 대화하기']];
-const previewMessage='화면 미리보기입니다. 실제 로그인은 진행하지 않아요.';
+import { test, expect } from '@playwright/test';
+import {
+  guardLocalPreview,
+  startDemo,
+  openActivity,
+  saveActivity,
+  returnHome,
+  expectHome,
+  expectNoOverflow,
+  syntheticImage,
+} from './helpers/local-preview.js';
+test.use({ trace: 'off', video: 'off', screenshot: 'off' });
+const activities = [
+  ['color', '색으로 표현하기'],
+  ['emotion', '감정 선택하기'],
+  ['photo', '사진으로 표현하기'],
+  ['write', '글로 표현하기'],
+  ['chat', 'AI와 대화하기'],
+];
+const previewMessage = '화면 미리보기입니다. 실제 로그인은 진행하지 않아요.';
 
-for(const width of [360,768,1440])test('home keeps optional cards, upper navigation and keyboard access at '+width+'px',async({page})=>{
- const safety=await guardLocalPreview(page);await page.setViewportSize({width,height:1000});await startDemo(page);
- await expect(page.locator('.sidebar,.auth-intro')).toHaveCount(0);await expect(page.locator('.activity-card.is-complete')).toHaveCount(0);
- for(const [activity,label] of activities){const card=page.locator('.activity-card[data-activity="'+activity+'"]');await expect(card).toContainText(label);await expect(card).toHaveAttribute('href','#/student/'+activity);}
- for(const target of ['home','records','chat'])await expect(page.locator('.main-nav a[href="#/student/'+target+'"]')).toBeVisible();
- const worksheet=page.locator('.main-nav a[href="#/student/worksheets"]');await expect(worksheet).toBeVisible();await expect(worksheet).toHaveText('내 학습지');await expect(worksheet).toHaveAttribute('href','#/student/worksheets');await expect(worksheet).not.toHaveAttribute('aria-disabled','true');
- await expect(page.locator('.page-footer a[href="#/student/settings"]')).toBeVisible();
- const nav=await page.locator('.main-nav').boundingBox(),main=await page.locator('#main-content').boundingBox();expect(nav.y+nav.height).toBeLessThanOrEqual(main.y+1);await expectNoOverflow(page);
- const card=page.locator('[data-activity="color"]');await card.focus();await expect(card).toBeFocused();await page.keyboard.press('Enter');await expect(page).toHaveURL(/student\/color$/);
- await expect(page.locator('.color-option').first()).toBeVisible();await page.locator('[data-action="activity-home"]').focus();await page.keyboard.press('Enter');await expectHome(page);safety.assertSafe();
+for (const width of [360, 768, 1440])
+  test(
+    'home keeps optional cards, upper navigation and keyboard access at ' + width + 'px',
+    async ({ page }) => {
+      const safety = await guardLocalPreview(page);
+      await page.setViewportSize({ width, height: 1000 });
+      await startDemo(page);
+      await expect(page.locator('.sidebar,.auth-intro')).toHaveCount(0);
+      await expect(page.locator('.activity-card.is-complete')).toHaveCount(0);
+      for (const [activity, label] of activities) {
+        const card = page.locator('.activity-card[data-activity="' + activity + '"]');
+        await expect(card).toContainText(label);
+        await expect(card).toHaveAttribute('href', '#/student/' + activity);
+      }
+      for (const target of ['home', 'records', 'chat'])
+        await expect(page.locator('.main-nav a[href="#/student/' + target + '"]')).toBeVisible();
+      const worksheet = page.locator('.main-nav a[href="#/student/worksheets"]');
+      await expect(worksheet).toBeVisible();
+      await expect(worksheet).toHaveText('내 학습지');
+      await expect(worksheet).toHaveAttribute('href', '#/student/worksheets');
+      await expect(worksheet).not.toHaveAttribute('aria-disabled', 'true');
+      await expect(page.locator('.page-footer a[href="#/student/settings"]')).toBeVisible();
+      const nav = await page.locator('.main-nav').boundingBox(),
+        main = await page.locator('#main-content').boundingBox();
+      expect(nav.y + nav.height).toBeLessThanOrEqual(main.y + 1);
+      await expectNoOverflow(page);
+      const card = page.locator('[data-activity="color"]');
+      await card.focus();
+      await expect(card).toBeFocused();
+      await page.keyboard.press('Enter');
+      await expect(page).toHaveURL(/student\/color$/);
+      await expect(page.locator('.color-option').first()).toBeVisible();
+      await page.locator('[data-action="activity-home"]').focus();
+      await page.keyboard.press('Enter');
+      await expectHome(page);
+      safety.assertSafe();
+    },
+  );
+
+test('leaving a dirty activity offers stay, discard and save without inventing completion', async ({
+  page,
+}) => {
+  const safety = await guardLocalPreview(page);
+  await startDemo(page);
+  await openActivity(page, 'color');
+  const option = page.locator('.color-option').nth(1),
+    color = await option.getAttribute('data-color');
+  await option.click();
+  await returnHome(page);
+  const dialog = page.locator('#activity-leave-dialog');
+  await expect(dialog).toBeVisible();
+  await page.locator('[data-action="activity-leave-cancel"]').click();
+  await expect(page).toHaveURL(/student\/color$/);
+  await expect(page.locator('.color-option[data-color="' + color + '"]').first()).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await returnHome(page);
+  await page.locator('[data-action="activity-leave-discard"]').click();
+  await expectHome(page);
+  await expect(page.locator('.activity-card.is-complete')).toHaveCount(0);
+  await openActivity(page, 'color');
+  await expect(page.locator('.color-option[aria-pressed="true"]')).toHaveCount(0);
+  await page.locator('.color-option').nth(2).click();
+  await returnHome(page);
+  await page.locator('[data-action="activity-leave-save"]').click();
+  await expectHome(page);
+  await expect(page.locator('[data-activity="color"]')).toHaveClass(/is-complete/);
+  safety.assertSafe();
 });
 
-test('leaving a dirty activity offers stay, discard and save without inventing completion',async({page})=>{
- const safety=await guardLocalPreview(page);await startDemo(page);await openActivity(page,'color');
- const option=page.locator('.color-option').nth(1),color=await option.getAttribute('data-color');await option.click();await returnHome(page);
- const dialog=page.locator('#activity-leave-dialog');await expect(dialog).toBeVisible();await page.locator('[data-action="activity-leave-cancel"]').click();
- await expect(page).toHaveURL(/student\/color$/);await expect(page.locator('.color-option[data-color="'+color+'"]').first()).toHaveAttribute('aria-pressed','true');
- await returnHome(page);await page.locator('[data-action="activity-leave-discard"]').click();await expectHome(page);await expect(page.locator('.activity-card.is-complete')).toHaveCount(0);
- await openActivity(page,'color');await expect(page.locator('.color-option[aria-pressed="true"]')).toHaveCount(0);await page.locator('.color-option').nth(2).click();await returnHome(page);
- await page.locator('[data-action="activity-leave-save"]').click();await expectHome(page);await expect(page.locator('[data-activity="color"]')).toHaveClass(/is-complete/);safety.assertSafe();
+test('a completed color reopens for modification and later writing preserves the saved color record', async ({
+  page,
+}) => {
+  const safety = await guardLocalPreview(page);
+  await startDemo(page);
+  await openActivity(page, 'color');
+  await page.locator('.color-option').first().click();
+  await saveActivity(page);
+  const card = page.locator('[data-activity="color"]'),
+    originalHref = await card.getAttribute('href');
+  await expect(card).toHaveAttribute('href', /^#\/student\/color\/.+/);
+  await card.click();
+  await expect(page.locator('.color-option[aria-pressed="true"]')).toHaveCount(1);
+  await page.locator('.color-option').nth(1).click();
+  await saveActivity(page);
+  await expect(card).toHaveAttribute('href', originalHref);
+  await openActivity(page, 'write');
+  await page.locator('#journal-title').fill('나중에 추가한 글');
+  await page.locator('#journal-body').fill('먼저 저장한 색은 그대로 두고 내 이야기를 더했어요.');
+  await saveActivity(page);
+  await expect(card).toHaveAttribute('href', originalHref);
+  await expect(card).toHaveClass(/is-complete/);
+  await expect(page.locator('.activity-card.is-complete')).toHaveCount(2);
+  await page.locator('.main-nav a[href="#/student/records"]').click();
+  await expect(page.locator('.record-card')).toHaveCount(2);
+  safety.assertSafe();
 });
 
-test('a completed color reopens for modification and later writing preserves the saved color record',async({page})=>{
- const safety=await guardLocalPreview(page);await startDemo(page);await openActivity(page,'color');await page.locator('.color-option').first().click();await saveActivity(page);
- const card=page.locator('[data-activity="color"]'),originalHref=await card.getAttribute('href');await expect(card).toHaveAttribute('href',/^#\/student\/color\/.+/);await card.click();
- await expect(page.locator('.color-option[aria-pressed="true"]')).toHaveCount(1);await page.locator('.color-option').nth(1).click();await saveActivity(page);await expect(card).toHaveAttribute('href',originalHref);
- await openActivity(page,'write');await page.locator('#journal-title').fill('나중에 추가한 글');await page.locator('#journal-body').fill('먼저 저장한 색은 그대로 두고 내 이야기를 더했어요.');await saveActivity(page);
- await expect(card).toHaveAttribute('href',originalHref);await expect(card).toHaveClass(/is-complete/);await expect(page.locator('.activity-card.is-complete')).toHaveCount(2);
- await page.locator('.main-nav a[href="#/student/records"]').click();await expect(page.locator('.record-card')).toHaveCount(2);safety.assertSafe();
+test('an unsaved photo keeps its preview when cancelling the home confirmation', async ({
+  page,
+}) => {
+  const safety = await guardLocalPreview(page);
+  await startDemo(page);
+  await openActivity(page, 'photo');
+  await page.locator('#photo-file').setInputFiles(syntheticImage());
+  await expect(page.locator('.photo-upload img')).toBeVisible();
+  await returnHome(page);
+  await expect(page.locator('#activity-leave-dialog')).toBeVisible();
+  await page.locator('[data-action="activity-leave-cancel"]').click();
+  await expect(page.locator('.photo-upload img')).toBeVisible();
+  expect(
+    await page.evaluate(() => ({ local: localStorage.length, session: sessionStorage.length })),
+  ).toEqual({ local: 0, session: 0 });
+  await returnHome(page);
+  await page.locator('[data-action="activity-leave-discard"]').click();
+  await expectHome(page);
+  await expect(page.locator('.activity-card.is-complete')).toHaveCount(0);
+  safety.assertSafe();
 });
 
-test('an unsaved photo keeps its preview when cancelling the home confirmation',async({page})=>{
- const safety=await guardLocalPreview(page);await startDemo(page);await openActivity(page,'photo');await page.locator('#photo-file').setInputFiles(syntheticImage());await expect(page.locator('.photo-upload img')).toBeVisible();await returnHome(page);
- await expect(page.locator('#activity-leave-dialog')).toBeVisible();await page.locator('[data-action="activity-leave-cancel"]').click();await expect(page.locator('.photo-upload img')).toBeVisible();
- expect(await page.evaluate(()=>({local:localStorage.length,session:sessionStorage.length}))).toEqual({local:0,session:0});
- await returnHome(page);await page.locator('[data-action="activity-leave-discard"]').click();await expectHome(page);await expect(page.locator('.activity-card.is-complete')).toHaveCount(0);safety.assertSafe();
-});
-
-for(const width of [360,768,1440])test('login preview stays local with keyboard submission at '+width+'px',async({page})=>{
- const safety=await guardLocalPreview(page);await page.setViewportSize({width,height:1000});await page.goto('/?demo=login');
- await expect(page.locator('#login-form,.auth-intro')).toHaveCount(2);await expect(page.locator('.auth-intro')).toBeVisible();await expect(page.locator('.main-nav')).toHaveCount(0);await expectNoOverflow(page);
- const email=page.locator('#login-email'),password=page.locator('#login-password');await email.fill('preview-only@example.test');await email.focus();await page.keyboard.press('Tab');await expect(password).toBeFocused();await password.fill('LocalPreviewOnly-Example1!');await page.keyboard.press('Enter');
- await expect(page.locator('#login-preview-status')).toHaveAttribute('role','status');await expect(page.locator('#login-preview-status')).toContainText(previewMessage);await expect(page.locator('#login-form')).toBeVisible();await expect(page).toHaveURL(/\?demo=login(?:#.*)?$/);
- await page.locator('[data-action="google-login"]').click();await expect(page.locator('#login-preview-status')).toContainText(previewMessage);safety.assertSafe();
-});
+for (const width of [360, 768, 1440])
+  test(
+    'login preview stays local with keyboard submission at ' + width + 'px',
+    async ({ page }) => {
+      const safety = await guardLocalPreview(page);
+      await page.setViewportSize({ width, height: 1000 });
+      await page.goto('/?demo=login');
+      await expect(page.locator('#login-form,.auth-intro')).toHaveCount(2);
+      await expect(page.locator('.auth-intro')).toBeVisible();
+      await expect(page.locator('.main-nav')).toHaveCount(0);
+      await expectNoOverflow(page);
+      const email = page.locator('#login-email'),
+        password = page.locator('#login-password');
+      await email.fill('preview-only@example.test');
+      await email.focus();
+      await page.keyboard.press('Tab');
+      await expect(password).toBeFocused();
+      await password.fill('LocalPreviewOnly-Example1!');
+      await page.keyboard.press('Enter');
+      await expect(page.locator('#login-preview-status')).toHaveAttribute('role', 'status');
+      await expect(page.locator('#login-preview-status')).toContainText(previewMessage);
+      await expect(page.locator('#login-form')).toBeVisible();
+      await expect(page).toHaveURL(/\?demo=login(?:#.*)?$/);
+      await page.locator('[data-action="google-login"]').click();
+      await expect(page.locator('#login-preview-status')).toContainText(previewMessage);
+      safety.assertSafe();
+    },
+  );

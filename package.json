@@ -31,7 +31,9 @@
     "research:papers": "node --env-file-if-exists=.env.server.local scripts/register-research-papers.mjs",
     "local:secret": "node scripts/create-session-secret.mjs",
     "learning:papers": "node --env-file-if-exists=.env.server.local scripts/register-learning-papers.mjs",
-    "learning:verify": "node --env-file-if-exists=.env.server.local scripts/verify-learning-live.mjs"
+    "learning:verify": "node --env-file-if-exists=.env.server.local scripts/verify-learning-live.mjs",
+    "format": "prettier --write \"{src,server,netlify,api,scripts,tests}/**/*.{js,mjs}\" \"*.config.js\"",
+    "format:check": "prettier --check \"{src,server,netlify,api,scripts,tests}/**/*.{js,mjs}\" \"*.config.js\""
   },
   "engines": {
     "node": ">=22.13.0"
@@ -40,6 +42,7 @@
     "@firebase/rules-unit-testing": "^6.0.0",
     "@playwright/test": "^1.65.1",
     "firebase-tools": "^15.37.0",
+    "prettier": "3.10.2",
     "vite": "^8.4.0"
   },
   "dependencies": {

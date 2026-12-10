@@ -1,9 +1,13 @@
-import {randomUUID} from 'node:crypto';
-import OpenAI, {toFile} from 'openai';
-import {getFirebaseAdminServices, verifyFirebaseToken} from './firebase-admin.mjs';
-import {ApprovalError, requireCurrentAdmin} from './user-approval-core.mjs';
-import {ResearchError, firebaseResearchCatalog, validResearchStoreId} from './research-catalog.mjs';
-import {authorizeCorpusUpload} from './research-sources.mjs';
+import { randomUUID } from 'node:crypto';
+import OpenAI, { toFile } from 'openai';
+import { getFirebaseAdminServices, verifyFirebaseToken } from './firebase-admin.mjs';
+import { ApprovalError, requireCurrentAdmin } from './user-approval-core.mjs';
+import {
+  ResearchError,
+  firebaseResearchCatalog,
+  validResearchStoreId,
+} from './research-catalog.mjs';
+import { authorizeCorpusUpload } from './research-sources.mjs';
 
 const encodedPdfLength = bytes => 4 * Math.ceil(bytes / 3);
 const providerOrigin = 'https://api.openai.com/v1';
@@ -15,7 +19,6 @@ const actions = {
   withdraw: ['action', 'id', 'version'],
   refresh: ['action', 'id', 'version'],
 };
-
 
 const corpusNotices = {
   RESEARCH_APPROVALS_INVALID: [503, '논문 원본 승인 설정을 확인해 주세요.'],
@@ -55,17 +58,21 @@ function fail(code) {
 }
 
 function reply(status, data, headers = {}) {
-  return Response.json(data, {status, headers: {
-    'Cache-Control': 'no-store, private',
-    'Vary': 'Origin',
-    'X-Content-Type-Options': 'nosniff',
-    ...headers,
-  }});
+  return Response.json(data, {
+    status,
+    headers: {
+      'Cache-Control': 'no-store, private',
+      'Vary': 'Origin',
+      'X-Content-Type-Options': 'nosniff',
+      ...headers,
+    },
+  });
 }
 
 async function readBody(request, bodyLimit) {
   if (Number(request.headers.get('content-length')) > bodyLimit) fail('REQUEST_TOO_LARGE');
-  if (request.headers.get('content-type')?.split(';')[0].trim() !== 'application/json') fail('INVALID_REQUEST');
+  if (request.headers.get('content-type')?.split(';')[0].trim() !== 'application/json')
+    fail('INVALID_REQUEST');
 
   const reader = request.body?.getReader();
   if (!reader) fail('INVALID_REQUEST');
@@ -73,7 +80,7 @@ async function readBody(request, bodyLimit) {
   let size = 0;
   try {
     while (true) {
-      const {done, value} = await reader.read();
+      const { done, value } = await reader.read();
       if (done) break;
       size += value.byteLength;
       if (size > bodyLimit) {
@@ -82,10 +89,18 @@ async function readBody(request, bodyLimit) {
       }
       chunks.push(value);
     }
-    const body = JSON.parse(new TextDecoder('utf-8', {fatal:true}).decode(Buffer.concat(chunks)));
-    if (!body || typeof body !== 'object' || Array.isArray(body) ||
-        typeof body.action !== 'string' || !Object.hasOwn(actions, body.action) ||
-        Object.keys(body).some(key => !actions[body.action].includes(key))) fail('INVALID_REQUEST');
+    const body = JSON.parse(
+      new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks)),
+    );
+    if (
+      !body ||
+      typeof body !== 'object' ||
+      Array.isArray(body) ||
+      typeof body.action !== 'string' ||
+      !Object.hasOwn(actions, body.action) ||
+      Object.keys(body).some(key => !actions[body.action].includes(key))
+    )
+      fail('INVALID_REQUEST');
     return body;
   } catch (error) {
     if (error instanceof ResearchError) throw error;
@@ -97,7 +112,11 @@ async function readBody(request, bodyLimit) {
 
 function paperText(value, max, optional = false) {
   if (value === undefined && optional) return '';
-  if (typeof value !== 'string' || value.length > max || /[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/.test(value)) {
+  if (
+    typeof value !== 'string' ||
+    value.length > max ||
+    /[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/.test(value)
+  ) {
     fail('INVALID_PAPER');
   }
   const text = value.normalize('NFC').trim();
@@ -107,17 +126,36 @@ function paperText(value, max, optional = false) {
 
 function readPaper(raw) {
   const keys = ['title', 'authors', 'year', 'journal', 'doi', 'url', 'topic', 'claim', 'quote'];
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw) || Object.keys(raw).some(key => !keys.includes(key)) ||
-      !Array.isArray(raw.authors) || raw.authors.length < 1 || raw.authors.length > 20 || !topics.has(raw.topic) ||
-      !Number.isInteger(raw.year) || raw.year < 1000 || raw.year > new Date().getUTCFullYear() + 1) fail('INVALID_PAPER');
+  if (
+    !raw ||
+    typeof raw !== 'object' ||
+    Array.isArray(raw) ||
+    Object.keys(raw).some(key => !keys.includes(key)) ||
+    !Array.isArray(raw.authors) ||
+    raw.authors.length < 1 ||
+    raw.authors.length > 20 ||
+    !topics.has(raw.topic) ||
+    !Number.isInteger(raw.year) ||
+    raw.year < 1000 ||
+    raw.year > new Date().getUTCFullYear() + 1
+  )
+    fail('INVALID_PAPER');
 
-  const doi = paperText(raw.doi, 180, true).replace(/^https:\/\/doi\.org\//i, '').toLowerCase();
+  const doi = paperText(raw.doi, 180, true)
+    .replace(/^https:\/\/doi\.org\//i, '')
+    .toLowerCase();
   let url = paperText(raw.url, 500, true);
   if (doi && !/^10\.\d{4,9}\/[a-z0-9._;()/:+%-]+$/i.test(doi)) fail('INVALID_PAPER');
   if (url) {
     try {
       const link = new URL(url);
-      if (link.protocol !== 'https:' || link.username || link.password || !link.hostname.includes('.')) fail('INVALID_PAPER');
+      if (
+        link.protocol !== 'https:' ||
+        link.username ||
+        link.password ||
+        !link.hostname.includes('.')
+      )
+        fail('INVALID_PAPER');
       url = link.href;
       if (url.length > 500) fail('INVALID_PAPER');
     } catch {
@@ -125,31 +163,38 @@ function readPaper(raw) {
     }
   }
   if (!doi && !url) fail('INVALID_PAPER');
-  const rawQuote = typeof raw.quote === 'string' && raw.quote.length <= 400
-    ? raw.quote.replace(/[ \t\r\n]+/g, ' ')
-    : raw.quote;
+  const rawQuote =
+    typeof raw.quote === 'string' && raw.quote.length <= 400
+      ? raw.quote.replace(/[ \t\r\n]+/g, ' ')
+      : raw.quote;
   const quote = paperText(rawQuote, 400);
   if (quote.normalize('NFKC').replace(/\s+/gu, ' ').length < 12) fail('INVALID_PAPER');
 
   return {
-    title:paperText(raw.title, 240),
-    authors:raw.authors.map(author => paperText(author, 100)),
-    year:raw.year,
-    journal:paperText(raw.journal, 160),
+    title: paperText(raw.title, 240),
+    authors: raw.authors.map(author => paperText(author, 100)),
+    year: raw.year,
+    journal: paperText(raw.journal, 160),
     doi,
     url,
-    topic:raw.topic,
-    claim:paperText(raw.claim, 300),
+    topic: raw.topic,
+    claim: paperText(raw.claim, 300),
     quote,
   };
 }
 
 function readPdf(value, maxPdfBytes) {
-  if (typeof value !== 'string' || value.length > encodedPdfLength(maxPdfBytes) || value.length % 4) fail('INVALID_PDF');
+  if (typeof value !== 'string' || value.length > encodedPdfLength(maxPdfBytes) || value.length % 4)
+    fail('INVALID_PDF');
   const bytes = Buffer.from(value, 'base64');
-  if (bytes.length < 16 || bytes.length > maxPdfBytes || bytes.toString('base64') !== value ||
-      !/^%PDF-(?:1\.[0-7]|2\.0)(?:\r|\n)/.test(bytes.subarray(0, 12).toString('latin1')) ||
-      !/%%EOF[\x00\t\r\n\f ]*$/.test(bytes.subarray(-1024).toString('latin1'))) fail('INVALID_PDF');
+  if (
+    bytes.length < 16 ||
+    bytes.length > maxPdfBytes ||
+    bytes.toString('base64') !== value ||
+    !/^%PDF-(?:1\.[0-7]|2\.0)(?:\r|\n)/.test(bytes.subarray(0, 12).toString('latin1')) ||
+    !/%%EOF[\x00\t\r\n\f ]*$/.test(bytes.subarray(-1024).toString('latin1'))
+  )
+    fail('INVALID_PDF');
   return bytes;
 }
 
@@ -157,15 +202,18 @@ function fileIdentifier(value) {
   return typeof value === 'string' && /^file-[A-Za-z0-9_-]{1,150}$/.test(value);
 }
 
-export function createResearchFileProvider({apiKey, fetchImpl = (...args) => fetch(...args)}) {
-  const sdkFetch = Object.assign((url, options) => fetchImpl(url, {...options, redirect:'error'}), {Response});
+export function createResearchFileProvider({ apiKey, fetchImpl = (...args) => fetch(...args) }) {
+  const sdkFetch = Object.assign(
+    (url, options) => fetchImpl(url, { ...options, redirect: 'error' }),
+    { Response },
+  );
   const client = new OpenAI({
     apiKey,
-    baseURL:providerOrigin,
-    fetch:sdkFetch,
-    maxRetries:0,
-    timeout:10_000,
-    logLevel:'off',
+    baseURL: providerOrigin,
+    fetch: sdkFetch,
+    maxRetries: 0,
+    timeout: 10_000,
+    logLevel: 'off',
   });
 
   async function request(perform, allowMissing = false) {
@@ -182,61 +230,112 @@ export function createResearchFileProvider({apiKey, fetchImpl = (...args) => fet
   }
 
   function verifiedStatus(result, storeId, fileId, sourceKey) {
-    if (!result || result.id !== fileId || result.vector_store_id !== storeId ||
-        result.attributes?.source_key !== sourceKey ||
-        !['in_progress', 'completed', 'failed', 'cancelled'].includes(result.status)) fail('PROVIDER_UNAVAILABLE');
+    if (
+      !result ||
+      result.id !== fileId ||
+      result.vector_store_id !== storeId ||
+      result.attributes?.source_key !== sourceKey ||
+      !['in_progress', 'completed', 'failed', 'cancelled'].includes(result.status)
+    )
+      fail('PROVIDER_UNAVAILABLE');
     return result.status;
   }
 
   return {
-    async upload({pdf, sourceKey}) {
-      const file = await toFile(pdf, 'research-' + sourceKey + '.pdf', {type:'application/pdf'});
-      const result = await request(() => client.files.create({file, purpose:'assistants'}));
+    async upload({ pdf, sourceKey }) {
+      const file = await toFile(pdf, 'research-' + sourceKey + '.pdf', { type: 'application/pdf' });
+      const result = await request(() => client.files.create({ file, purpose: 'assistants' }));
       if (!fileIdentifier(result?.id)) fail('PROVIDER_UNAVAILABLE');
       return result.id;
     },
-    async attach({storeId, fileId, sourceKey}) {
+    async attach({ storeId, fileId, sourceKey }) {
       checkResource(storeId, fileId);
-      const result = await request(() => client.vectorStores.files.create(storeId, {
-        file_id:fileId, attributes:{source_key:sourceKey},
-      }));
+      const result = await request(() =>
+        client.vectorStores.files.create(storeId, {
+          file_id: fileId,
+          attributes: { source_key: sourceKey },
+        }),
+      );
       return verifiedStatus(result, storeId, fileId, sourceKey);
     },
-    async status({storeId, fileId, sourceKey}) {
+    async status({ storeId, fileId, sourceKey }) {
       checkResource(storeId, fileId);
-      const result = await request(() => client.vectorStores.files.retrieve(fileId, {vector_store_id:storeId}));
+      const result = await request(() =>
+        client.vectorStores.files.retrieve(fileId, { vector_store_id: storeId }),
+      );
       return verifiedStatus(result, storeId, fileId, sourceKey);
     },
-    async remove({storeId, fileId}) {
+    async remove({ storeId, fileId }) {
       // Uploaded files belong to this catalog operation, not to shared or user-provided IDs.
       checkResource(storeId, fileId);
       const jobs = [
-        request(() => client.vectorStores.files.delete(fileId, {vector_store_id:storeId}, {timeout:3000}), true),
-        request(() => client.files.delete(fileId, {timeout:3000}), true),
+        request(
+          () =>
+            client.vectorStores.files.delete(
+              fileId,
+              { vector_store_id: storeId },
+              { timeout: 3000 },
+            ),
+          true,
+        ),
+        request(() => client.files.delete(fileId, { timeout: 3000 }), true),
       ];
       const results = await Promise.allSettled(jobs);
-      if (results.some(result => result.status === 'rejected' || result.value !== null &&
-          (result.value?.id !== fileId || result.value?.deleted !== true))) fail('PROVIDER_UNAVAILABLE');
+      if (
+        results.some(
+          result =>
+            result.status === 'rejected' ||
+            (result.value !== null &&
+              (result.value?.id !== fileId || result.value?.deleted !== true)),
+        )
+      )
+        fail('PROVIDER_UNAVAILABLE');
     },
   };
 }
 
 function publicPaper(row) {
   const revision = row.pending || row.active;
-  const {title, authors, year, journal, doi, url, topic, claim, quote, sourceVersion, edition, licenceUrl} = revision?.paper || row.paper;
+  const {
+    title,
+    authors,
+    year,
+    journal,
+    doi,
+    url,
+    topic,
+    claim,
+    quote,
+    sourceVersion,
+    edition,
+    licenceUrl,
+  } = revision?.paper || row.paper;
   return {
-    id:row.id,
-    version:row.version,
-    state:row.state,
-    title, authors, year, journal, doi, url, topic, claim, quote,
-    cleanupPending:Boolean(row.retiredFileIds?.length),
-    ...(revision?.sha256 ? {sha256:revision.sha256, sourceVersion, edition, licenceUrl} : {}),
+    id: row.id,
+    version: row.version,
+    state: row.state,
+    title,
+    authors,
+    year,
+    journal,
+    doi,
+    url,
+    topic,
+    claim,
+    quote,
+    cleanupPending: Boolean(row.retiredFileIds?.length),
+    ...(revision?.sha256 ? { sha256: revision.sha256, sourceVersion, edition, licenceUrl } : {}),
   };
 }
 
 function readTarget(body) {
-  if (typeof body.id !== 'string' || !/^[a-zA-Z0-9-]{1,80}$/.test(body.id) ||
-      !Number.isSafeInteger(body.version) || body.version < 1) fail('INVALID_REQUEST');
+  if (
+    typeof body.id !== 'string' ||
+    !/^[a-zA-Z0-9-]{1,80}$/.test(body.id) ||
+    !Number.isSafeInteger(body.version) ||
+    body.version < 1
+  )
+    fail('INVALID_REQUEST');
 }
 
 async function getTarget(catalog, storeId, body) {
@@ -250,34 +349,43 @@ function retiredFiles(row, ...fileIds) {
   return [...new Set([...(row?.retiredFileIds || []), ...fileIds.filter(Boolean)])];
 }
 
-async function cleanupRetired({catalog, provider, storeId, row}) {
+async function cleanupRetired({ catalog, provider, storeId, row }) {
   const fileIds = row?.retiredFileIds?.slice(0, 4);
   if (!fileIds?.length) return;
-  const results = await Promise.allSettled(fileIds.map(async fileId => provider.remove({storeId, fileId})));
+  const results = await Promise.allSettled(
+    fileIds.map(async fileId => provider.remove({ storeId, fileId })),
+  );
   const removed = new Set(fileIds.filter((_, index) => results[index].status === 'fulfilled'));
   if (!removed.size) return;
   try {
     await catalog.change(storeId, row.id, row.version, current => ({
       ...current,
-      retiredFileIds:current.retiredFileIds.filter(fileId => !removed.has(fileId)),
+      retiredFileIds: current.retiredFileIds.filter(fileId => !removed.has(fileId)),
     }));
   } catch {
     // Keep retryable references if a concurrent change or connection loss interrupts cleanup bookkeeping.
   }
 }
 
-async function abandonUpload({catalog, provider, storeId, id, reserved, fileId}) {
+async function abandonUpload({ catalog, provider, storeId, id, reserved, fileId }) {
   try {
     let latest = await catalog.get(storeId, id);
     if (latest?.version === reserved.version) {
-      latest = await catalog.change(storeId, id, reserved.version, row => discardPending(row, fileId));
-    } else if (fileId && latest && latest.active?.fileId !== fileId && latest.pending?.fileId !== fileId) {
+      latest = await catalog.change(storeId, id, reserved.version, row =>
+        discardPending(row, fileId),
+      );
+    } else if (
+      fileId &&
+      latest &&
+      latest.active?.fileId !== fileId &&
+      latest.pending?.fileId !== fileId
+    ) {
       latest = await catalog.change(storeId, id, latest.version, row => ({
         ...row,
-        retiredFileIds:retiredFiles(row, fileId),
+        retiredFileIds: retiredFiles(row, fileId),
       }));
     }
-    await cleanupRetired({catalog, provider, storeId, row:latest});
+    await cleanupRetired({ catalog, provider, storeId, row: latest });
   } catch {
     // If the catalog outcome is unknown, do not delete a provider file that may still be referenced.
   }
@@ -286,31 +394,33 @@ async function abandonUpload({catalog, provider, storeId, id, reserved, fileId})
 function readyRevision(row, pending) {
   return {
     ...row,
-    state:'active',
-    active:{...pending, version:row.version + 1},
-    pending:null,
-    paper:pending.paper,
-    retiredFileIds:retiredFiles(row, row.active?.fileId),
+    state: 'active',
+    active: { ...pending, version: row.version + 1 },
+    pending: null,
+    paper: pending.paper,
+    retiredFileIds: retiredFiles(row, row.active?.fileId),
   };
 }
 
 function discardPending(row, fileId) {
   return {
     ...row,
-    state:row.active ? 'active' : 'withdrawn',
-    pending:null,
-    paper:row.active?.paper || row.paper,
-    retiredFileIds:retiredFiles(row, row.pending?.fileId, fileId),
+    state: row.active ? 'active' : 'withdrawn',
+    pending: null,
+    paper: row.active?.paper || row.paper,
+    retiredFileIds: retiredFiles(row, row.pending?.fileId, fileId),
   };
 }
 
-async function authorizeDocument({authorizeUpload, input, pdf, env}) {
+async function authorizeDocument({ authorizeUpload, input, pdf, env }) {
   if (!authorizeUpload) return null;
   try {
     const authorization = await authorizeUpload(input, pdf, env);
-    if (!/^[A-Za-z0-9-]{1,80}$/.test(authorization?.id || '') ||
-        !/^[a-f0-9]{64}$/.test(authorization?.sha256 || '') ||
-        !/^[A-Za-z0-9][A-Za-z0-9._-]{0,47}$/.test(authorization?.paper?.sourceVersion || '')) {
+    if (
+      !/^[A-Za-z0-9-]{1,80}$/.test(authorization?.id || '') ||
+      !/^[a-f0-9]{64}$/.test(authorization?.sha256 || '') ||
+      !/^[A-Za-z0-9][A-Za-z0-9._-]{0,47}$/.test(authorization?.paper?.sourceVersion || '')
+    ) {
       fail('RESEARCH_APPROVALS_INVALID');
     }
     return authorization;
@@ -329,89 +439,120 @@ function hasRevision(row, approval, exact) {
   });
 }
 
-async function beginIndexing({body, catalog, provider, storeId, checkAdmin, makeId, authorizeUpload, env, maxPdfBytes}) {
+async function beginIndexing({
+  body,
+  catalog,
+  provider,
+  storeId,
+  checkAdmin,
+  makeId,
+  authorizeUpload,
+  env,
+  maxPdfBytes,
+}) {
   if (body.rightsApproved !== true) fail('RIGHTS_REQUIRED');
   const input = readPaper(body.paper);
   const pdf = readPdf(body.pdf, maxPdfBytes);
-  const approval = await authorizeDocument({authorizeUpload, input, pdf, env});
+  const approval = await authorizeDocument({ authorizeUpload, input, pdf, env });
   const paper = approval?.paper || input;
   const replacing = body.action === 'replace';
   if (approval && replacing && body.id !== approval.id) fail('CORPUS_SOURCE_MISMATCH');
 
-  const previous = approval ? await catalog.get(storeId, approval.id)
-    : replacing ? await getTarget(catalog, storeId, body) : null;
+  const previous = approval
+    ? await catalog.get(storeId, approval.id)
+    : replacing
+      ? await getTarget(catalog, storeId, body)
+      : null;
   if (replacing && !previous) fail('PAPER_NOT_FOUND');
   if (hasRevision(previous, approval, true)) return;
   if (replacing && previous.version !== body.version) fail('VERSION_CONFLICT');
   if (hasRevision(previous, approval, false)) fail('DUPLICATE_REVISION');
-  if ((replacing && (previous.state !== 'active' || !previous.active)) || previous?.withdrawnByAdmin === true) fail('INVALID_PAPER_STATE');
+  if (
+    (replacing && (previous.state !== 'active' || !previous.active)) ||
+    previous?.withdrawnByAdmin === true
+  )
+    fail('INVALID_PAPER_STATE');
   if (previous?.retiredFileIds?.length) fail('CLEANUP_REQUIRED');
   if (!replacing && previous && previous.state !== 'withdrawn') fail('REPLACEMENT_REQUIRED');
 
   const id = approval?.id || previous?.id || makeId();
   const sourceKey = makeId();
-  const pending = {paper, sourceKey, fileId:null, ...(approval ? {sha256:approval.sha256} : {})};
+  const pending = {
+    paper,
+    sourceKey,
+    fileId: null,
+    ...(approval ? { sha256: approval.sha256 } : {}),
+  };
   await checkAdmin();
   let reserved;
   try {
     reserved = await catalog.change(storeId, id, previous?.version ?? 0, current => ({
-      state:'indexing',
-      paper:current?.active?.paper || paper,
-      active:current?.active || null,
+      state: 'indexing',
+      paper: current?.active?.paper || paper,
+      active: current?.active || null,
       pending,
-      retiredFileIds:retiredFiles(current),
+      retiredFileIds: retiredFiles(current),
     }));
   } catch (error) {
-    if (approval && error?.code === 'VERSION_CONFLICT' &&
-        hasRevision(await catalog.get(storeId, id), approval, true)) return;
+    if (
+      approval &&
+      error?.code === 'VERSION_CONFLICT' &&
+      hasRevision(await catalog.get(storeId, id), approval, true)
+    )
+      return;
     throw error;
   }
 
   let fileId = null;
   try {
     await checkAdmin();
-    const uploadedId = await provider.upload({pdf, sourceKey});
+    const uploadedId = await provider.upload({ pdf, sourceKey });
     if (!fileIdentifier(uploadedId)) fail('PROVIDER_UNAVAILABLE');
     fileId = uploadedId;
     // Save the file reference before attachment so a later withdrawal can clean up an interrupted upload.
     reserved = await catalog.change(storeId, id, reserved.version, row => ({
       ...row,
-      pending:{...row.pending, fileId},
+      pending: { ...row.pending, fileId },
     }));
     await checkAdmin();
-    const status = await provider.attach({storeId, fileId, sourceKey});
+    const status = await provider.attach({ storeId, fileId, sourceKey });
     if (['failed', 'cancelled'].includes(status)) fail('INDEX_FAILED');
     if (status !== 'in_progress' && status !== 'completed') fail('PROVIDER_UNAVAILABLE');
     await checkAdmin();
     const indexed = await catalog.change(storeId, id, reserved.version, row => {
-      const pending = {...row.pending, fileId};
-      return status === 'completed' ? readyRevision(row, pending) : {...row, pending};
+      const pending = { ...row.pending, fileId };
+      return status === 'completed' ? readyRevision(row, pending) : { ...row, pending };
     });
-    await cleanupRetired({catalog, provider, storeId, row:indexed});
+    await cleanupRetired({ catalog, provider, storeId, row: indexed });
   } catch (error) {
-    await abandonUpload({catalog, provider, storeId, id, reserved, fileId});
+    await abandonUpload({ catalog, provider, storeId, id, reserved, fileId });
     throw error;
   }
 }
 
-async function refreshIndex({row, catalog, provider, storeId, checkAdmin}) {
+async function refreshIndex({ row, catalog, provider, storeId, checkAdmin }) {
   if (row.state !== 'indexing') {
     await checkAdmin();
-    await cleanupRetired({catalog, provider, storeId, row});
+    await cleanupRetired({ catalog, provider, storeId, row });
     return;
   }
   if (!row.pending?.fileId) fail('PAPER_BUSY');
-  const status = await provider.status({storeId, fileId:row.pending.fileId, sourceKey:row.pending.sourceKey});
+  const status = await provider.status({
+    storeId,
+    fileId: row.pending.fileId,
+    sourceKey: row.pending.sourceKey,
+  });
   if (status === 'in_progress') {
     await checkAdmin();
-    await cleanupRetired({catalog, provider, storeId, row});
+    await cleanupRetired({ catalog, provider, storeId, row });
     return;
   }
   if (!['completed', 'failed', 'cancelled'].includes(status)) fail('PROVIDER_UNAVAILABLE');
   await checkAdmin();
   const updated = await catalog.change(storeId, row.id, row.version, current =>
-    status === 'completed' ? readyRevision(current, current.pending) : discardPending(current));
-  await cleanupRetired({catalog, provider, storeId, row:updated});
+    status === 'completed' ? readyRevision(current, current.pending) : discardPending(current),
+  );
+  await cleanupRetired({ catalog, provider, storeId, row: updated });
   if (status !== 'completed') fail('INDEX_FAILED');
 }
 
@@ -429,9 +570,14 @@ export function createResearchAdminHandler({
   return async request => {
     try {
       if (request.method !== 'POST') fail('METHOD_NOT_ALLOWED');
-      if (request.headers.get('origin') !== new URL(request.url).origin ||
-          request.headers.get('sec-fetch-site') === 'cross-site') fail('ADMIN_REQUIRED');
-      const token = request.headers.get('authorization')?.match(/^Bearer ([A-Za-z0-9._-]{1,6000})$/)?.[1];
+      if (
+        request.headers.get('origin') !== new URL(request.url).origin ||
+        request.headers.get('sec-fetch-site') === 'cross-site'
+      )
+        fail('ADMIN_REQUIRED');
+      const token = request.headers
+        .get('authorization')
+        ?.match(/^Bearer ([A-Za-z0-9._-]{1,6000})$/)?.[1];
       if (!token) fail('AUTH_REQUIRED');
 
       let identity;
@@ -442,9 +588,10 @@ export function createResearchAdminHandler({
       }
       const checkAdmin = async () => {
         try {
-          await requireCurrentAdmin({getUser}, identity);
+          await requireCurrentAdmin({ getUser }, identity);
         } catch (error) {
-          if (error instanceof ApprovalError || error?.code === 'auth/user-not-found') fail('ADMIN_REQUIRED');
+          if (error instanceof ApprovalError || error?.code === 'auth/user-not-found')
+            fail('ADMIN_REQUIRED');
           throw error;
         }
       };
@@ -457,44 +604,68 @@ export function createResearchAdminHandler({
       const writesEnabled = env.RESEARCH_UPLOADS_ENABLED === 'true' && configured;
       if (body.action === 'list') {
         const papers = validResearchStoreId(storeId) ? await catalog.list(storeId) : [];
-        return reply(200, {papers:papers.map(publicPaper), writesEnabled});
+        return reply(200, { papers: papers.map(publicPaper), writesEnabled });
       }
 
       if (env.RESEARCH_UPLOADS_ENABLED !== 'true') fail('WRITES_DISABLED');
       if (!configured) fail('NOT_CONFIGURED');
       if (body.action !== 'register') readTarget(body);
-      const upstream = provider || createResearchFileProvider({apiKey});
-      const context = {body, catalog, provider:upstream, storeId, checkAdmin, makeId, authorizeUpload, env, maxPdfBytes};
+      const upstream = provider || createResearchFileProvider({ apiKey });
+      const context = {
+        body,
+        catalog,
+        provider: upstream,
+        storeId,
+        checkAdmin,
+        makeId,
+        authorizeUpload,
+        env,
+        maxPdfBytes,
+      };
       if (body.action === 'register' || body.action === 'replace') await beginIndexing(context);
       else {
         const row = await getTarget(catalog, storeId, body);
         if (body.action === 'withdraw') {
           await checkAdmin();
-          const withdrawn = row.state === 'withdrawn' ? row : await catalog.change(storeId, row.id, row.version, current => ({
-            ...current, state:'withdrawn', active:null, pending:null, withdrawnByAdmin:true,
-            retiredFileIds:retiredFiles(current, current.active?.fileId, current.pending?.fileId),
-          }));
-          await cleanupRetired({catalog, provider:upstream, storeId, row:withdrawn});
+          const withdrawn =
+            row.state === 'withdrawn'
+              ? row
+              : await catalog.change(storeId, row.id, row.version, current => ({
+                  ...current,
+                  state: 'withdrawn',
+                  active: null,
+                  pending: null,
+                  withdrawnByAdmin: true,
+                  retiredFileIds: retiredFiles(
+                    current,
+                    current.active?.fileId,
+                    current.pending?.fileId,
+                  ),
+                }));
+          await cleanupRetired({ catalog, provider: upstream, storeId, row: withdrawn });
         } else {
-          await refreshIndex({...context, row});
+          await refreshIndex({ ...context, row });
         }
       }
 
       const papers = await catalog.list(storeId);
-      return reply(200, {papers:papers.map(publicPaper), writesEnabled});
+      return reply(200, { papers: papers.map(publicPaper), writesEnabled });
     } catch (error) {
-      const code = error instanceof ResearchError && Object.hasOwn(notices, error.code) ? error.code : 'SERVER_UNAVAILABLE';
+      const code =
+        error instanceof ResearchError && Object.hasOwn(notices, error.code)
+          ? error.code
+          : 'SERVER_UNAVAILABLE';
       const [status, message] = notices[code];
-      return reply(status, {error:{code, message}}, status === 405 ? {Allow:'POST'} : {});
+      return reply(status, { error: { code, message } }, status === 405 ? { Allow: 'POST' } : {});
     }
   };
 }
 
 export function researchAdminDependencies() {
   return {
-    verifyToken:verifyFirebaseToken,
-    getUser:uid => getFirebaseAdminServices().auth.getUser(uid),
-    catalog:firebaseResearchCatalog(),
-    authorizeUpload:authorizeCorpusUpload,
+    verifyToken: verifyFirebaseToken,
+    getUser: uid => getFirebaseAdminServices().auth.getUser(uid),
+    catalog: firebaseResearchCatalog(),
+    authorizeUpload: authorizeCorpusUpload,
   };
 }

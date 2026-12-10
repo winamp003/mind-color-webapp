@@ -258,6 +258,10 @@ body:has(.ui-preview) { background: var(--paper); }
 .ui-preview .admin-directory-summary dl > div,
 .ui-preview :is(.account-change-target, .account-change-comparison > div, .class-change-comparison > div) { background: #faf7f2; }
 .ui-preview .data-table thead th { color: var(--ink-soft); }
+/* Research reference: the student's own words sit under their label instead of running into it. */
+.ui-preview .research-local-context { display: grid; gap: 4px; margin: 0; padding: 12px 14px; border-radius: 12px; background: #faf7f2; }
+.ui-preview .research-local-context strong { color: var(--ink-soft); font-size: .8125rem; font-weight: 700; }
+.ui-preview .research-local-context span { color: var(--ink-body); overflow-wrap: anywhere; }
 .ui-preview :is(.record-card, .stat-card, .table-wrap, .emotion-card, .color-option) { border-color: var(--line-warm); }
 .ui-preview :is(.record-card, .stat-card) { border-radius: 16px; }
 .ui-preview .color-option.selected,

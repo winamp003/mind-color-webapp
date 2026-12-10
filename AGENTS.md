@@ -5,7 +5,7 @@
 ## 1. 지금 상태 (2026-12-10)
 
 - 운영: https://mindcolorwebapp.netlify.app. GitHub `main`에 푸시하면 Netlify가 자동으로 빌드해 운영에 배포합니다. 마지막 운영 코드는 `eafb519`(2026-12-09)입니다.
-- 로컬 미커밋 작업: UI v3 개편(학생 화면, 관리자 메뉴, 빈 학급 삭제)과 같은 날 기록 순서 수정. 로컬 검증은 끝났고 운영에는 반영하지 않았습니다. → [docs/UI_V3_REDESIGN_20261210.md](docs/UI_V3_REDESIGN_20261210.md)
+- 로컬 미커밋 작업: UI v3 개편(학생 화면, 관리자 메뉴, 빈 학급 삭제)과 같은 날 기록 순서 수정, 그리고 동작을 바꾸지 않은 코드 가독성 정리(Prettier 서식, 긴 HTML 문자열 분할). 로컬 검증은 끝났고 운영에는 반영하지 않았습니다. → [docs/UI_V3_REDESIGN_20261210.md](docs/UI_V3_REDESIGN_20261210.md), [docs/CODE_READABILITY_20261210.md](docs/CODE_READABILITY_20261210.md)
 - 진행 상태와 실제 검증 수치: [docs/WORK_STATUS.json](docs/WORK_STATUS.json)의 최신 항목.
 - Firestore Rules SHA-256 `88a250585b9e85fb3100e3034f79e7b11e79ce82033197ff39bb36b9e0daa323`: 로컬 파일과 2026-12-09 운영 readback이 같습니다.
 
@@ -28,6 +28,9 @@
 - 스타일은 `src/ui-preview.css`와 그 위에 덮는 `src/theme.css`(토큰)입니다. 글꼴은 OFL `@fontsource` 패키지로 직접 제공하며 외부 CDN을 쓰지 않습니다.
 - 화면은 `app.innerHTML`로 다시 그립니다. 입력 중 재렌더로 한글 조합이 끊기지 않도록 `inputOnly` 동기화와 composition 가드를 씁니다(학급 관리 참고). 단, UID·역할 변경, 권한 거부, 잠금은 즉시 반영합니다.
 - 사용자 입력은 `escapeHtml`로 렌더링합니다.
+- 서식은 Prettier 3.10.2(`.prettierrc.json`, `.prettierignore`)로 맞춥니다. JS를 고친 뒤 `npm run format`을 실행하고 `npm run format:check`로 확인합니다. 문서·JSON·CSS·HTML과 `server/assets`는 서식 대상이 아닙니다(승인 문서는 해시로 확인하므로 건드리지 않습니다).
+- 긴 HTML을 한 줄에 몰아 쓰지 않습니다. 태그 경계에서 나눈 짧은 템플릿을 `+`로 잇고, 긴 `${}` 식은 `${` 뒤에서 줄을 바꿔 Prettier가 조건·반복 구조를 펼치게 합니다. `scripts/readability/split-long-templates.mjs`가 이 방식으로 나눕니다. 안내 문장은 검색·교정이 쉽도록 문장 중간에서 자르지 않습니다.
+- 서식·분할만 바꾼 변경은 전후 결과가 같은지 `scripts/readability/meaning-snapshot.mjs`(이어 붙인 문자열을 다시 합쳐 구문 트리 비교)와 `scripts/readability/demo-dom-snapshot.mjs`(DEV 체험 화면 HTML 비교)로 확인합니다. 테스트가 소스 원문 일부를 잘라 읽어야 하면 고정 문자열 대신 표식 주석(예: `src/main.js`의 `// <admin-confirmation-sync>`)을 씁니다.
 - `src/firebase/client.js`·`auth.js`·`repository.js`에 설정·인증·데이터를 나눕니다. `src/domain.js`는 순수 로직입니다. 1단계 `src/store.js`는 레거시이며 다시 연결하지 않습니다. 예전 localStorage 기록을 자동으로 옮기지 않습니다.
 - Firestore 디스크 캐시는 켜지 않습니다.
 - Firebase 설정이나 키가 없으면 값을 만들거나 추측하지 않고 개인 기록 접근을 차단합니다. 서버 AI 설정이 없으면 안전한 안내만 보여 줍니다.
@@ -152,7 +155,8 @@
 
 ## 12. 검증과 보고
 
-- `npm test`(단위), `npm run test:e2e`(DEV 체험·무설정 차단 화면), `npm run test:rules`(Firestore Emulator 보안 규칙), `npm run test:firebase`(Rules + Auth/Firestore Emulator + Chrome 통합), `npm run build`.
+- `npm test`(단위), `npm run test:e2e`(DEV 체험·무설정 차단 화면), `npm run test:rules`(Firestore Emulator 보안 규칙), `npm run test:firebase`(Rules + Auth/Firestore Emulator + Chrome 통합), `npm run test:production`(빌드 결과에서 DEV 체험이 열리지 않는지), `npm run format:check`, `npm run build`.
+- Vite는 한 프로젝트에 개발 서버를 하나만 띄웁니다. `test:e2e`·`test:firebase`·`demo-dom-snapshot`은 동시에 실행하지 말고 차례로 실행합니다.
 - Rules를 바꾸면 Emulator에서 허용과 거부를 모두 검사합니다. 모킹만으로 Rules 통과라고 보고하지 않습니다.
 - 최소 검증: 비로그인 거부, 학생 간 개인 기록 격리, 역할 승격·학급 위조 차단, 미승인 교사 거부, 허용한 학생 본인 CRUD, 공유 위조 차단, 제출 사본 불변, 동의 철회, 피드백 권한.
 - UI를 바꾸면 360·768·1440px와 키보드를 확인합니다.
@@ -193,7 +197,7 @@
 ## 14. 문서 안내
 
 - 시작과 실행: [README.md](README.md)
-- 현재 상태: [docs/WORK_STATUS.json](docs/WORK_STATUS.json), 최신 인계 [docs/UI_V3_REDESIGN_20261210.md](docs/UI_V3_REDESIGN_20261210.md)
+- 현재 상태: [docs/WORK_STATUS.json](docs/WORK_STATUS.json), 최신 인계 [docs/CODE_READABILITY_20261210.md](docs/CODE_READABILITY_20261210.md), 화면 개편 [docs/UI_V3_REDESIGN_20261210.md](docs/UI_V3_REDESIGN_20261210.md)
 - 운영 배포 기록: [docs/PRODUCTION_SUBMISSION_20261209.md](docs/PRODUCTION_SUBMISSION_20261209.md), [docs/CLASS_MANAGEMENT_PRODUCTION_20261209.md](docs/CLASS_MANAGEMENT_PRODUCTION_20261209.md), [docs/CLASS_MANAGEMENT_UX_20261209.md](docs/CLASS_MANAGEMENT_UX_20261209.md)
 - 계정과 권한: [docs/STUDENT_START.md](docs/STUDENT_START.md), [docs/USER_APPROVAL.md](docs/USER_APPROVAL.md), [docs/ADMIN_BOOTSTRAP.md](docs/ADMIN_BOOTSTRAP.md), [docs/GOOGLE_LOGIN.md](docs/GOOGLE_LOGIN.md)
 - Firebase: [docs/FIREBASE_SETUP.md](docs/FIREBASE_SETUP.md), [docs/FIRESTORE_DEPLOYMENT.md](docs/FIRESTORE_DEPLOYMENT.md), [docs/FIREBASE_CONNECTION_CHECK.md](docs/FIREBASE_CONNECTION_CHECK.md)

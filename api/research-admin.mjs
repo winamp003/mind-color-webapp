@@ -1,3 +1,6 @@
-import {createResearchAdminHandler, researchAdminDependencies} from '../server/research-admin.mjs';
+import {
+  createResearchAdminHandler,
+  researchAdminDependencies,
+} from '../server/research-admin.mjs';
 
-export default {fetch:createResearchAdminHandler(researchAdminDependencies())};
+export default { fetch: createResearchAdminHandler(researchAdminDependencies()) };

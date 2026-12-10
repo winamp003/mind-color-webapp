@@ -1,0 +1,17 @@
+# Only JavaScript is formatted (see the "format" script in package.json).
+# Documents, data and assets keep their exact bytes: approved documents are checked by hash.
+node_modules/
+dist/
+output/
+test-results/
+playwright-report/
+.tools/
+.netlify/
+.vercel/
+docs/
+public/
+server/assets/
+*.md
+*.json
+*.css
+*.html

@@ -1,67 +1,123 @@
-import {getFirebaseAdminServices,verifyFirebaseToken} from './firebase-admin.mjs';
-import {verifyAccountAccess} from './account-access.mjs';
+import { getFirebaseAdminServices, verifyFirebaseToken } from './firebase-admin.mjs';
+import { verifyAccountAccess } from './account-access.mjs';
 
-const notices={
- AUTH_REQUIRED:'로그인 후 다시 시도해 주세요.',
- FORBIDDEN:'학생 본인의 개인 기록만 삭제할 수 있어요.',
- INVALID_REQUEST:'삭제할 기록을 확인해 주세요.',
- WITHDRAW_REQUIRED:'모든 학급의 공유와 제출을 먼저 철회해 주세요.',
- NOT_CONFIGURED:'기록 삭제 서버 설정을 확인해 주세요.',
- DELETE_UNAVAILABLE:'기록을 삭제하지 못했어요. 연결을 확인한 뒤 다시 시도해 주세요.',
+const notices = {
+  AUTH_REQUIRED: '로그인 후 다시 시도해 주세요.',
+  FORBIDDEN: '학생 본인의 개인 기록만 삭제할 수 있어요.',
+  INVALID_REQUEST: '삭제할 기록을 확인해 주세요.',
+  WITHDRAW_REQUIRED: '모든 학급의 공유와 제출을 먼저 철회해 주세요.',
+  NOT_CONFIGURED: '기록 삭제 서버 설정을 확인해 주세요.',
+  DELETE_UNAVAILABLE: '기록을 삭제하지 못했어요. 연결을 확인한 뒤 다시 시도해 주세요.',
 };
 
-export class RecordDeleteError extends Error{
- constructor(status,code){super(code);this.status=status;this.code=code;}
-}
-
-const fail=(status,code)=>{throw new RecordDeleteError(status,code);};
-const validRecordId=value=>typeof value==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(value);
-const json=(status,body,headers={})=>new Response(JSON.stringify(body),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store',...headers}});
-
-export function createRecordDeleteHandler({verifyToken,deleteRecord}){
- return async request=>{
-  try{
-   if(request.method!=='POST')return json(405,{error:{code:'METHOD_NOT_ALLOWED',message:'POST 요청만 사용할 수 있어요.'}},{Allow:'POST'});
-   const origin=new URL(request.url).origin;
-   if(request.headers.get('origin')!==origin||request.headers.get('sec-fetch-site')==='cross-site')fail(403,'FORBIDDEN');
-   if(!/^application\/json(?:;|$)/i.test(request.headers.get('content-type')||''))fail(400,'INVALID_REQUEST');
-   const length=Number(request.headers.get('content-length')||0);if(length>2048)fail(400,'INVALID_REQUEST');
-   const bearer=request.headers.get('authorization')?.match(/^Bearer ([A-Za-z0-9._-]{1,6000})$/);if(!bearer)fail(401,'AUTH_REQUIRED');
-   let identity;
-   try{identity=await verifyToken(bearer[1]);}catch(error){if(error?.status===503)fail(503,'NOT_CONFIGURED');fail(401,'AUTH_REQUIRED');}
-   if(!identity?.uid||identity.role!=='student')fail(403,'FORBIDDEN');
-   let body;try{body=await request.json();}catch{fail(400,'INVALID_REQUEST');}
-   if(!body||Object.keys(body).sort().join(',')!=='recordId'||!validRecordId(body.recordId))fail(400,'INVALID_REQUEST');
-   const result=await deleteRecord({uid:identity.uid,recordId:body.recordId},identity);
-   return json(200,{deleted:true,alreadyDeleted:Boolean(result?.alreadyDeleted)});
-  }catch(error){
-   const known=error instanceof RecordDeleteError?error:error?.code==='AUTH_REQUIRED'?new RecordDeleteError(401,'AUTH_REQUIRED'):error?.code==='WITHDRAW_REQUIRED'?new RecordDeleteError(409,'WITHDRAW_REQUIRED'):new RecordDeleteError(503,'DELETE_UNAVAILABLE');
-   return json(known.status,{error:{code:known.code,message:notices[known.code]||notices.DELETE_UNAVAILABLE}});
+export class RecordDeleteError extends Error {
+  constructor(status, code) {
+    super(code);
+    this.status = status;
+    this.code = code;
   }
- };
 }
 
-export function firebaseRecordDeleteDependencies({servicesFactory=getFirebaseAdminServices}={}){
- return {
-  verifyToken:token=>verifyFirebaseToken(token,{servicesFactory}),
-  async deleteRecord({uid,recordId},identity){
-   const {db}=servicesFactory();
-   const privateReference=db.doc(`privateRecords/${uid}/records/${recordId}`);
-   return db.runTransaction(async transaction=>{
-    await verifyAccountAccess(db,identity,transaction);
-    const original=await transaction.get(privateReference);
-    if(!original.exists)return {alreadyDeleted:true};
-    if(original.data()?.authorUid!==uid)fail(403,'FORBIDDEN');
-    const sharedQuery=db.collectionGroup('sharedRecords').where('recordId','==',recordId);
-    const submissionQuery=db.collectionGroup('submissions').where('recordId','==',recordId);
-    const shared=await transaction.get(sharedQuery);
-    const submissions=await transaction.get(submissionQuery);
-    const activeShare=shared.docs.some(item=>item.data()?.authorUid===uid);
-    const activeSubmission=submissions.docs.some(item=>item.data()?.authorUid===uid&&item.data()?.active===true);
-    if(activeShare||activeSubmission)fail(409,'WITHDRAW_REQUIRED');
-    transaction.delete(privateReference);
-    return {alreadyDeleted:false};
-   });
-  },
- };
+const fail = (status, code) => {
+  throw new RecordDeleteError(status, code);
+};
+const validRecordId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
+const json = (status, body, headers = {}) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
+      ...headers,
+    },
+  });
+
+export function createRecordDeleteHandler({ verifyToken, deleteRecord }) {
+  return async request => {
+    try {
+      if (request.method !== 'POST')
+        return json(
+          405,
+          { error: { code: 'METHOD_NOT_ALLOWED', message: 'POST 요청만 사용할 수 있어요.' } },
+          { Allow: 'POST' },
+        );
+      const origin = new URL(request.url).origin;
+      if (
+        request.headers.get('origin') !== origin ||
+        request.headers.get('sec-fetch-site') === 'cross-site'
+      )
+        fail(403, 'FORBIDDEN');
+      if (!/^application\/json(?:;|$)/i.test(request.headers.get('content-type') || ''))
+        fail(400, 'INVALID_REQUEST');
+      const length = Number(request.headers.get('content-length') || 0);
+      if (length > 2048) fail(400, 'INVALID_REQUEST');
+      const bearer = request.headers
+        .get('authorization')
+        ?.match(/^Bearer ([A-Za-z0-9._-]{1,6000})$/);
+      if (!bearer) fail(401, 'AUTH_REQUIRED');
+      let identity;
+      try {
+        identity = await verifyToken(bearer[1]);
+      } catch (error) {
+        if (error?.status === 503) fail(503, 'NOT_CONFIGURED');
+        fail(401, 'AUTH_REQUIRED');
+      }
+      if (!identity?.uid || identity.role !== 'student') fail(403, 'FORBIDDEN');
+      let body;
+      try {
+        body = await request.json();
+      } catch {
+        fail(400, 'INVALID_REQUEST');
+      }
+      if (
+        !body ||
+        Object.keys(body).sort().join(',') !== 'recordId' ||
+        !validRecordId(body.recordId)
+      )
+        fail(400, 'INVALID_REQUEST');
+      const result = await deleteRecord({ uid: identity.uid, recordId: body.recordId }, identity);
+      return json(200, { deleted: true, alreadyDeleted: Boolean(result?.alreadyDeleted) });
+    } catch (error) {
+      const known =
+        error instanceof RecordDeleteError
+          ? error
+          : error?.code === 'AUTH_REQUIRED'
+            ? new RecordDeleteError(401, 'AUTH_REQUIRED')
+            : error?.code === 'WITHDRAW_REQUIRED'
+              ? new RecordDeleteError(409, 'WITHDRAW_REQUIRED')
+              : new RecordDeleteError(503, 'DELETE_UNAVAILABLE');
+      return json(known.status, {
+        error: { code: known.code, message: notices[known.code] || notices.DELETE_UNAVAILABLE },
+      });
+    }
+  };
+}
+
+export function firebaseRecordDeleteDependencies({
+  servicesFactory = getFirebaseAdminServices,
+} = {}) {
+  return {
+    verifyToken: token => verifyFirebaseToken(token, { servicesFactory }),
+    async deleteRecord({ uid, recordId }, identity) {
+      const { db } = servicesFactory();
+      const privateReference = db.doc(`privateRecords/${uid}/records/${recordId}`);
+      return db.runTransaction(async transaction => {
+        await verifyAccountAccess(db, identity, transaction);
+        const original = await transaction.get(privateReference);
+        if (!original.exists) return { alreadyDeleted: true };
+        if (original.data()?.authorUid !== uid) fail(403, 'FORBIDDEN');
+        const sharedQuery = db.collectionGroup('sharedRecords').where('recordId', '==', recordId);
+        const submissionQuery = db.collectionGroup('submissions').where('recordId', '==', recordId);
+        const shared = await transaction.get(sharedQuery);
+        const submissions = await transaction.get(submissionQuery);
+        const activeShare = shared.docs.some(item => item.data()?.authorUid === uid);
+        const activeSubmission = submissions.docs.some(
+          item => item.data()?.authorUid === uid && item.data()?.active === true,
+        );
+        if (activeShare || activeSubmission) fail(409, 'WITHDRAW_REQUIRED');
+        transaction.delete(privateReference);
+        return { alreadyDeleted: false };
+      });
+    },
+  };
 }

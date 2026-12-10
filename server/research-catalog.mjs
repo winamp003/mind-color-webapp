@@ -1,5 +1,5 @@
-import {createHash} from 'node:crypto';
-import {getFirebaseAdminServices} from './firebase-admin.mjs';
+import { createHash } from 'node:crypto';
+import { getFirebaseAdminServices } from './firebase-admin.mjs';
 
 export class ResearchError extends Error {
   constructor(code) {
@@ -22,7 +22,9 @@ export function firebaseResearchCatalog(getServices = getFirebaseAdminServices) 
   }
 
   async function list(storeId) {
-    const snapshot = await collection(storeId).limit(maxCatalogSize + 1).get();
+    const snapshot = await collection(storeId)
+      .limit(maxCatalogSize + 1)
+      .get();
     if (snapshot.size > maxCatalogSize) throw new ResearchError('CATALOG_LIMIT');
     return snapshot.docs.map(document => document.data());
   }
@@ -44,7 +46,7 @@ export function firebaseResearchCatalog(getServices = getFirebaseAdminServices) 
           const counted = await tx.get(papers.limit(maxCatalogSize));
           if (counted.size >= maxCatalogSize) throw new ResearchError('CATALOG_LIMIT');
         }
-        const next = {...transform(current), id, version:version + 1};
+        const next = { ...transform(current), id, version: version + 1 };
         tx.set(reference, next);
         return next;
       });
@@ -54,14 +56,16 @@ export function firebaseResearchCatalog(getServices = getFirebaseAdminServices) 
       return papers.flatMap(row => {
         const revision = row.state === 'withdrawn' ? null : row.active;
         if (!revision) return [];
-        return [{
-          ...revision.paper,
-          id:row.id,
-          version:revision.version,
-          fileId:revision.fileId,
-          sourceKey:revision.sourceKey,
-          ...(revision.sha256 ? {sha256:revision.sha256} : {}),
-        }];
+        return [
+          {
+            ...revision.paper,
+            id: row.id,
+            version: revision.version,
+            fileId: revision.fileId,
+            sourceKey: revision.sourceKey,
+            ...(revision.sha256 ? { sha256: revision.sha256 } : {}),
+          },
+        ];
       });
     },
   };

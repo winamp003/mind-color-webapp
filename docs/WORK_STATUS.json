@@ -1,7 +1,7 @@
 {
-  "stage": "ui-v3-redesign-completed-local",
+  "stage": "code-readability-completed-local",
   "developmentStatus": "production-published-real-ai-e2e-verified",
-  "currentTask": "README·AGENTS.md 정리 완료",
+  "currentTask": "src/main.js 분할 계획 수립(승인 대기, 코드 변경 없음)",
   "f1Progress": {
     "beforeBackup": "mind-color-f1-ai-quality-before-20261205-091502-903-KST-6ef6b2",
     "authorization": {
@@ -208,7 +208,7 @@
     "전체 통합 선행 실행에서 이전 Rules 검사가 남긴 가상 관리자 예약 문서 때문에 새 작업이 HTTP 409로 차단됐다. demo-mind-color의 예약 문서와 마지막 Rules fixture 구성을 대조했다. 기록은 test-results/admin-2b/firebase-20261203T234258Z/summary.json이다.",
     "교차 경합 보강과 겹친 이전 통합 실행에서 공유·제출·피드백·삭제 브라우저 시나리오가 제한 시간에 도달했다. 실행 중 코드가 달라져 현재 코드의 검증 증거로 사용하지 않는다. 기록은 test-results/admin-2b/firebase-20261203T234928Z/summary.json이다."
   ],
-  "nextTask": "코드 가독성 개선(핵심 파일부터). 운영 배포·Commit·Push는 별도 승인 후.",
+  "nextTask": "docs/MAIN_JS_SPLIT_PLAN_20261210.md 승인 뒤 0단계(안전망 테스트)부터. 시작 전 현재 작업 로컬 커밋 여부는 사용자 결정(커밋은 별도 승인).",
   "applicationRegression": {
     "previous765": "preserved; not rerun",
     "thisTaskUnit": 38,
@@ -1306,7 +1306,7 @@
       "priorCompletedBackupRetained": true
     }
   },
-  "updatedAt": "2026-12-09T21:45:59.854Z",
+  "updatedAt": "2026-12-10T00:25:25.532Z",
   "releaseReadiness": {
     "status": "conditional-go",
     "reviewCompletedAt": "2026-12-05T10:52:52.982Z",
@@ -4170,5 +4170,180 @@
     "codeChanges": 0,
     "commitPushDeploy": false,
     "updatedAt": "2026-12-09T21:45:59.854Z"
+  },
+  "codeReadability": {
+    "date": "2026-12-10",
+    "report": "docs/CODE_READABILITY_20261210.md",
+    "status": "completed-local",
+    "scope": [
+      "Phase A: Prettier 3.10.2 (exact devDependency), .prettierrc.json, .prettierignore; npm run format / format:check. 231 JS/MJS files in src, server, netlify, api, scripts, tests and root *.config.js. Docs, JSON, CSS, HTML, public/ and server/assets/ excluded.",
+      "Phase B: scripts/readability/split-long-templates.mjs split long untagged templates and quoted HTML strings in src at tag boundaries into + chains of short literals, added a line break after \"${\" for long interpolations so Prettier lays them out; 21 src files, 282 rewrites. Prose, tagged templates, keys, import sources and everything outside src left as is.",
+      "src/main.js gained marker comments around the admin confirmation sync block; tests/class-management-client.test.js reads that block between the markers instead of a fixed source string (same assertions, plus a single-pair and contents check).",
+      "New verification tools: scripts/readability/meaning-snapshot.mjs (oxc syntax tree hash after folding + chains) and scripts/readability/demo-dom-snapshot.mjs (DEV demo #app HTML, fixed clock, external/API requests blocked).",
+      "Backup tool: scripts/lib/workspace-backup.mjs root allowlist now includes exactly .prettierrc.json and .prettierignore (dotfiles are otherwise excluded, so the two in-progress backups lack them); tests/workspace-backup.test.js checks those two names are included while .env*, look-alike names and nested copies stay excluded."
+    ],
+    "metrics": {
+      "measuredIn": "characters per line",
+      "src": {
+        "before": {
+          "lines": 4317,
+          "over100": 1158,
+          "over200": 346,
+          "over500": 80,
+          "longest": 4286
+        },
+        "afterPrettier": {
+          "lines": 11965,
+          "over100": 265,
+          "over200": 143,
+          "over500": 64,
+          "longest": 3597
+        },
+        "afterSplit": {
+          "lines": 14654,
+          "over100": 253,
+          "over200": 8,
+          "over500": 0,
+          "longest": 284
+        }
+      },
+      "serverNetlifyApiScriptsTests": {
+        "before": {
+          "lines": 15613,
+          "over100": 5109,
+          "over200": 1524,
+          "over500": 171,
+          "longest": 3038
+        },
+        "afterPrettier": {
+          "lines": 47404,
+          "over100": 558,
+          "over200": 26,
+          "over500": 7,
+          "longest": 2766
+        }
+      }
+    },
+    "meaningChecks": {
+      "phaseAAst": "oxc syntax tree hash without positions, quotes or comments: 231 files compared, 0 changed (baseline taken after the marker/test adjustment)",
+      "phaseBFolded": "meaning-snapshot: 1,545 + chains folded, 231 files compared, 0 changed",
+      "preTaskToNow": "folded comparison from the pre-task backup: only tests/class-management-client.test.js differs (intentional marker change)",
+      "checkerSelfTest": "equal for same-meaning rewrites; different for a text change, ${x} -> + x, and a tagged template raw change",
+      "demoDom": "demo-dom-snapshot: 50 DEV demo screens (25 each at 1440px and 360px, 20 distinct HTML strings, 285,220 chars) identical before and after Phase B; page errors 0; blocked external/API requests 0; baseline captured twice first to confirm it repeats (fixed clock)",
+      "repoToolReplay": "repo split-long-templates.mjs applied to the Phase A backup copy + Prettier reproduced current src byte-for-byte (56 files); a second split + format run changes nothing"
+    },
+    "validation": {
+      "afterPrettier": {
+        "unitPassed": 614,
+        "unitFailed": 0,
+        "e2ePassed": 44,
+        "rulesPassed": 41,
+        "emulatorPassed": 162,
+        "productionGatePassed": 1,
+        "formatCheck": true,
+        "buildPassed": true
+      },
+      "afterSplit": {
+        "unitPassed": 614,
+        "unitFailed": 0,
+        "e2ePassed": 44,
+        "rulesPassed": 41,
+        "emulatorPassed": 162,
+        "productionGatePassed": 1,
+        "formatCheck": true,
+        "buildPassed": true
+      },
+      "rulesSha256": "88a250585b9e85fb3100e3034f79e7b11e79ce82033197ff39bb36b9e0daa323",
+      "rulesAndIndexesUnchanged": true,
+      "backupToolTests": {
+        "command": "node --test tests/workspace-backup.test.js (not in npm test list)",
+        "passed": 16,
+        "failed": 0
+      }
+    },
+    "failures": [
+      {
+        "what": "test:e2e started while test:firebase was running",
+        "cause": "Vite command lock allows one dev server per project (VITE command-lock on port 5174)",
+        "codeDefect": false,
+        "resolution": "rerun after test:firebase finished: 44 passed"
+      },
+      {
+        "what": "first demo DOM baseline differed between two captures",
+        "cause": "demo creation timestamps (current time) and first-load timing",
+        "codeDefect": false,
+        "resolution": "fixed clock and wait for #app content; two captures then identical"
+      }
+    ],
+    "backups": {
+      "before": "C:/Dev/mind-color-backups/mind-color-readability-before-20261210-065123-281-KST-369459",
+      "inProgressAfterPrettier": "C:/Dev/mind-color-backups/mind-color-readability-prettier-in-progress-20261210-070337-350-KST-5cfc65 (295 files, verified)",
+      "inProgressAfterSplit": "C:/Dev/mind-color-backups/mind-color-readability-split-in-progress-20261210-082535-770-KST-6471e5 (295 files, verified)",
+      "completed": "reported after this file was saved (the completed backup contains this file)",
+      "note": "The before and in-progress backups do not contain .prettierrc.json and .prettierignore (excluded as dotfiles before the allowlist change)."
+    },
+    "notVerified": [
+      "Production site and deployed functions (not deployed).",
+      "Real OpenAI calls (none made; mock responses only).",
+      "Screens reachable only with Firebase (class and account management, research admin) were compared through the Emulator integration tests and the syntax tree check, not by a DOM snapshot."
+    ],
+    "notes": [
+      "Source SHA-256 values in earlier live verification reports (e.g. docs/F1_AI_QUALITY_RESULT_20261205.json) refer to pre-format files.",
+      "Vite allows one dev server per project: run test:e2e, test:firebase and demo-dom-snapshot one after another."
+    ],
+    "realAccountChanges": 0,
+    "openAiCalls": 0,
+    "rulesChanges": 0,
+    "indexChanges": 0,
+    "commitPushDeploy": false,
+    "updatedAt": "2026-12-09T23:37:45.285Z"
+  },
+  "mainJsSplitPlan": {
+    "date": "2026-12-10",
+    "status": "planned-awaiting-approval",
+    "plan": "docs/MAIN_JS_SPLIT_PLAN_20261210.md",
+    "codeChanges": 0,
+    "findings": [
+      "src/main.js 1,975 lines; 43 top-level let variables with 534 references (152 writes); no local shadowing; 41 functions; 13 top-level listeners.",
+      "Actions finish-without-record and skip-assist are handled but no view renders them (to be proposed separately after the split).",
+      "Behaviors without integration tests: beforeunload prompt, record search/filter, teacher search/filter, privacy notice dismiss, custom color/emotion/clear color, review-edit, cross-tab AI consent (storage)."
+    ],
+    "stages": [
+      "0 safety net tests and checks",
+      "1 pure extractions",
+      "2 single state object (scope-aware rename)",
+      "3a-3f split by role/feature",
+      "4 docs and completed backup"
+    ],
+    "commitPushDeploy": false,
+    "updatedAt": "2026-12-10T00:00:06.299Z"
+  },
+  "researchLocalContextFix": {
+    "date": "2026-12-10",
+    "status": "completed-local",
+    "report": "docs/UI_V3_REDESIGN_20261210.md",
+    "problem": "Research reference panel showed the label and the student text run together (e.g. \"...의미햇살 노랑\"); no style existed for .research-local-context. Pre-existing, also in production.",
+    "change": "src/theme.css: .research-local-context grid with the label (small, --ink-soft) above the student text. No HTML or behavior change.",
+    "validation": {
+      "widthsChecked": [
+        1440,
+        768,
+        360
+      ],
+      "separateLines": true,
+      "horizontalOverflow": false,
+      "innerTextHasLineBreak": true,
+      "unitPassed": 614,
+      "e2ePassed": 44,
+      "rulesPassed": 41,
+      "emulatorPassed": 162,
+      "productionGatePassed": 1,
+      "formatCheck": true,
+      "buildPassed": true,
+      "rulesSha256Unchanged": true
+    },
+    "screenshots": "output/screenshots-20261210 (synthetic demo data only, not in Git or backups)",
+    "commitPushDeploy": false,
+    "updatedAt": "2026-12-10T00:25:25.532Z"
   }
 }

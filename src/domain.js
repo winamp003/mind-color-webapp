@@ -1,4 +1,4 @@
-import {dateKey} from './data.js';
+import { dateKey } from './data.js';
 
 // Firestore's existing required fields need a storage value for each omitted input.
 const OMITTED = '\uE000mind-color:omitted';
@@ -6,22 +6,35 @@ const OMITTED_COLOR = '\uE000mind-color:no-color';
 const COLOR_PLACEHOLDER = '#E9ECE7';
 const isHexColor = value => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
 const reserved = value => value === OMITTED || value === OMITTED_COLOR;
-const text = value => typeof value === 'string' ? value.trim() : '';
+const text = value => (typeof value === 'string' ? value.trim() : '');
 const actualText = value => !!text(value) && !reserved(text(value));
 
 export const canTeacherRead = record => Boolean(record && (record.shared || record.submitted));
 
 export function newDraft() {
-  return {id:'',date:dateKey(),title:'',body:'',color:'',colorName:'',emotions:[],photo:'',photoName:'',shared:false,submitted:false};
+  return {
+    id: '',
+    date: dateKey(),
+    title: '',
+    body: '',
+    color: '',
+    colorName: '',
+    emotions: [],
+    photo: '',
+    photoName: '',
+    shared: false,
+    submitted: false,
+  };
 }
 
 export function hasPersistentContent(record) {
-  return Boolean(record && (
-    isHexColor(record.color) && text(record.colorName) !== OMITTED_COLOR ||
-    Array.isArray(record.emotions) && record.emotions.some(actualText) ||
-    actualText(record.title) ||
-    actualText(record.body)
-  ));
+  return Boolean(
+    record &&
+    ((isHexColor(record.color) && text(record.colorName) !== OMITTED_COLOR) ||
+      (Array.isArray(record.emotions) && record.emotions.some(actualText)) ||
+      actualText(record.title) ||
+      actualText(record.body)),
+  );
 }
 
 export function hasRecordContent(record) {
@@ -29,22 +42,29 @@ export function hasRecordContent(record) {
 }
 
 function optionalTextValid(value, limit) {
-  return value === undefined ||
-    typeof value === 'string' && value.length <= limit && !reserved(value.trim());
+  return (
+    value === undefined ||
+    (typeof value === 'string' && value.length <= limit && !reserved(value.trim()))
+  );
 }
 
 export function validateDraft(draft) {
   if (!draft) return '기록할 내용을 담아 주세요.';
-  if (draft.color !== undefined && draft.color !== '' && !isHexColor(draft.color)) return '선택한 색을 확인해 주세요.';
+  if (draft.color !== undefined && draft.color !== '' && !isHexColor(draft.color))
+    return '선택한 색을 확인해 주세요.';
   if (!optionalTextValid(draft.colorName, 30)) return '색 이름은 30자 이내로 적어 주세요.';
-  if (draft.emotions !== undefined && (!Array.isArray(draft.emotions) ||
+  if (
+    draft.emotions !== undefined &&
+    (!Array.isArray(draft.emotions) ||
       draft.emotions.length > 7 ||
-      draft.emotions.some(value => !actualText(value) || value.length > 30))) {
+      draft.emotions.some(value => !actualText(value) || value.length > 30))
+  ) {
     return '감정은 하나당 30자 이내로 최대 일곱 개까지 적어 주세요.';
   }
   if (!optionalTextValid(draft.title, 80)) return '기록의 제목은 80자 이내로 적어 주세요.';
   if (!optionalTextValid(draft.body, 2000)) return '오늘의 이야기는 2,000자 이내로 적어 주세요.';
-  if (typeof draft.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(draft.date)) return '기록 날짜를 확인해 주세요.';
+  if (typeof draft.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(draft.date))
+    return '기록 날짜를 확인해 주세요.';
   if (!hasRecordContent(draft)) return '색, 감정, 사진, 글 중 한 가지를 담아 주세요.';
   return '';
 }
@@ -52,7 +72,8 @@ export function validateDraft(draft) {
 export function encodeRecordContent(draft) {
   const error = validateDraft(draft);
   if (error) throw Error(error);
-  if (!hasPersistentContent(draft)) throw Error('사진만 담은 기록은 현재 탭에서만 보관할 수 있어요.');
+  if (!hasPersistentContent(draft))
+    throw Error('사진만 담은 기록은 현재 탭에서만 보관할 수 있어요.');
   const emotions = (draft.emotions || []).map(text);
   const hasColor = isHexColor(draft.color);
   return {

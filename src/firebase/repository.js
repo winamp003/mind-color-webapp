@@ -1,272 +1,780 @@
-import {collection,doc,getDocFromServer,getDocsFromServer,onSnapshot,query,where,writeBatch,serverTimestamp,setDoc,disableNetwork,enableNetwork} from 'firebase/firestore';
-import {encodeRecordContent,decodeRecordContent,compareRecordsNewestFirst} from '../domain.js';
-const blankAssignment=()=>({id:'',title:'등록된 수행평가가 없어요',description:'승인된 학급에 활동이 등록되면 제출할 수 있어요.',dueDate:''});
-const fields=['title','body','color','colorName','emotions','date'];
-const contentOf=value=>Object.fromEntries(fields.map(key=>[key,value[key]]));
-export function createFirebaseRepository({db,uid,role,onChange=()=>{},onError=()=>{}}){
- if(!db||!uid||!['student','teacher','admin'].includes(role))throw Error('인증된 사용자 정보가 필요합니다.');
- let stopped=false,classVersion=0,selectedClass='',selectedClassName='',selectedClassActive=false,profile={displayName:''},classList=[],roster=[],currentAssignment=blankAssignment();
- let originals=new Map(),shared=new Map(),submissions=new Map(),activities=new Map(),feedbacks=new Map();
- let selectedEpoch=0,classOperational=true,enrollmentStarted=false;
- const teacherQuery=reference=>selectedEpoch>0?query(reference,where('teacherEpoch','==',selectedEpoch)):reference;
- const rootUnsubs=new Set(),classUnsubs=new Set(),feedbackUnsubs=new Map();
- const sharedTarget=record=>({id:`shared_${record.recordId}`,targetType:'shared',recordId:record.recordId,activityId:'',studentUid:record.authorUid});
- const escapeId=value=>String(value).replace(/%/g,'%25').replace(/\|/g,'%7C');
- const submissionTarget=record=>({id:`submission-v2_${escapeId(record.activityId)}|${escapeId(record.recordId)}`,legacyId:`submission_${record.activityId}_${record.recordId}`,targetType:'submission',recordId:record.recordId,activityId:record.activityId,studentUid:record.authorUid});
- const matchesTarget=(data,target)=>data&&data.targetType===target.targetType&&data.recordId===target.recordId&&data.activityId===target.activityId&&data.studentUid===target.studentUid;
- async function readFeedback(target,classId){
-  for(const id of [target.id,target.legacyId].filter(Boolean)){
-   try{const ref=doc(db,'classes',classId,'feedback',id),snapshot=await getDocFromServer(ref);if(snapshot.exists()&&matchesTarget(snapshot.data(),target))return {ref,data:snapshot.data()};}
-   catch(error){if(error.code!=='permission-denied')throw error;}
-  }
-  return {ref:doc(db,'classes',classId,'feedback',target.id),data:null};
- }
- const notify=()=>{if(!stopped)onChange();};
- const report=error=>{if(!stopped)onError(error);};
- function stopGroup(group){for(const unsubscribe of group)unsubscribe();group.clear();}
- function stopFeedback(){for(const unsubscribe of feedbackUnsubs.values())unsubscribe();feedbackUnsubs.clear();feedbacks.clear();}
- function clearClass(){classVersion++;stopGroup(classUnsubs);stopFeedback();selectedClass='';selectedClassName='';selectedClassActive=false;selectedEpoch=0;classOperational=true;roster=[];shared.clear();submissions.clear();activities.clear();currentAssignment=blankAssignment();}
- function watch(target,apply,group,version=null,sensitive=false){
-  const ready=new Promise((resolve,reject)=>{
-   let initialized=false;
-   const unsubscribe=onSnapshot(target,{includeMetadataChanges:true},snapshot=>{
-    if(stopped||(version!==null&&version!==classVersion))return;
-    if(snapshot.metadata.fromCache){if(role==='teacher'&&sensitive)apply(null);return;}
-    apply(snapshot);if(!initialized){initialized=true;resolve();}
-   },error=>{
-    if(stopped||(version!==null&&version!==classVersion))return;
-    apply(null);report(error);if(!initialized){initialized=true;reject(error);}
-   });
-   group.add(unsubscribe);
+import {
+  collection,
+  doc,
+  getDocFromServer,
+  getDocsFromServer,
+  onSnapshot,
+  query,
+  where,
+  writeBatch,
+  serverTimestamp,
+  setDoc,
+  disableNetwork,
+  enableNetwork,
+} from 'firebase/firestore';
+import { encodeRecordContent, decodeRecordContent, compareRecordsNewestFirst } from '../domain.js';
+const blankAssignment = () => ({
+  id: '',
+  title: '등록된 수행평가가 없어요',
+  description: '승인된 학급에 활동이 등록되면 제출할 수 있어요.',
+  dueDate: '',
+});
+const fields = ['title', 'body', 'color', 'colorName', 'emotions', 'date'];
+const contentOf = value => Object.fromEntries(fields.map(key => [key, value[key]]));
+export function createFirebaseRepository({
+  db,
+  uid,
+  role,
+  onChange = () => {},
+  onError = () => {},
+}) {
+  if (!db || !uid || !['student', 'teacher', 'admin'].includes(role))
+    throw Error('인증된 사용자 정보가 필요합니다.');
+  let stopped = false,
+    classVersion = 0,
+    selectedClass = '',
+    selectedClassName = '',
+    selectedClassActive = false,
+    profile = { displayName: '' },
+    classList = [],
+    roster = [],
+    currentAssignment = blankAssignment();
+  let originals = new Map(),
+    shared = new Map(),
+    submissions = new Map(),
+    activities = new Map(),
+    feedbacks = new Map();
+  let selectedEpoch = 0,
+    classOperational = true,
+    enrollmentStarted = false;
+  const teacherQuery = reference =>
+    selectedEpoch > 0 ? query(reference, where('teacherEpoch', '==', selectedEpoch)) : reference;
+  const rootUnsubs = new Set(),
+    classUnsubs = new Set(),
+    feedbackUnsubs = new Map();
+  const sharedTarget = record => ({
+    id: `shared_${record.recordId}`,
+    targetType: 'shared',
+    recordId: record.recordId,
+    activityId: '',
+    studentUid: record.authorUid,
   });
-  ready.catch(()=>{});return ready;
- }
- function syncFeedback(){
-  if(!selectedClass||stopped)return;
-  const targets=[...shared.values()].map(sharedTarget).concat([...submissions.values()].filter(record=>record.active).map(submissionTarget));
-  const wanted=new Map(targets.map(target=>[target.id,target]));
-  for(const [id,unsubscribe] of feedbackUnsubs){if(!wanted.has(id)){unsubscribe();feedbackUnsubs.delete(id);feedbacks.delete(id);}}
-  const version=classVersion;
-  for(const target of wanted.values()){
-   if(feedbackUnsubs.has(target.id))continue;
-   const variants=new Map();
-   const apply=()=>{if(stopped||version!==classVersion)return;const value=variants.get(target.id)||variants.get(target.legacyId);if(value)feedbacks.set(target.id,value);else feedbacks.delete(target.id);notify();};
-   const unsubscribers=[target.id,target.legacyId].filter(Boolean).map(id=>onSnapshot(doc(db,'classes',selectedClass,'feedback',id),{includeMetadataChanges:true},snapshot=>{
-    if(stopped||version!==classVersion||snapshot.metadata.fromCache)return;
-    const data=snapshot.exists()?snapshot.data():null;if(matchesTarget(data,target))variants.set(id,data);else variants.delete(id);apply();
-   },error=>{variants.delete(id);apply();if(error.code!=='permission-denied')report(error);}));
-   feedbackUnsubs.set(target.id,()=>unsubscribers.forEach(unsubscribe=>unsubscribe()));
+  const escapeId = value => String(value).replace(/%/g, '%25').replace(/\|/g, '%7C');
+  const submissionTarget = record => ({
+    id: `submission-v2_${escapeId(record.activityId)}|${escapeId(record.recordId)}`,
+    legacyId: `submission_${record.activityId}_${record.recordId}`,
+    targetType: 'submission',
+    recordId: record.recordId,
+    activityId: record.activityId,
+    studentUid: record.authorUid,
+  });
+  const matchesTarget = (data, target) =>
+    data &&
+    data.targetType === target.targetType &&
+    data.recordId === target.recordId &&
+    data.activityId === target.activityId &&
+    data.studentUid === target.studentUid;
+  async function readFeedback(target, classId) {
+    for (const id of [target.id, target.legacyId].filter(Boolean)) {
+      try {
+        const ref = doc(db, 'classes', classId, 'feedback', id),
+          snapshot = await getDocFromServer(ref);
+        if (snapshot.exists() && matchesTarget(snapshot.data(), target))
+          return { ref, data: snapshot.data() };
+      } catch (error) {
+        if (error.code !== 'permission-denied') throw error;
+      }
+    }
+    return { ref: doc(db, 'classes', classId, 'feedback', target.id), data: null };
   }
- }
- function changed(){syncFeedback();notify();}
- function studentView(record){
-   const copies=[...submissions.values()].filter(item=>item.recordId===record.id&&item.active);
-   const share=shared.get(record.id),messages=[];
-   if(share){const feedback=feedbacks.get(sharedTarget(share).id);if(feedback?.text)messages.push(feedback.text);}
-   for(const copy of copies){const feedback=feedbacks.get(submissionTarget(copy).id);if(feedback?.text)messages.push(`[수행평가] ${feedback.text}`);}
-  const currentShare=Boolean(share)&&(share.teacherEpoch||0)===selectedEpoch;
-  const currentSubmission=copies.some(copy=>(copy.teacherEpoch||0)===selectedEpoch);
-  return {...decodeRecordContent(record),studentId:uid,photo:'',photoName:'',shared:Boolean(share),submitted:copies.length>0,sharedForCurrentTeacher:currentShare,submittedForCurrentTeacher:currentSubmission,needsTeacherConsent:(Boolean(share)||copies.length>0)&&!currentShare&&!currentSubmission,feedback:messages.join('\n\n'),submissionSnapshots:copies.map(decodeRecordContent)};
- }
- function studentViews(){
-  // Same-day records come newest first, so the home cards open the record the student just saved.
-  return [...originals.values()].map(studentView).sort(compareRecordsNewestFirst);
- }
- function teacherViews(){
-  if(globalThis.navigator?.onLine===false)return [];
-  const make=(record,type)=>{const target=type==='shared'?sharedTarget(record):submissionTarget(record);const feedback=feedbacks.get(target.id);return {...decodeRecordContent(record),id:type==='shared'?`shared:${record.recordId}`:`submission:${encodeURIComponent(record.activityId)}:${encodeURIComponent(record.recordId)}`,sourceId:record.recordId,sourceType:type,activityId:record.activityId||'',studentId:record.authorUid,photo:'',photoName:'',shared:type==='shared',submitted:type==='submission',feedback:feedback?.text||'',feedbackAuthorUid:feedback?.authorUid||'',feedbackEditable:!feedback||feedback.authorUid===uid};};
-  return [...shared.values()].map(record=>make(record,'shared')).concat([...submissions.values()].filter(record=>record.active).map(record=>make(record,'submission'))).map(record=>({...record,id:selectedEpoch>0?record.id+':epoch:'+selectedEpoch:record.id})).sort((a,b)=>b.date.localeCompare(a.date));
- }
- function views(){return role==='student'?studentViews():role==='teacher'?teacherViews():[];}
- const ownQuery=reference=>role==='student'?query(reference,where('authorUid','==',uid)):teacherQuery(reference);
- function fillMap(snapshot){return new Map((snapshot?.docs||[]).map(item=>[item.id,{...item.data(),id:item.id}]));}
- async function loadClass(id){
-  clearClass();notify();if(!id)return;
-  const enrollment=classList.find(item=>item.id===id&&(item.status==='active'||role==='student'&&item.status==='inactive'));
-  if(!enrollment)throw Error('승인된 학급만 선택할 수 있습니다.');
-  const version=classVersion;
-  const member=await getDocFromServer(doc(db,'classes',id,'members',uid));
-  if(stopped||version!==classVersion)return;
-  selectedClassActive=member.exists()&&member.data().status==='active'&&member.data().role===role&&enrollment.status==='active';
-  if(role==='teacher'&&!selectedClassActive)throw Error('학급 배정이 승인되지 않았습니다. 관리자에게 문의해 주세요.');
-  const classDocument=await getDocFromServer(doc(db,'classes',id));
-  if(stopped||version!==classVersion)return;
-  selectedClass=id;selectedClassName=classDocument.data()?.name||enrollment.className||id;
-  selectedEpoch=classDocument.data()?.consentEpoch||0;
-  classOperational=(classDocument.data()?.status||'active')==='active';
-  selectedClassActive=selectedClassActive&&classOperational;
-  if(role==='teacher'&&!classOperational){clearClass();notify();return;}
-  const classReady=watch(doc(db,'classes',id),snapshot=>{
-   if(!snapshot?.exists()){clearClass();notify();return;}
-   const value=snapshot.data();
-   if((value.consentEpoch||0)!==selectedEpoch||(value.status||'active')!==(classOperational?'active':'inactive')){
-    clearClass();notify();
-    void loadClass(id).catch(report);
-   }else{selectedClassName=value.name||enrollment.className||id;notify();}
-  },classUnsubs,version);
-  const membershipReady=watch(doc(db,'classes',id,'members',uid),snapshot=>{
-   const active=Boolean(snapshot?.exists()&&snapshot.data().status==='active'&&snapshot.data().role===role);
-   if(role==='teacher'&&!active){clearClass();notify();report(Error('학급 접근 권한이 변경되었습니다. 관리자에게 배정을 확인해 주세요.'));}
-   else{selectedClassActive=active&&enrollment.status==='active'&&classOperational;notify();}
-  },classUnsubs,version);
-  const sharedReady=watch(ownQuery(collection(db,'classes',id,'sharedRecords')),snapshot=>{shared=fillMap(snapshot);changed();},classUnsubs,version,true);
-  const rosterReady=role==='teacher'?watch(query(collection(db,'classes',id,'members'),where('role','==','student'),where('status','==','active')),snapshot=>{roster=(snapshot?.docs||[]).map((item,index)=>({id:item.id,name:item.data().displayName||'학생',number:item.data().number||index+1}));notify();},classUnsubs,version,true):Promise.resolve();
-  const activitiesSnapshot=await getDocsFromServer(collection(db,'classes',id,'activities'));
-  if(stopped||version!==classVersion)return;
-  activities=fillMap(activitiesSnapshot);
-  const ordered=[...activities.values()].sort((a,b)=>a.id.localeCompare(b.id));
-  currentAssignment=ordered.length?{...ordered[0],dueDate:typeof ordered[0].dueDate==='string'?ordered[0].dueDate:''}:blankAssignment();
-  const submissionReady=ordered.map(activity=>watch(role==='student'?query(collection(db,'classes',id,'activities',activity.id,'submissions'),where('authorUid','==',uid)):query(teacherQuery(collection(db,'classes',id,'activities',activity.id,'submissions')),where('active','==',true)),snapshot=>{
-   for(const [key,value] of submissions){if(value.activityId===activity.id)submissions.delete(key);}
-   for(const item of snapshot?.docs||[])submissions.set(JSON.stringify([activity.id,item.id]),{...item.data(),id:item.id,activityId:activity.id});
-   changed();
-  },classUnsubs,version,true));
-  await Promise.all([classReady,membershipReady,sharedReady,rosterReady,...submissionReady]);notify();
- }
- async function refresh({resumeNetwork=false}={}){
-  if(stopped)return false;
-  if(resumeNetwork&&role==='teacher'){
-   const resumedVersion=classVersion;
-   // Complete the pair even after a session change; the SDK instance is shared.
-   await disableNetwork(db);await enableNetwork(db);
-   if(stopped||resumedVersion!==classVersion)return false;
+  const notify = () => {
+    if (!stopped) onChange();
+  };
+  const report = error => {
+    if (!stopped) onError(error);
+  };
+  function stopGroup(group) {
+    for (const unsubscribe of group) unsubscribe();
+    group.clear();
   }
-  if(role==='student'){
-   const privateSnapshot=await getDocsFromServer(collection(db,'privateRecords',uid,'records'));
-   if(stopped)return;originals=fillMap(privateSnapshot);
+  function stopFeedback() {
+    for (const unsubscribe of feedbackUnsubs.values()) unsubscribe();
+    feedbackUnsubs.clear();
+    feedbacks.clear();
   }
-  const id=selectedClass,version=classVersion;if(!id){notify();return;}
-  const membership=await getDocFromServer(doc(db,'classes',id,'members',uid));
-  if(stopped||version!==classVersion)return;
-  const active=membership.exists()&&membership.data().status==='active'&&membership.data().role===role;
-  const metadata=await getDocFromServer(doc(db,'classes',id));
-  if(stopped||version!==classVersion)return;
-  if((metadata.data()?.consentEpoch||0)!==selectedEpoch){await loadClass(id);return;}
-  classOperational=(metadata.data()?.status||'active')==='active';
-  if(role==='teacher'&&(!active||!classOperational)){clearClass();notify();return;}selectedClassActive=active&&classOperational;
-  const sharedSnapshot=await getDocsFromServer(ownQuery(collection(db,'classes',id,'sharedRecords')));
-  if(stopped||version!==classVersion)return;shared=fillMap(sharedSnapshot);
-  const loaded=await Promise.all([...activities.values()].map(async activity=>{
-   const reference=collection(db,'classes',id,'activities',activity.id,'submissions');
-   const snapshot=await getDocsFromServer(role==='student'?query(reference,where('authorUid','==',uid)):query(teacherQuery(reference),where('active','==',true)));
-   return snapshot.docs.map(item=>({...item.data(),id:item.id,activityId:activity.id}));
-  }));
-  if(stopped||version!==classVersion)return;
-  submissions=new Map(loaded.flat().map(record=>[JSON.stringify([record.activityId,record.id]),record]));
-  if(role==='teacher'){
-   const students=await getDocsFromServer(query(collection(db,'classes',id,'members'),where('role','==','student'),where('status','==','active')));
-   if(stopped||version!==classVersion)return;
-   roster=students.docs.map((item,index)=>({id:item.id,name:item.data().displayName||'학생',number:item.data().number||index+1}));
+  function clearClass() {
+    classVersion++;
+    stopGroup(classUnsubs);
+    stopFeedback();
+    selectedClass = '';
+    selectedClassName = '';
+    selectedClassActive = false;
+    selectedEpoch = 0;
+    classOperational = true;
+    roster = [];
+    shared.clear();
+    submissions.clear();
+    activities.clear();
+    currentAssignment = blankAssignment();
   }
-  const targets=[...shared.values()].map(sharedTarget).concat([...submissions.values()].filter(record=>record.active).map(submissionTarget));
-  await Promise.all(targets.map(async target=>{
-   try{const result=await readFeedback(target,id);if(stopped||version!==classVersion)return;if(result.data)feedbacks.set(target.id,result.data);else feedbacks.delete(target.id);}
-   catch(error){if(stopped||version!==classVersion)return;feedbacks.delete(target.id);if(error.code!=='permission-denied')report(error);}
-  }));
-  if(!stopped&&version===classVersion){changed();return true;}return false;
- }
- async function save(draft){
-  if(stopped||role!=='student')throw Error('학생 본인의 기록만 저장할 수 있습니다.');
-  const content=encodeRecordContent(draft);
-  if(draft.id&&!originals.has(draft.id))throw Error('수정할 수 없는 기록입니다.');
-  const id=draft.id||globalThis.crypto.randomUUID();
-  const reference=doc(db,'privateRecords',uid,'records',id);
-  const previous=draft.id?await getDocFromServer(reference):null;
-  if(stopped)throw Error('로그인 상태가 변경되었습니다.');
-  if(previous&&(!previous.exists()||previous.data().authorUid!==uid))throw Error('수정할 기록을 찾을 수 없습니다.');
-  const now=serverTimestamp();
-  const canonical={authorUid:uid,...content,createdAt:previous?.data()?.createdAt||now,updatedAt:now};
-  await setDoc(reference,canonical);
-  if(stopped)throw Error('로그인 상태가 변경되었습니다.');
-  const record={...canonical,id};
-  originals.set(id,record);
-  notify();
-  return {record:studentView(record),persisted:true};
- }
- async function setVisibility(recordId,{shared:share,submitted:submit}={}){
-  if(stopped||role!=='student')throw Error('학생 본인의 기록만 공유할 수 있습니다.');
-  if(typeof recordId!=='string'||!originals.has(recordId)||typeof share!=='boolean'||typeof submit!=='boolean'){
-   throw Error('공유할 기록과 공개 여부를 확인해 주세요.');
+  function watch(target, apply, group, version = null, sensitive = false) {
+    const ready = new Promise((resolve, reject) => {
+      let initialized = false;
+      const unsubscribe = onSnapshot(
+        target,
+        { includeMetadataChanges: true },
+        snapshot => {
+          if (stopped || (version !== null && version !== classVersion)) return;
+          if (snapshot.metadata.fromCache) {
+            if (role === 'teacher' && sensitive) apply(null);
+            return;
+          }
+          apply(snapshot);
+          if (!initialized) {
+            initialized = true;
+            resolve();
+          }
+        },
+        error => {
+          if (stopped || (version !== null && version !== classVersion)) return;
+          apply(null);
+          report(error);
+          if (!initialized) {
+            initialized = true;
+            reject(error);
+          }
+        },
+      );
+      group.add(unsubscribe);
+    });
+    ready.catch(() => {});
+    return ready;
   }
-  const classId=selectedClass,version=classVersion;
-  if((share||submit)&&!classId)throw Error('공유 또는 제출하려면 승인된 학급 배정이 필요합니다.');
-  if(submit&&!currentAssignment.id)throw Error('제출할 수행평가가 등록되지 않았습니다.');
+  function syncFeedback() {
+    if (!selectedClass || stopped) return;
+    const targets = [...shared.values()]
+      .map(sharedTarget)
+      .concat([...submissions.values()].filter(record => record.active).map(submissionTarget));
+    const wanted = new Map(targets.map(target => [target.id, target]));
+    for (const [id, unsubscribe] of feedbackUnsubs) {
+      if (!wanted.has(id)) {
+        unsubscribe();
+        feedbackUnsubs.delete(id);
+        feedbacks.delete(id);
+      }
+    }
+    const version = classVersion;
+    for (const target of wanted.values()) {
+      if (feedbackUnsubs.has(target.id)) continue;
+      const variants = new Map();
+      const apply = () => {
+        if (stopped || version !== classVersion) return;
+        const value = variants.get(target.id) || variants.get(target.legacyId);
+        if (value) feedbacks.set(target.id, value);
+        else feedbacks.delete(target.id);
+        notify();
+      };
+      const unsubscribers = [target.id, target.legacyId].filter(Boolean).map(id =>
+        onSnapshot(
+          doc(db, 'classes', selectedClass, 'feedback', id),
+          { includeMetadataChanges: true },
+          snapshot => {
+            if (stopped || version !== classVersion || snapshot.metadata.fromCache) return;
+            const data = snapshot.exists() ? snapshot.data() : null;
+            if (matchesTarget(data, target)) variants.set(id, data);
+            else variants.delete(id);
+            apply();
+          },
+          error => {
+            variants.delete(id);
+            apply();
+            if (error.code !== 'permission-denied') report(error);
+          },
+        ),
+      );
+      feedbackUnsubs.set(target.id, () => unsubscribers.forEach(unsubscribe => unsubscribe()));
+    }
+  }
+  function changed() {
+    syncFeedback();
+    notify();
+  }
+  function studentView(record) {
+    const copies = [...submissions.values()].filter(
+      item => item.recordId === record.id && item.active,
+    );
+    const share = shared.get(record.id),
+      messages = [];
+    if (share) {
+      const feedback = feedbacks.get(sharedTarget(share).id);
+      if (feedback?.text) messages.push(feedback.text);
+    }
+    for (const copy of copies) {
+      const feedback = feedbacks.get(submissionTarget(copy).id);
+      if (feedback?.text) messages.push(`[수행평가] ${feedback.text}`);
+    }
+    const currentShare = Boolean(share) && (share.teacherEpoch || 0) === selectedEpoch;
+    const currentSubmission = copies.some(copy => (copy.teacherEpoch || 0) === selectedEpoch);
+    return {
+      ...decodeRecordContent(record),
+      studentId: uid,
+      photo: '',
+      photoName: '',
+      shared: Boolean(share),
+      submitted: copies.length > 0,
+      sharedForCurrentTeacher: currentShare,
+      submittedForCurrentTeacher: currentSubmission,
+      needsTeacherConsent:
+        (Boolean(share) || copies.length > 0) && !currentShare && !currentSubmission,
+      feedback: messages.join('\n\n'),
+      submissionSnapshots: copies.map(decodeRecordContent),
+    };
+  }
+  function studentViews() {
+    // Same-day records come newest first, so the home cards open the record the student just saved.
+    return [...originals.values()].map(studentView).sort(compareRecordsNewestFirst);
+  }
+  function teacherViews() {
+    if (globalThis.navigator?.onLine === false) return [];
+    const make = (record, type) => {
+      const target = type === 'shared' ? sharedTarget(record) : submissionTarget(record);
+      const feedback = feedbacks.get(target.id);
+      return {
+        ...decodeRecordContent(record),
+        id:
+          type === 'shared'
+            ? `shared:${record.recordId}`
+            : `submission:${encodeURIComponent(record.activityId)}:${encodeURIComponent(record.recordId)}`,
+        sourceId: record.recordId,
+        sourceType: type,
+        activityId: record.activityId || '',
+        studentId: record.authorUid,
+        photo: '',
+        photoName: '',
+        shared: type === 'shared',
+        submitted: type === 'submission',
+        feedback: feedback?.text || '',
+        feedbackAuthorUid: feedback?.authorUid || '',
+        feedbackEditable: !feedback || feedback.authorUid === uid,
+      };
+    };
+    return [...shared.values()]
+      .map(record => make(record, 'shared'))
+      .concat(
+        [...submissions.values()]
+          .filter(record => record.active)
+          .map(record => make(record, 'submission')),
+      )
+      .map(record => ({
+        ...record,
+        id: selectedEpoch > 0 ? record.id + ':epoch:' + selectedEpoch : record.id,
+      }))
+      .sort((a, b) => b.date.localeCompare(a.date));
+  }
+  function views() {
+    return role === 'student' ? studentViews() : role === 'teacher' ? teacherViews() : [];
+  }
+  const ownQuery = reference =>
+    role === 'student' ? query(reference, where('authorUid', '==', uid)) : teacherQuery(reference);
+  function fillMap(snapshot) {
+    return new Map((snapshot?.docs || []).map(item => [item.id, { ...item.data(), id: item.id }]));
+  }
+  async function loadClass(id) {
+    clearClass();
+    notify();
+    if (!id) return;
+    const enrollment = classList.find(
+      item =>
+        item.id === id &&
+        (item.status === 'active' || (role === 'student' && item.status === 'inactive')),
+    );
+    if (!enrollment) throw Error('승인된 학급만 선택할 수 있습니다.');
+    const version = classVersion;
+    const member = await getDocFromServer(doc(db, 'classes', id, 'members', uid));
+    if (stopped || version !== classVersion) return;
+    selectedClassActive =
+      member.exists() &&
+      member.data().status === 'active' &&
+      member.data().role === role &&
+      enrollment.status === 'active';
+    if (role === 'teacher' && !selectedClassActive)
+      throw Error('학급 배정이 승인되지 않았습니다. 관리자에게 문의해 주세요.');
+    const classDocument = await getDocFromServer(doc(db, 'classes', id));
+    if (stopped || version !== classVersion) return;
+    selectedClass = id;
+    selectedClassName = classDocument.data()?.name || enrollment.className || id;
+    selectedEpoch = classDocument.data()?.consentEpoch || 0;
+    classOperational = (classDocument.data()?.status || 'active') === 'active';
+    selectedClassActive = selectedClassActive && classOperational;
+    if (role === 'teacher' && !classOperational) {
+      clearClass();
+      notify();
+      return;
+    }
+    const classReady = watch(
+      doc(db, 'classes', id),
+      snapshot => {
+        if (!snapshot?.exists()) {
+          clearClass();
+          notify();
+          return;
+        }
+        const value = snapshot.data();
+        if (
+          (value.consentEpoch || 0) !== selectedEpoch ||
+          (value.status || 'active') !== (classOperational ? 'active' : 'inactive')
+        ) {
+          clearClass();
+          notify();
+          void loadClass(id).catch(report);
+        } else {
+          selectedClassName = value.name || enrollment.className || id;
+          notify();
+        }
+      },
+      classUnsubs,
+      version,
+    );
+    const membershipReady = watch(
+      doc(db, 'classes', id, 'members', uid),
+      snapshot => {
+        const active = Boolean(
+          snapshot?.exists() &&
+          snapshot.data().status === 'active' &&
+          snapshot.data().role === role,
+        );
+        if (role === 'teacher' && !active) {
+          clearClass();
+          notify();
+          report(Error('학급 접근 권한이 변경되었습니다. 관리자에게 배정을 확인해 주세요.'));
+        } else {
+          selectedClassActive = active && enrollment.status === 'active' && classOperational;
+          notify();
+        }
+      },
+      classUnsubs,
+      version,
+    );
+    const sharedReady = watch(
+      ownQuery(collection(db, 'classes', id, 'sharedRecords')),
+      snapshot => {
+        shared = fillMap(snapshot);
+        changed();
+      },
+      classUnsubs,
+      version,
+      true,
+    );
+    const rosterReady =
+      role === 'teacher'
+        ? watch(
+            query(
+              collection(db, 'classes', id, 'members'),
+              where('role', '==', 'student'),
+              where('status', '==', 'active'),
+            ),
+            snapshot => {
+              roster = (snapshot?.docs || []).map((item, index) => ({
+                id: item.id,
+                name: item.data().displayName || '학생',
+                number: item.data().number || index + 1,
+              }));
+              notify();
+            },
+            classUnsubs,
+            version,
+            true,
+          )
+        : Promise.resolve();
+    const activitiesSnapshot = await getDocsFromServer(collection(db, 'classes', id, 'activities'));
+    if (stopped || version !== classVersion) return;
+    activities = fillMap(activitiesSnapshot);
+    const ordered = [...activities.values()].sort((a, b) => a.id.localeCompare(b.id));
+    currentAssignment = ordered.length
+      ? { ...ordered[0], dueDate: typeof ordered[0].dueDate === 'string' ? ordered[0].dueDate : '' }
+      : blankAssignment();
+    const submissionReady = ordered.map(activity =>
+      watch(
+        role === 'student'
+          ? query(
+              collection(db, 'classes', id, 'activities', activity.id, 'submissions'),
+              where('authorUid', '==', uid),
+            )
+          : query(
+              teacherQuery(collection(db, 'classes', id, 'activities', activity.id, 'submissions')),
+              where('active', '==', true),
+            ),
+        snapshot => {
+          for (const [key, value] of submissions) {
+            if (value.activityId === activity.id) submissions.delete(key);
+          }
+          for (const item of snapshot?.docs || [])
+            submissions.set(JSON.stringify([activity.id, item.id]), {
+              ...item.data(),
+              id: item.id,
+              activityId: activity.id,
+            });
+          changed();
+        },
+        classUnsubs,
+        version,
+        true,
+      ),
+    );
+    await Promise.all([classReady, membershipReady, sharedReady, rosterReady, ...submissionReady]);
+    notify();
+  }
+  async function refresh({ resumeNetwork = false } = {}) {
+    if (stopped) return false;
+    if (resumeNetwork && role === 'teacher') {
+      const resumedVersion = classVersion;
+      // Complete the pair even after a session change; the SDK instance is shared.
+      await disableNetwork(db);
+      await enableNetwork(db);
+      if (stopped || resumedVersion !== classVersion) return false;
+    }
+    if (role === 'student') {
+      const privateSnapshot = await getDocsFromServer(
+        collection(db, 'privateRecords', uid, 'records'),
+      );
+      if (stopped) return;
+      originals = fillMap(privateSnapshot);
+    }
+    const id = selectedClass,
+      version = classVersion;
+    if (!id) {
+      notify();
+      return;
+    }
+    const membership = await getDocFromServer(doc(db, 'classes', id, 'members', uid));
+    if (stopped || version !== classVersion) return;
+    const active =
+      membership.exists() &&
+      membership.data().status === 'active' &&
+      membership.data().role === role;
+    const metadata = await getDocFromServer(doc(db, 'classes', id));
+    if (stopped || version !== classVersion) return;
+    if ((metadata.data()?.consentEpoch || 0) !== selectedEpoch) {
+      await loadClass(id);
+      return;
+    }
+    classOperational = (metadata.data()?.status || 'active') === 'active';
+    if (role === 'teacher' && (!active || !classOperational)) {
+      clearClass();
+      notify();
+      return;
+    }
+    selectedClassActive = active && classOperational;
+    const sharedSnapshot = await getDocsFromServer(
+      ownQuery(collection(db, 'classes', id, 'sharedRecords')),
+    );
+    if (stopped || version !== classVersion) return;
+    shared = fillMap(sharedSnapshot);
+    const loaded = await Promise.all(
+      [...activities.values()].map(async activity => {
+        const reference = collection(db, 'classes', id, 'activities', activity.id, 'submissions');
+        const snapshot = await getDocsFromServer(
+          role === 'student'
+            ? query(reference, where('authorUid', '==', uid))
+            : query(teacherQuery(reference), where('active', '==', true)),
+        );
+        return snapshot.docs.map(item => ({
+          ...item.data(),
+          id: item.id,
+          activityId: activity.id,
+        }));
+      }),
+    );
+    if (stopped || version !== classVersion) return;
+    submissions = new Map(
+      loaded.flat().map(record => [JSON.stringify([record.activityId, record.id]), record]),
+    );
+    if (role === 'teacher') {
+      const students = await getDocsFromServer(
+        query(
+          collection(db, 'classes', id, 'members'),
+          where('role', '==', 'student'),
+          where('status', '==', 'active'),
+        ),
+      );
+      if (stopped || version !== classVersion) return;
+      roster = students.docs.map((item, index) => ({
+        id: item.id,
+        name: item.data().displayName || '학생',
+        number: item.data().number || index + 1,
+      }));
+    }
+    const targets = [...shared.values()]
+      .map(sharedTarget)
+      .concat([...submissions.values()].filter(record => record.active).map(submissionTarget));
+    await Promise.all(
+      targets.map(async target => {
+        try {
+          const result = await readFeedback(target, id);
+          if (stopped || version !== classVersion) return;
+          if (result.data) feedbacks.set(target.id, result.data);
+          else feedbacks.delete(target.id);
+        } catch (error) {
+          if (stopped || version !== classVersion) return;
+          feedbacks.delete(target.id);
+          if (error.code !== 'permission-denied') report(error);
+        }
+      }),
+    );
+    if (!stopped && version === classVersion) {
+      changed();
+      return true;
+    }
+    return false;
+  }
+  async function save(draft) {
+    if (stopped || role !== 'student') throw Error('학생 본인의 기록만 저장할 수 있습니다.');
+    const content = encodeRecordContent(draft);
+    if (draft.id && !originals.has(draft.id)) throw Error('수정할 수 없는 기록입니다.');
+    const id = draft.id || globalThis.crypto.randomUUID();
+    const reference = doc(db, 'privateRecords', uid, 'records', id);
+    const previous = draft.id ? await getDocFromServer(reference) : null;
+    if (stopped) throw Error('로그인 상태가 변경되었습니다.');
+    if (previous && (!previous.exists() || previous.data().authorUid !== uid))
+      throw Error('수정할 기록을 찾을 수 없습니다.');
+    const now = serverTimestamp();
+    const canonical = {
+      authorUid: uid,
+      ...content,
+      createdAt: previous?.data()?.createdAt || now,
+      updatedAt: now,
+    };
+    await setDoc(reference, canonical);
+    if (stopped) throw Error('로그인 상태가 변경되었습니다.');
+    const record = { ...canonical, id };
+    originals.set(id, record);
+    notify();
+    return { record: studentView(record), persisted: true };
+  }
+  async function setVisibility(recordId, { shared: share, submitted: submit } = {}) {
+    if (stopped || role !== 'student') throw Error('학생 본인의 기록만 공유할 수 있습니다.');
+    if (
+      typeof recordId !== 'string' ||
+      !originals.has(recordId) ||
+      typeof share !== 'boolean' ||
+      typeof submit !== 'boolean'
+    ) {
+      throw Error('공유할 기록과 공개 여부를 확인해 주세요.');
+    }
+    const classId = selectedClass,
+      version = classVersion;
+    if ((share || submit) && !classId)
+      throw Error('공유 또는 제출하려면 승인된 학급 배정이 필요합니다.');
+    if (submit && !currentAssignment.id) throw Error('제출할 수행평가가 등록되지 않았습니다.');
 
-  const privateReference=doc(db,'privateRecords',uid,'records',recordId);
-  const privateSnapshot=await getDocFromServer(privateReference);
-  if(stopped||version!==classVersion)throw Error('로그인 또는 학급 선택 상태가 변경되었습니다.');
-  if(!privateSnapshot.exists()||privateSnapshot.data().authorUid!==uid)throw Error('공유할 기록을 찾을 수 없습니다.');
-  const original={...privateSnapshot.data(),id:recordId};
-  if(!classId)return {record:studentView(original),persisted:true};
+    const privateReference = doc(db, 'privateRecords', uid, 'records', recordId);
+    const privateSnapshot = await getDocFromServer(privateReference);
+    if (stopped || version !== classVersion)
+      throw Error('로그인 또는 학급 선택 상태가 변경되었습니다.');
+    if (!privateSnapshot.exists() || privateSnapshot.data().authorUid !== uid)
+      throw Error('공유할 기록을 찾을 수 없습니다.');
+    const original = { ...privateSnapshot.data(), id: recordId };
+    if (!classId) return { record: studentView(original), persisted: true };
 
-  const content=contentOf(original),now=serverTimestamp(),batch=writeBatch(db);
-  const reference=doc(db,'classes',classId,'sharedRecords',recordId);
-  const existingShare=shared.get(recordId);
-  if(share){
-   if(!selectedClassActive&&!existingShare)throw Error('이전 학급에는 새로 공유할 수 없어요. 기존 공유 철회만 가능합니다.');
-   if(selectedClassActive)batch.set(reference,{authorUid:uid,recordId,...content,...(selectedEpoch>0?{teacherEpoch:selectedEpoch}:{}),createdAt:existingShare?.createdAt||now,updatedAt:now});
-  }else if(existingShare){
-   batch.delete(reference);
+    const content = contentOf(original),
+      now = serverTimestamp(),
+      batch = writeBatch(db);
+    const reference = doc(db, 'classes', classId, 'sharedRecords', recordId);
+    const existingShare = shared.get(recordId);
+    if (share) {
+      if (!selectedClassActive && !existingShare)
+        throw Error('이전 학급에는 새로 공유할 수 없어요. 기존 공유 철회만 가능합니다.');
+      if (selectedClassActive)
+        batch.set(reference, {
+          authorUid: uid,
+          recordId,
+          ...content,
+          ...(selectedEpoch > 0 ? { teacherEpoch: selectedEpoch } : {}),
+          createdAt: existingShare?.createdAt || now,
+          updatedAt: now,
+        });
+    } else if (existingShare) {
+      batch.delete(reference);
+    }
+
+    const existingCopies = [...submissions.values()].filter(item => item.recordId === recordId);
+    if (submit) {
+      const activityId = currentAssignment.id,
+        copy = existingCopies.find(item => item.activityId === activityId);
+      if (copy && (copy.teacherEpoch || 0) !== selectedEpoch)
+        throw Error(
+          '담당 교사가 변경되어 이전 제출 사본을 다시 공개할 수 없습니다. 새 활동에서 동의해 주세요.',
+        );
+      const submission = doc(
+        db,
+        'classes',
+        classId,
+        'activities',
+        activityId,
+        'submissions',
+        recordId,
+      );
+      if (copy && !copy.active) {
+        if (!selectedClassActive) throw Error('이전 학급의 제출은 다시 활성화할 수 없어요.');
+        batch.update(submission, { active: true, updatedAt: now });
+      } else if (!copy && !existingCopies.some(item => item.active)) {
+        if (!selectedClassActive) throw Error('이전 학급에 새로 제출할 수 없어요.');
+        batch.set(submission, {
+          authorUid: uid,
+          recordId,
+          ...content,
+          active: true,
+          ...(selectedEpoch > 0 ? { teacherEpoch: selectedEpoch } : {}),
+          createdAt: now,
+          updatedAt: now,
+        });
+      }
+    } else {
+      for (const copy of existingCopies.filter(item => item.active)) {
+        batch.update(
+          doc(db, 'classes', classId, 'activities', copy.activityId, 'submissions', recordId),
+          { active: false, updatedAt: now },
+        );
+      }
+    }
+
+    await batch.commit();
+    if (stopped) throw Error('로그인 상태가 변경되었습니다.');
+    if (version === classVersion) await refresh();
+    return { record: studentView(originals.get(recordId) || original), persisted: true };
   }
-
-  const existingCopies=[...submissions.values()].filter(item=>item.recordId===recordId);
-  if(submit){
-   const activityId=currentAssignment.id,copy=existingCopies.find(item=>item.activityId===activityId);
-   if(copy&&(copy.teacherEpoch||0)!==selectedEpoch)throw Error('담당 교사가 변경되어 이전 제출 사본을 다시 공개할 수 없습니다. 새 활동에서 동의해 주세요.');
-   const submission=doc(db,'classes',classId,'activities',activityId,'submissions',recordId);
-   if(copy&&!copy.active){
-    if(!selectedClassActive)throw Error('이전 학급의 제출은 다시 활성화할 수 없어요.');
-    batch.update(submission,{active:true,updatedAt:now});
-   }else if(!copy&&!existingCopies.some(item=>item.active)){
-    if(!selectedClassActive)throw Error('이전 학급에 새로 제출할 수 없어요.');
-    batch.set(submission,{authorUid:uid,recordId,...content,active:true,...(selectedEpoch>0?{teacherEpoch:selectedEpoch}:{}),createdAt:now,updatedAt:now});
-   }
-  }else{
-   for(const copy of existingCopies.filter(item=>item.active)){
-    batch.update(doc(db,'classes',classId,'activities',copy.activityId,'submissions',recordId),{active:false,updatedAt:now});
-   }
+  async function feedback(viewId, text) {
+    if (stopped || role !== 'teacher' || !selectedClass)
+      throw Error('승인된 학급의 교사만 피드백을 작성할 수 있습니다.');
+    const value = typeof text === 'string' ? text.trim() : '';
+    if (!value || value.length > 1000) throw Error('피드백을 1,000자 이내로 적어 주세요.');
+    const record = teacherViews().find(item => item.id === viewId);
+    if (!record) throw Error('공유 또는 제출이 유지된 기록에만 피드백을 남길 수 있습니다.');
+    const target =
+      record.sourceType === 'shared'
+        ? sharedTarget({ ...record, recordId: record.sourceId })
+        : submissionTarget({ ...record, recordId: record.sourceId });
+    const { ref: reference, data: existing } = await readFeedback(target, selectedClass);
+    if (existing && existing.authorUid !== uid)
+      throw Error('다른 교사가 작성한 피드백은 수정할 수 없습니다.');
+    const now = serverTimestamp();
+    await setDoc(reference, {
+      authorUid: uid,
+      studentUid: record.studentId,
+      targetType: target.targetType,
+      recordId: target.recordId,
+      activityId: target.activityId,
+      text: value,
+      createdAt: existing?.createdAt || now,
+      updatedAt: now,
+    });
+    await refresh();
+    return true;
   }
-
-  await batch.commit();
-  if(stopped)throw Error('로그인 상태가 변경되었습니다.');
-  if(version===classVersion)await refresh();
-  return {record:studentView(originals.get(recordId)||original),persisted:true};
- }
- async function feedback(viewId,text){
-  if(stopped||role!=='teacher'||!selectedClass)throw Error('승인된 학급의 교사만 피드백을 작성할 수 있습니다.');
-  const value=typeof text==='string'?text.trim():'';
-  if(!value||value.length>1000)throw Error('피드백을 1,000자 이내로 적어 주세요.');
-  const record=teacherViews().find(item=>item.id===viewId);
-  if(!record)throw Error('공유 또는 제출이 유지된 기록에만 피드백을 남길 수 있습니다.');
-  const target=record.sourceType==='shared'?sharedTarget({...record,recordId:record.sourceId}):submissionTarget({...record,recordId:record.sourceId});
-  const {ref:reference,data:existing}=await readFeedback(target,selectedClass);
-  if(existing&&existing.authorUid!==uid)throw Error('다른 교사가 작성한 피드백은 수정할 수 없습니다.');
-  const now=serverTimestamp();
-  await setDoc(reference,{authorUid:uid,studentUid:record.studentId,targetType:target.targetType,recordId:target.recordId,activityId:target.activityId,text:value,createdAt:existing?.createdAt||now,updatedAt:now});
-  await refresh();return true;
- }
- async function start(){
-  if(stopped)throw Error('종료된 데이터 연결입니다.');
-  const profileSnapshot=await getDocFromServer(doc(db,'users',uid));if(stopped)return;
-  profile=profileSnapshot.exists()?{displayName:profileSnapshot.data().displayName||''}:{displayName:''};
-  if(role==='admin'){notify();return;}
-  const enrollmentsReady=watch(collection(db,'users',uid,'enrollments'),snapshot=>{
-   const previouslyUnassigned=classList.length===0;
-   classList=(snapshot?.docs||[]).map(item=>({...item.data(),id:item.id,classId:item.id})).filter(item=>item.role===role&&(item.status==='active'||role==='student'&&item.status==='inactive'));
-   if(selectedClass&&!classList.some(item=>item.id===selectedClass))clearClass();
-   if(role==='teacher'&&enrollmentStarted&&previouslyUnassigned&&!selectedClass&&classList.length)void loadClass(classList[0].id).catch(report);
-   notify();
-  },rootUnsubs);
-  const privateReady=role==='student'?watch(collection(db,'privateRecords',uid,'records'),snapshot=>{originals=fillMap(snapshot);notify();},rootUnsubs):Promise.resolve();
-  await Promise.all([enrollmentsReady,privateReady]);
-  if(!stopped&&classList.length)await loadClass((classList.find(item=>item.status==='active')||classList[0]).id);enrollmentStarted=true;notify();
- }
- return {
-  get records(){return stopped?[]:views();},get students(){return stopped||role==='teacher'&&globalThis.navigator?.onLine===false?[]:roster.map(item=>({...item}));},get profile(){return {...profile};},
-  get consentEpoch(){return stopped?0:selectedEpoch;},
-  get classes(){return stopped?[]:classList.map(item=>({...item}));},get classId(){return stopped?'':selectedClass;},get className(){return stopped?'':selectedClassName;},get canShare(){return !stopped&&selectedClassActive;},get assignment(){return {...currentAssignment};},
-  start,refresh,save,setVisibility,feedback,selectClass:loadClass,
-  suspend(){if(role==='teacher'){shared.clear();submissions.clear();feedbacks.clear();roster=[];notify();}},
-  stop(){stopped=true;stopGroup(rootUnsubs);clearClass();originals.clear();classList=[];profile={displayName:''};},
- };
+  async function start() {
+    if (stopped) throw Error('종료된 데이터 연결입니다.');
+    const profileSnapshot = await getDocFromServer(doc(db, 'users', uid));
+    if (stopped) return;
+    profile = profileSnapshot.exists()
+      ? { displayName: profileSnapshot.data().displayName || '' }
+      : { displayName: '' };
+    if (role === 'admin') {
+      notify();
+      return;
+    }
+    const enrollmentsReady = watch(
+      collection(db, 'users', uid, 'enrollments'),
+      snapshot => {
+        const previouslyUnassigned = classList.length === 0;
+        classList = (snapshot?.docs || [])
+          .map(item => ({ ...item.data(), id: item.id, classId: item.id }))
+          .filter(
+            item =>
+              item.role === role &&
+              (item.status === 'active' || (role === 'student' && item.status === 'inactive')),
+          );
+        if (selectedClass && !classList.some(item => item.id === selectedClass)) clearClass();
+        if (
+          role === 'teacher' &&
+          enrollmentStarted &&
+          previouslyUnassigned &&
+          !selectedClass &&
+          classList.length
+        )
+          void loadClass(classList[0].id).catch(report);
+        notify();
+      },
+      rootUnsubs,
+    );
+    const privateReady =
+      role === 'student'
+        ? watch(
+            collection(db, 'privateRecords', uid, 'records'),
+            snapshot => {
+              originals = fillMap(snapshot);
+              notify();
+            },
+            rootUnsubs,
+          )
+        : Promise.resolve();
+    await Promise.all([enrollmentsReady, privateReady]);
+    if (!stopped && classList.length)
+      await loadClass((classList.find(item => item.status === 'active') || classList[0]).id);
+    enrollmentStarted = true;
+    notify();
+  }
+  return {
+    get records() {
+      return stopped ? [] : views();
+    },
+    get students() {
+      return stopped || (role === 'teacher' && globalThis.navigator?.onLine === false)
+        ? []
+        : roster.map(item => ({ ...item }));
+    },
+    get profile() {
+      return { ...profile };
+    },
+    get consentEpoch() {
+      return stopped ? 0 : selectedEpoch;
+    },
+    get classes() {
+      return stopped ? [] : classList.map(item => ({ ...item }));
+    },
+    get classId() {
+      return stopped ? '' : selectedClass;
+    },
+    get className() {
+      return stopped ? '' : selectedClassName;
+    },
+    get canShare() {
+      return !stopped && selectedClassActive;
+    },
+    get assignment() {
+      return { ...currentAssignment };
+    },
+    start,
+    refresh,
+    save,
+    setVisibility,
+    feedback,
+    selectClass: loadClass,
+    suspend() {
+      if (role === 'teacher') {
+        shared.clear();
+        submissions.clear();
+        feedbacks.clear();
+        roster = [];
+        notify();
+      }
+    },
+    stop() {
+      stopped = true;
+      stopGroup(rootUnsubs);
+      clearClass();
+      originals.clear();
+      classList = [];
+      profile = { displayName: '' };
+    },
+  };
 }
