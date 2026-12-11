@@ -31,6 +31,11 @@ export function renderTeacherRecordLinks() {
   );
 }
 const number = value => (Number.isFinite(value) ? String(value) : '0');
+// Counts that ask the teacher to act link to the page where they act, only while there is something to do.
+const summaryLinks = {
+  'pending-feedback': ['#/teacher/feedback', '피드백 쓰러 가기'],
+  'help-requests': ['#/teacher/alerts', '확인하러 가기'],
+};
 function summary(model) {
   const s = model.summary;
   return (
@@ -42,17 +47,20 @@ function summary(model) {
       ['pending-feedback', '피드백 대기 기록', s.pendingFeedbackCount, '개'],
       ['help-requests', '교사 확인 요청', s.helpRequestCount, '건'],
     ]
-      .map(
-        ([metric, label, count, unit]) =>
-          `<section class="stat-card" data-metric="${metric}"><p class="muted">${label}` +
+      .map(([metric, label, count, unit]) => {
+        const link = summaryLinks[metric] && count > 0 ? summaryLinks[metric] : null;
+        return (
+          `<section class="stat-card${link ? ' has-action' : ''}" data-metric="${metric}"><p class="muted">${label}` +
           `</p>` +
           `${
             count === null
               ? '<strong>시범 미활성</strong>'
               : `<strong data-count="${count}">${count}<small>${unit}</small></strong>`
           }` +
-          `</section>`,
-      )
+          `${link ? `<a class="stat-card-link" href="${link[0]}">${link[1]} →</a>` : ''}` +
+          `</section>`
+        );
+      })
       .join('')}` +
     `</div>`
   );
@@ -113,7 +121,9 @@ function trend(model) {
     `${model.daily
       .map(
         day =>
-          `<tr><th scope="row">${day.date}</th><td>${day.recordCount}개</td><td>` +
+          // Days without a consented record stay listed, in a quieter style (not a sign of anything).
+          `<tr${day.recordCount ? '' : ' class="is-empty"'}><th scope="row">${day.date}</th>` +
+          `<td>${day.recordCount}개</td><td>` +
           `${day.participantCount}명</td><td>` +
           `${day.emotions.map(item => `${esc(item.label)} ${item.count}회`).join(' · ') || '—'}` +
           `</td><td>` +

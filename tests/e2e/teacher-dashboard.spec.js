@@ -44,6 +44,16 @@ for (const width of [360, 768, 1440])
       await metric(page, 'participants', 2);
       await metric(page, 'records', 5);
       await metric(page, 'help-requests', 3);
+      // UI v4: counts that ask the teacher to act link to where they act; other counts carry no link.
+      await expect(
+        page.locator('[data-metric="pending-feedback"] .stat-card-link'),
+      ).toHaveAttribute('href', '#/teacher/feedback');
+      await expect(page.locator('[data-metric="help-requests"] .stat-card-link')).toHaveAttribute(
+        'href',
+        '#/teacher/alerts',
+      );
+      for (const name of ['students', 'participants', 'records'])
+        await expect(page.locator('[data-metric="' + name + '"] .stat-card-link')).toHaveCount(0);
       await expectNoOverflow(page);
       const student = page.locator(
         '[data-action="teacher-select-student"][data-student-id="demo-student-a"]',
@@ -102,8 +112,19 @@ test('demo period controls show the fixture period precisely and preserve an hon
   await metric(page, 'records', 0);
   await metric(page, 'help-requests', 0);
   await expect(page.locator('#teacher-dashboard')).toContainText('공유 기록이 없다는 이유');
+  // An empty day is shown quietly, never removed or flagged; with nothing to do there is no action link.
+  await expect(page.locator('.teacher-trend-table tbody tr')).toHaveCount(1);
+  await expect(page.locator('.teacher-trend-table tbody tr.is-empty')).toHaveCount(1);
+  await expect(page.locator('.stat-card-link')).toHaveCount(0);
   await period(page, 'week', today);
   await metric(page, 'records', 5);
+  await expect(page.locator('.teacher-trend-table tbody tr')).toHaveCount(7);
+  await expect(page.locator('.teacher-trend-table tbody tr:not(.is-empty)')).not.toHaveCount(0);
+  const helpLink = page.locator('[data-metric="help-requests"] .stat-card-link');
+  await helpLink.focus();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/teacher\/alerts$/);
+  await expect(page.locator('[data-action="support-select"]')).toHaveCount(3);
   safety.assertSafe();
 });
 

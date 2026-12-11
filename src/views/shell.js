@@ -15,17 +15,20 @@ export function renderAppHeader({
     `<nav class="main-nav" aria-label="${
       demo ? '체험' : role === 'student' ? '학생' : role === 'teacher' ? '교사' : '관리자'
     } 메뉴">` +
+    // Each item carries its icon for the phone tab bar (UI v4); wider screens show the label only.
     `${nav
       .map(
-        ([path, , label]) =>
+        ([path, glyph, label]) =>
           `<a href="#/${role}/${path}" class="nav-item ${activePage === path ? 'active' : ''}" ${activePage === path ? 'aria-current="page"' : ''}>` +
-          `${esc(label)}</a>`,
+          `<span class="nav-icon">${icon(glyph)}</span><span class="nav-text">${esc(label)}</span></a>`,
       )
       .join('')}${
       role === 'student' && !nav.some(([path]) => path === 'worksheets')
-        ? '<span class="nav-item nav-unavailable" role="link" aria-disabled="true" title="학습지 기능이 준비되면 사용할 수 있어요">내 학습지</span>'
+        ? '<span class="nav-item nav-unavailable" role="link" aria-disabled="true" title="학습지 기능이 준비되면 사용할 수 있어요">' +
+          `<span class="nav-icon">${icon('document')}</span><span class="nav-text">내 학습지</span></span>`
         : role === 'teacher' && !nav.some(([path]) => path === 'worksheets')
-          ? '<span class="nav-item nav-unavailable" role="link" aria-disabled="true" title="3차 개발 전까지 사용할 수 없어요">맞춤 학습지</span>'
+          ? '<span class="nav-item nav-unavailable" role="link" aria-disabled="true" title="3차 개발 전까지 사용할 수 없어요">' +
+            `<span class="nav-icon">${icon('document')}</span><span class="nav-text">맞춤 학습지</span></span>`
           : ''
     }` +
     `</nav><details class="account-menu"><summary aria-label="계정 메뉴">` +

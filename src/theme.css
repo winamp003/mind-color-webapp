@@ -347,3 +347,147 @@ body:has(.ui-preview) dialog .button.danger { border-color: #8f2d1c; background:
   .ui-preview .help-contacts { padding: 18px; }
   .ui-preview .help-contact { padding: 0 14px; }
 }
+
+/* ===== UI v4 (2026-12-11, user-approved design proposals 1-5) =====
+   1. Phones: the menu becomes a bottom tab bar; wider screens keep the top menu.
+   2. Phones: the student home fits on about one screen (2x2 tiles, one chat row).
+   3. Phones: activity editors hide the tab bar and keep their save bar at the bottom.
+   4. Chat: consent, then the message box; counselling lines lead the side column (chat.js).
+   5. Teacher overview: neutral bars, compact filters, quiet empty days, action links. */
+.ui-preview .nav-icon { display: none; }
+
+/* 3. Colour screen spacing (all widths): the meaning field and clear button no longer touch. */
+.ui-preview .color-choices > .field + .field { margin-top: 16px; }
+.ui-preview .color-choices > [data-action="clear-color"] { margin-top: 12px; }
+
+/* 4. Chat: the consent box opens the form; an empty conversation takes no space. */
+.ui-preview #chat-form > .chat-consent {
+  margin: 0 0 16px;
+  padding: 14px 16px;
+  border: 1px solid var(--sun-line);
+  border-radius: 14px;
+  background: var(--sun-soft);
+}
+.ui-preview .chat-messages:empty { min-height: 0; margin: 12px 0 0; }
+
+/* 5. Teacher overview */
+.ui-preview .teacher-distribution-list meter { height: 10px; border: 0; border-radius: 999px; background: #f1ece4; }
+.ui-preview .teacher-distribution-list meter::-webkit-meter-bar { height: 10px; border: 0; border-radius: 999px; background: #f1ece4; }
+.ui-preview .teacher-distribution-list meter::-webkit-meter-optimum-value,
+.ui-preview .teacher-distribution-list meter::-webkit-meter-suboptimum-value,
+.ui-preview .teacher-distribution-list meter::-webkit-meter-even-less-good-value { border-radius: 999px; background: #8f8376; }
+.ui-preview .teacher-distribution-list meter::-moz-meter-bar { border-radius: 999px; background: #8f8376; }
+/* Bars start at the same place whatever the emotion's name; long names wrap in their own column. */
+.ui-preview .teacher-distribution-list li:has(> meter) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(56px, 1.4fr) 3.5em; }
+.ui-preview .teacher-distribution-list li:has(> meter) > meter { width: 100%; }
+.ui-preview .teacher-distribution-list li:has(> meter) > strong { text-align: right; }
+.ui-preview .teacher-trend-table tr.is-empty > :is(th, td) { padding-top: 8px; padding-bottom: 8px; color: var(--ink-soft); font-size: .875rem; font-weight: 500; }
+.ui-preview .stat-card.has-action { border-color: var(--sun-line); background: var(--sun-soft); }
+.ui-preview .stat-card-link { display: inline-flex; align-items: center; min-height: 32px; margin-top: 4px; color: var(--ink); font-size: .875rem; font-weight: 800; }
+.ui-preview .stat-card-link:hover { text-decoration: underline; }
+@media (min-width: 761px) {
+  .ui-preview .teacher-period-controls { justify-content: flex-start; }
+  .ui-preview .teacher-period-controls > .field { flex: 0 1 260px; }
+  .ui-preview #class-selector { width: min(100%, 360px); }
+}
+
+@media (max-width: 760px) {
+  /* 1. Header keeps the brand and the account button; the menu sits at the bottom. */
+  .ui-preview .ui-topbar { flex-wrap: nowrap; min-height: 60px; padding: 8px 16px; }
+  .ui-preview .ui-topbar > .main-nav {
+    position: fixed;
+    z-index: 30;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    display: grid;
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
+    gap: 2px;
+    margin: 0;
+    padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
+    border-top: 1px solid var(--line-warm);
+    background: #fff;
+    box-shadow: 0 -2px 12px rgb(46 43 39 / 6%);
+  }
+  .ui-preview .ui-topbar > .main-nav .nav-item {
+    flex-direction: column;
+    gap: 2px;
+    min-height: 56px;
+    padding: 4px 2px;
+    border-radius: 14px;
+    background: none;
+    font-size: .75rem;
+    line-height: 1.25;
+    text-align: center;
+    white-space: normal;
+    word-break: keep-all;
+  }
+  .ui-preview .main-nav .nav-icon { display: grid; width: 52px; height: 30px; place-items: center; border-radius: 999px; }
+  .ui-preview .main-nav .nav-icon > .icon { width: 22px; height: 22px; stroke-width: 1.9; }
+  .ui-preview .main-nav .nav-item.active { background: none; }
+  .ui-preview .main-nav .nav-item.active > .nav-icon { background: var(--sun-soft); }
+  .ui-preview .main-nav .nav-item:not([aria-disabled="true"]):not(.active):hover { background: none; }
+  .ui-preview .main-nav .nav-unavailable::after { margin: 0; font-size: .625rem; }
+  /* Room for the tallest tab bar (a two-line label makes it about 84px) plus a little air. */
+  .ui-preview .ui-layout { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
+  body:has(.ui-preview .ui-topbar > .main-nav) #toast { bottom: calc(104px + env(safe-area-inset-bottom)); }
+
+  /* 3. Activity editors are one focused task: no tab bar, the save bar stays in reach. */
+  .ui-preview:has(.activity-editor) .ui-topbar > .main-nav { display: none; }
+  .ui-preview:has(.activity-editor) .ui-layout { padding-bottom: 0; }
+  .ui-preview .activity-editor .flow-actions {
+    position: sticky;
+    z-index: 20;
+    bottom: 0;
+    flex-wrap: nowrap;
+    gap: 10px;
+    margin: 20px -24px 0;
+    padding: 12px 24px calc(12px + env(safe-area-inset-bottom));
+    border-top: 1px solid var(--line-warm);
+    background: rgb(255 255 255 / 97%);
+  }
+  .ui-preview .activity-editor .flow-actions > :is(a, button) { flex: 1 1 auto; width: auto; min-width: 0; padding-right: 12px; padding-left: 12px; white-space: normal; line-height: 1.3; }
+  .ui-preview .color-preview { min-height: 64px; }
+  .ui-preview .color-layout { gap: 14px; }
+
+  /* 2. Student home: shorter heading, compact week colours, 2x2 tiles, one chat row. */
+  .ui-preview .activity-intro { gap: 14px; margin-bottom: 16px; }
+  .ui-preview .activity-date { margin-bottom: 4px; font-size: .875rem; }
+  .ui-preview .activity-heading h1 { font-size: 1.5rem; -webkit-text-stroke-width: .6px; }
+  .ui-preview .activity-heading > p:not(.activity-date) { margin-top: 6px; font-size: .9375rem; }
+  .ui-preview .title-accent-line { bottom: -3px; height: 9px; }
+  .ui-preview .week-colors { padding: 12px 14px; border-radius: 16px; }
+  .ui-preview .week-colors > h2 { margin-bottom: 8px; font-size: .875rem; }
+  .ui-preview .week-color { gap: 4px; }
+  .ui-preview .week-color-dot { width: 24px; height: 24px; }
+  .ui-preview .week-color-day { font-size: .75rem; }
+  .ui-preview .week-colors-note { margin-top: 8px; font-size: .75rem; }
+  .ui-preview .activity-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .ui-preview .activity-card { min-height: 0; gap: 6px; padding: 14px; border-radius: 16px; }
+  .ui-preview .activity-card-top { min-height: 36px; margin: 0; }
+  .ui-preview .activity-icon { width: 36px; height: 36px; border-radius: 10px; }
+  .ui-preview .activity-icon > .icon { width: 20px; height: 20px; }
+  .ui-preview .activity-mood-dots { display: none; }
+  .ui-preview .activity-card > h2 { margin-top: 2px; font-size: 1rem; }
+  /* The one-line description stays for screen readers; the title already says what the tile does. */
+  .ui-preview .activity-card > p { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .ui-preview .activity-status { margin-top: 2px; padding: 4px 10px; border-radius: 10px; font-size: .75rem; }
+  .ui-preview .activity-card--chat { grid-column: 1 / -1; grid-template-columns: 36px minmax(0, 1fr) auto; align-items: center; column-gap: 12px; min-height: 0; padding: 12px 14px; }
+  .ui-preview .activity-card--chat > .activity-card-top { grid-column: 1; grid-row: 1; width: 36px; min-height: 36px; }
+  .ui-preview .activity-card--chat > h2 { grid-column: 2; grid-row: 1; align-self: center; margin: 0; }
+  .ui-preview .activity-card--chat > .activity-status { grid-column: 3; grid-row: 1; align-self: center; justify-self: end; margin: 0; padding: 6px 12px; }
+  .ui-preview .help-contacts { gap: 8px; margin-top: 12px; padding: 12px 14px; border-radius: 16px; }
+  .ui-preview .help-contacts-copy > h2 { font-size: .875rem; }
+  .ui-preview .help-contacts-copy > p { font-size: .8125rem; }
+  .ui-preview .help-contact-list { gap: 6px; }
+  .ui-preview .help-contact { min-height: 40px; padding: 0 12px; font-size: .8125rem; }
+  .ui-preview .help-contact > strong { font-size: 1rem; }
+}
+@media (max-width: 520px) {
+  .ui-preview .activity-editor .flow-actions { margin-right: -18px; margin-left: -18px; padding-right: 18px; padding-left: 18px; }
+}
+@media (max-width: 760px) and (hover: hover) {
+  /* Touch screens keep no stuck hover pill after a tap. */
+  .ui-preview .main-nav .nav-item:not([aria-disabled="true"]):not(.active):hover > .nav-icon { background: var(--paper-deep); }
+}

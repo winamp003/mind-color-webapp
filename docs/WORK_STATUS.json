@@ -1,7 +1,7 @@
 {
-  "stage": "review-cleanup-completed-local",
+  "stage": "ui-v4-design-committed-local",
   "developmentStatus": "production-published-real-ai-e2e-verified",
-  "currentTask": "코드 전체 검토와 정리 완료(로컬 수정, 커밋 전). 6aa811f 위의 작업본이며 운영에는 반영하지 않음",
+  "currentTask": "UI v4(디자인 제안 1–5) 로컬 커밋 완료([skip netlify], 푸시 전). 운영에는 반영하지 않음",
   "f1Progress": {
     "beforeBackup": "mind-color-f1-ai-quality-before-20261205-091502-903-KST-6ef6b2",
     "authorization": {
@@ -208,7 +208,7 @@
     "전체 통합 선행 실행에서 이전 Rules 검사가 남긴 가상 관리자 예약 문서 때문에 새 작업이 HTTP 409로 차단됐다. demo-mind-color의 예약 문서와 마지막 Rules fixture 구성을 대조했다. 기록은 test-results/admin-2b/firebase-20261203T234258Z/summary.json이다.",
     "교차 경합 보강과 겹친 이전 통합 실행에서 공유·제출·피드백·삭제 브라우저 시나리오가 제한 시간에 도달했다. 실행 중 코드가 달라져 현재 코드의 검증 증거로 사용하지 않는다. 기록은 test-results/admin-2b/firebase-20261203T234928Z/summary.json이다."
   ],
-  "nextTask": "사용자 결정: 로컬 커밋 여부([skip netlify], 푸시 없음). 푸시는 운영 배포이므로 별도 승인(로컬 커밋들이 함께 배포됨). CODE_REVIEW_20261210.md의 고치지 않은 15개 중 진행할 항목 결정",
+  "nextTask": "실제 스마트폰(iOS Safari, Android Chrome)에서 하단 탭 메뉴·고정 저장 바·화면 키보드 확인. 푸시는 운영 배포이므로 별도 승인(로컬 커밋 5개가 함께 배포됨). CODE_REVIEW_20261210.md의 고치지 않은 15개 중 진행할 항목 결정",
   "applicationRegression": {
     "previous765": "preserved; not rerun",
     "thisTaskUnit": 38,
@@ -307,8 +307,8 @@
   "currentTaskStatus": "completed-local",
   "git": {
     "branch": "main",
-    "head": "33ec832de959d5a5676dad70247ab7ce2fdd01e1",
-    "aheadOfOriginMain": 3,
+    "head": "7158fc14ac2440fb060a05de275dc80557dd4c9d",
+    "aheadOfOriginMain": 5,
     "behindOriginMain": 0,
     "localCommits": [
       {
@@ -323,19 +323,31 @@
         "contents": "Prettier formatting, template splitting, readability tools, docs, backup allowlist for Prettier configs, research panel CSS fix, split plan"
       },
       {
-        "hash": "this commit (see git log)",
+        "hash": "6aa811f36dcf6cbc71df5d4b78a5601adf61d70b",
         "subject": "refactor: split src/main.js into src/app modules [skip netlify]",
         "approval": "응 로컬 커밋해줘 (2026-12-10)",
+        "pushed": false
+      },
+      {
+        "hash": "7158fc14ac2440fb060a05de275dc80557dd4c9d",
+        "subject": "chore: review cleanup, Korean IME search guard and app fixes [skip netlify]",
+        "approval": "응 로컬 커밋하고 1번부터 진행해줘 (2026-12-11)",
+        "pushed": false
+      },
+      {
+        "hash": "this commit (see git log)",
+        "subject": "feat: phone tab bar, sticky activity save bar, chat order and teacher overview (UI v4) [skip netlify]",
+        "approval": "응 로컬 커밋해줘 (2026-12-11)",
         "pushed": false
       }
     ],
     "pushed": false,
     "deployed": false,
-    "approval": "사용자 \"응 로컬 커밋하고 0단계부터 진행해줘\" (로컬 커밋만, 푸시 승인 없음)",
+    "approval": "로컬 커밋만 승인됨(각 커밋마다 따로). 푸시 승인 없음",
     "statusPorcelain": [
       "(clean after this commit)"
     ],
-    "updatedAt": "2026-12-10T04:42:16.069Z"
+    "updatedAt": "2026-12-11T03:31:24.053Z"
   },
   "currentBuild": {
     "status": "passed",
@@ -1203,7 +1215,7 @@
       "priorCompletedBackupRetained": true
     }
   },
-  "updatedAt": "2026-12-10T14:47:50.227Z",
+  "updatedAt": "2026-12-11T03:31:24.053Z",
   "releaseReadiness": {
     "status": "conditional-go",
     "reviewCompletedAt": "2026-12-05T10:52:52.982Z",
@@ -4711,6 +4723,76 @@
       "mind-color-review-cleanup-fixes-in-progress-20261210-223006-316-KST-97834f",
       "mind-color-review-cleanup-firebase-run1-failed-20261210-233839-625-KST-8a3813"
     ],
-    "commit": "커밋하지 않음(승인 필요). 푸시·배포 없음"
+    "commit": "7158fc1 로컬 커밋([skip netlify], 사용자 \"응 로컬 커밋하고 1번부터 진행해줘\" 2026-12-11). 푸시·배포 없음"
+  },
+  "uiV4Design20261211": {
+    "date": "2026-12-11",
+    "status": "committed-local",
+    "request": "디자인 제안 5개(비공개 디자인 캔버스)를 1번부터 구현, 더 바꾸고 싶은 것도 바꿔도 됨",
+    "baseCommit": "7158fc1",
+    "doc": "docs/UI_V4_DESIGN_20261211.md",
+    "implemented": [
+      "1. 휴대폰(760px 이하) 하단 탭 메뉴(아이콘+글자), 761px 이상 위 메뉴 유지. 메뉴 항목 .nav-icon/.nav-text",
+      "2. 휴대폰 학생 홈 압축(2x2 카드, 대화 한 줄, 주간 색 24px, 설명은 화면 읽기용으로만)",
+      "3. 휴대폰 활동 편집 화면: 탭 숨김, 홈/저장 바 하단 고정(sticky), 색 미리보기 64px, 색 화면 간격",
+      "4. AI 대화: 동의 상자 → 표현 선택 → 입력 → 보내기 순서, 빈 대화 칸 접힘, 도움 연락처를 옆 칸 맨 위로",
+      "5. 교사 현황: 중립 막대색·정렬, 기간 칸 폭, 빈 날 옅게(is-empty), 피드백 대기·확인 요청 링크(1 이상일 때만)",
+      "추가: 터치 화면 hover 배경 남지 않게, 새 아이콘 document·bell"
+    ],
+    "skipped": {
+      "chatStarterChips": "학생이 자기 말로 쓰는 원칙과 충돌, 새 처리 이름 필요",
+      "segmentedPeriod": "select 유지(위험 낮춤)",
+      "sevenDayStrip": "월 단위 28–31줄이라 표 유지",
+      "researchCollapse": "저장 바 고정으로 해결, HTML 변경 안 함",
+      "moodScoreStreakBadge": "점수화 금지 원칙"
+    },
+    "changedFiles": [
+      "src/theme.css",
+      "src/views/shell.js",
+      "src/views/chat.js",
+      "src/views/teacher-dashboard.js",
+      "src/ui.js",
+      "src/app/routes.js",
+      "src/demo-activities-main.js",
+      "tests/e2e/ui-preview.spec.js",
+      "tests/e2e/teacher-dashboard.spec.js",
+      "tests/firebase-e2e/research-ux.spec.js",
+      "docs/UI_V4_DESIGN_20261211.md",
+      "AGENTS.md",
+      "README.md",
+      "docs/WORK_STATUS.json"
+    ],
+    "fixturesChanged": false,
+    "verifiedResults": {
+      "unit": "npm test 697 통과 / 0 실패",
+      "e2e": "npm run test:e2e 50 통과(새 5개 포함). 1차 48 통과/2 실패: 탭 메뉴 83px > 여백 80px을 새 검사가 잡음 → 여백 96px",
+      "firebaseRun1": {
+        "result": "Rules 41 통과, 171 통과 / 1 실패 (8.0분)",
+        "failure": "research-ux.spec.js 360px: 활동 편집 화면에서 숨겨진 탭 메뉴 \"홈\"을 누르려다 시간 초과(의도한 설계 변경) → 휴대폰 폭에서는 \"홈으로 돌아가기\"를 누르게 테스트 수정, 탭 숨김 확인 추가",
+        "log": "output/test-logs/firebase-ui-v4-run1.log (Git 제외)",
+        "failedBackup": "mind-color-ui-v4-firebase-run1-failed-20261211-121249-438-KST-fb8c1a"
+      },
+      "firebaseRun2": "Rules 41 통과, Emulator+Chrome 172 통과 / 0 실패 (7.0분). 로그 output/test-logs/firebase-ui-v4-run2.log",
+      "realAppDom": "app-dom-before-ui-v4.json 대비 1 동일·18 변경. 의도한 변경(메뉴 아이콘·글자 칸, 대화 2곳 이동, 교사 링크·is-empty)을 되돌리면 19/19 정확히 같음. 1·2회차 동일, 차단 요청 동일",
+      "production": "npm run test:production 1 통과",
+      "format": "npm run format:check 통과",
+      "rulesSha256": "88a250585b9e85fb3100e3034f79e7b11e79ce82033197ff39bb36b9e0daa323 (변경 없음)",
+      "build": "성공. CSS 187.87 kB SHA-256 612497e21099b23dbfa8d03205441a042a8e16d8abce03d69570b697eb2c876a(의도한 변경). 500 kB 초과 번들 경고 그대로",
+      "screenshots": "DEV 체험 Chrome 캡처 18장(390/768/1440), 가로 넘침 0"
+    },
+    "notVerified": [
+      "실제 스마트폰(iOS Safari, Android Chrome): safe-area, 주소창 높이 변화, 화면 키보드가 열렸을 때 고정 저장 바",
+      "Firefox·Safari의 meter 색",
+      "실제 앱(Firebase 로그인) 휴대폰 폭 캡처(실제 앱 HTML 비교는 1440×900)",
+      "사람이 보는 디자인 판단(사용자 확인 필요)"
+    ],
+    "backups": [
+      "mind-color-ui-v4-design-before-20261211-110714-367-KST-310ea5",
+      "mind-color-ui-v4-design-in-progress-20261211-114841-146-KST-0afd2d",
+      "mind-color-ui-v4-design-in-progress-20261211-120328-358-KST-9667af",
+      "mind-color-ui-v4-firebase-run1-failed-20261211-121249-438-KST-fb8c1a",
+      "mind-color-ui-v4-design-completed-20261211-122526-528-KST-77bb6b (커밋 전 작업본, 333개 파일, 재검증 통과)"
+    ],
+    "commit": "이 커밋(git log 참고), 사용자 \"응 로컬 커밋해줘\" (2026-12-11). [skip netlify], 푸시·배포 없음"
   }
 }

@@ -37,14 +37,14 @@ export function appNav({ role, classes }) {
       ? [
           ['overview', 'users', '학급 현황'],
           ['shared', 'book', '학생 기록'],
-          ['alerts', 'chat', '확인 필요 알림'],
-          ['worksheets', 'book', '맞춤 학습지'],
+          ['alerts', 'bell', '확인 필요 알림'],
+          ['worksheets', 'document', '맞춤 학습지'],
         ]
       : [
           ['home', 'home', '홈'],
           ['records', 'book', '마음 기록'],
           ['chat', 'chat', 'AI 대화'],
-          ['worksheets', 'book', '내 학습지'],
+          ['worksheets', 'document', '내 학습지'],
         ];
 }
 // The menu item shown as current: detail pages light up the list they belong to.

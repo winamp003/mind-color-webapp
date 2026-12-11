@@ -70,11 +70,17 @@ async function openChat(page) {
   await page.locator('.main-nav a[href="#/student/chat"]').click();
   await expect(page.locator('#chat-input')).toBeVisible();
 }
-async function openTopic(page, topic) {
-  await page.locator('.main-nav a[href="#/student/home"]').click();
+// UI v4: on phones an activity editor hides the tab bar, so its own home button leads back.
+async function leaveToHome(page) {
+  const menu = page.locator('.main-nav a[href="#/student/home"]');
+  if (await menu.isVisible()) await menu.click();
+  else await page.locator('[data-action="activity-home"]').click();
   if (await page.locator('#activity-leave-dialog').isVisible())
     await page.locator('[data-action="activity-leave-discard"]').click();
   await expect(page).toHaveURL(new RegExp('student/home$'));
+}
+async function openTopic(page, topic) {
+  await leaveToHome(page);
   const activity =
     topic.id === 'self-understanding'
       ? 'color'
@@ -270,6 +276,8 @@ for (const width of [360, 768, 1440])
     }
     expect(calls).toEqual(topics.map(topic => topic.id));
     if (width === 360) {
+      await expect(page.locator('.main-nav')).toBeHidden();
+      await leaveToHome(page);
       await page.locator('.main-nav a[href="#/student/chat"]').click();
       await checkChatInput(page);
     }

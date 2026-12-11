@@ -19,9 +19,33 @@ const activities = [
 ];
 const previewMessage = '화면 미리보기입니다. 실제 로그인은 진행하지 않아요.';
 
+// UI v4 (2026-12-11): phones (760px and below) carry the menu as a bottom tab bar; wider screens keep it above the page.
+async function expectMenuPlacement(page, width) {
+  const nav = await page.locator('.main-nav').boundingBox(),
+    main = await page.locator('#main-content').boundingBox(),
+    viewport = page.viewportSize();
+  if (width <= 760) {
+    expect(Math.abs(nav.y + nav.height - viewport.height)).toBeLessThanOrEqual(1);
+    const reserved = await page
+      .locator('.ui-layout')
+      .evaluate(element => parseFloat(getComputedStyle(element).paddingBottom));
+    // The page keeps room under its last line so the tab bar never hides content.
+    expect(reserved).toBeGreaterThanOrEqual(nav.height - 1);
+    for (const item of await page.locator('.main-nav .nav-item').all()) {
+      await expect(item.locator('.nav-icon')).toBeVisible();
+      await expect(item.locator('.nav-text')).toBeVisible();
+      expect((await item.boundingBox()).height).toBeGreaterThanOrEqual(44);
+    }
+  } else {
+    expect(nav.y + nav.height).toBeLessThanOrEqual(main.y + 1);
+    await expect(page.locator('.main-nav .nav-icon').first()).toBeHidden();
+    await expect(page.locator('.main-nav .nav-text').first()).toBeVisible();
+  }
+}
+
 for (const width of [360, 768, 1440])
   test(
-    'home keeps optional cards, upper navigation and keyboard access at ' + width + 'px',
+    'home keeps optional cards, the menu and keyboard access at ' + width + 'px',
     async ({ page }) => {
       const safety = await guardLocalPreview(page);
       await page.setViewportSize({ width, height: 1000 });
@@ -41,9 +65,7 @@ for (const width of [360, 768, 1440])
       await expect(worksheet).toHaveAttribute('href', '#/student/worksheets');
       await expect(worksheet).not.toHaveAttribute('aria-disabled', 'true');
       await expect(page.locator('.page-footer a[href="#/student/settings"]')).toBeVisible();
-      const nav = await page.locator('.main-nav').boundingBox(),
-        main = await page.locator('#main-content').boundingBox();
-      expect(nav.y + nav.height).toBeLessThanOrEqual(main.y + 1);
+      await expectMenuPlacement(page, width);
       await expectNoOverflow(page);
       const card = page.locator('[data-activity="color"]');
       await card.focus();
@@ -54,6 +76,76 @@ for (const width of [360, 768, 1440])
       await page.locator('[data-action="activity-home"]').focus();
       await page.keyboard.press('Enter');
       await expectHome(page);
+      safety.assertSafe();
+    },
+  );
+
+for (const width of [360, 768, 1440])
+  test(
+    'activity editors keep home and save in reach and the menu placement stays honest at ' +
+      width +
+      'px',
+    async ({ page }) => {
+      const safety = await guardLocalPreview(page);
+      await page.setViewportSize({ width, height: 1000 });
+      await startDemo(page);
+      for (const activity of ['color', 'emotion', 'photo', 'write']) {
+        await openActivity(page, activity);
+        const save = page.locator('#journal-save-form button[type="submit"]'),
+          home = page.locator('[data-action="activity-home"]');
+        if (width <= 760) {
+          // A phone editor is one focused task: no tab bar, and the save bar stays on screen while scrolling.
+          await expect(page.locator('.main-nav')).toBeHidden();
+          for (const button of [save, home]) {
+            const box = await button.boundingBox();
+            expect(box.y + box.height).toBeLessThanOrEqual(1000 + 1);
+            expect(box.y).toBeGreaterThanOrEqual(0);
+          }
+        } else await expect(page.locator('.main-nav')).toBeVisible();
+        await expectNoOverflow(page);
+        await home.focus();
+        await page.keyboard.press('Enter');
+        await expectHome(page);
+      }
+      await openActivity(page, 'color');
+      await page.locator('.color-option').first().click();
+      const save = page.locator('#journal-save-form button[type="submit"]');
+      await save.focus();
+      await page.keyboard.press('Enter');
+      await expectHome(page);
+      await expect(page.locator('[data-activity="color"]')).toHaveClass(/is-complete/);
+      safety.assertSafe();
+    },
+  );
+
+for (const width of [360, 1440])
+  test(
+    'chat asks for consent before the message box and keeps counselling lines first at ' +
+      width +
+      'px',
+    async ({ page }) => {
+      const safety = await guardLocalPreview(page);
+      await page.setViewportSize({ width, height: 1000 });
+      await startDemo(page);
+      await page.locator('.main-nav a[href="#/student/chat"]').click();
+      await expect(page).toHaveURL(/student\/chat$/);
+      const consent = page.locator('#chat-consent'),
+        input = page.locator('#chat-input');
+      await expect(consent).toBeVisible();
+      await expect(consent).not.toBeChecked();
+      expect(
+        await consent.evaluate(
+          (box, message) =>
+            Boolean(box.compareDocumentPosition(message) & Node.DOCUMENT_POSITION_FOLLOWING),
+          await input.elementHandle(),
+        ),
+      ).toBe(true);
+      const firstSide = page.locator('.chat-side > :first-child');
+      await expect(firstSide).toHaveClass(/help-contacts/);
+      await expect(firstSide).toContainText('1388');
+      await expect(firstSide).toContainText('109');
+      if (width <= 760) await expectMenuPlacement(page, width);
+      await expectNoOverflow(page);
       safety.assertSafe();
     },
   );

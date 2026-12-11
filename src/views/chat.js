@@ -103,19 +103,9 @@ export function renderChat(
         : ''
     }` +
     `<p class="form-error" role="alert">${esc(state.error)}</p>` +
+    // Consent and the optional context come first, then the message box and its send button (UI v4).
     `<form id="chat-form" aria-busy="${state.busy}">` +
-    `<label class="field" for="chat-input"><span>지금 나누고 싶은 이야기</span>` +
-    `<textarea id="chat-input" maxlength="600" rows="2" aria-describedby="chat-keyboard-help" placeholder="예: 오늘 발표를 마치고 여러 마음이 들었어요." ${state.busy ? 'readonly' : ''} ${state.ended || state.remaining === 0 ? 'disabled' : ''}>` +
-    `${esc(state.busy ? '' : state.draft)}</textarea></label>` +
-    `<div class="chat-compose-footer">` +
-    `<small id="chat-keyboard-help" class="record-meta">Enter로 보내기 · Shift+Enter로 줄바꿈</small>` +
-    `<span class="record-meta"><span id="chat-count">${state.draft.length}` +
-    `</span> / 600자</span>` +
-    `<button class="button primary" type="submit" ${
-      state.busy || state.ended || state.remaining === 0 ? 'disabled' : ''
-    }>` +
-    `${icon('chat')}이야기 보내기</button></div>` +
-    `${renderExpressionOptions(state, availableExpressionContext)}${
+    `${
       state.consent
         ? ''
         : `<label class="check-option chat-consent">` +
@@ -133,7 +123,18 @@ export function renderChat(
               : '이 브라우저에서 선택을 기억해요. 사진 파일은 대화에 첨부되지 않아요.'
           }` +
           `</small></span></label>`
-    }` +
+    }${renderExpressionOptions(state, availableExpressionContext)}` +
+    `<label class="field" for="chat-input"><span>지금 나누고 싶은 이야기</span>` +
+    `<textarea id="chat-input" maxlength="600" rows="2" aria-describedby="chat-keyboard-help" placeholder="예: 오늘 발표를 마치고 여러 마음이 들었어요." ${state.busy ? 'readonly' : ''} ${state.ended || state.remaining === 0 ? 'disabled' : ''}>` +
+    `${esc(state.busy ? '' : state.draft)}</textarea></label>` +
+    `<div class="chat-compose-footer">` +
+    `<small id="chat-keyboard-help" class="record-meta">Enter로 보내기 · Shift+Enter로 줄바꿈</small>` +
+    `<span class="record-meta"><span id="chat-count">${state.draft.length}` +
+    `</span> / 600자</span>` +
+    `<button class="button primary" type="submit" ${
+      state.busy || state.ended || state.remaining === 0 ? 'disabled' : ''
+    }>` +
+    `${icon('chat')}이야기 보내기</button></div>` +
     `</form><div class="chat-actions">` +
     `${
       state.busy
@@ -143,14 +144,16 @@ export function renderChat(
     `<button class="button secondary small" data-action="chat-reset">새 대화</button>` +
     `<button class="button ghost small" data-action="chat-end">대화 끝내고 지우기</button>` +
     `<a class="text-link" href="#/student/settings">AI 동의 설정</a></div></section>` +
-    `<div class="chat-side">${referencePanel}<aside class="panel chat-about">` +
+    // Counselling lines lead the side column so they stay near the conversation on phones too.
+    `<div class="chat-side">${renderHelpContacts({ compact: true })}${referencePanel}` +
+    `<aside class="panel chat-about">` +
     `<span class="tiny-icon">${icon('heart')}</span><h2>선택은 언제나 나에게</h2>` +
     `<p>정해진 감정을 맞히는 대화가 아니에요. AI의 질문에 답하지 않거나, 내 말을 고치거나, 언제든 그만할 수 있어요.</p>` +
     `<h3>내 기록과 따로 나눠요</h3>` +
     `<p>대화는 이 탭에서만 이어지며 개인 기록이나 선생님 화면에 자동으로 저장·공유하지 않아요. 새로고침·로그아웃·종료 시 앱의 대화 상태를 지워요.</p>` +
     `<p class="principle-note">대화는 최대 8회, 30분 동안 이어져요. 도움이 필요하면 보호자, 믿을 수 있는 교사나 상담 선생님에게 이야기해요. 지금 안전이 걱정된다면 가까운 어른에게 바로 알려요.</p>` +
     `<p class="record-meta">서버에 AI 설정이 없어도 마음 기록 기능은 계속 사용할 수 있어요.</p></aside>` +
-    `${renderHelpContacts({ compact: true })}</div></div>` +
+    `</div></div>` +
     `${
       activity
         ? `<div class="flow-actions activity-actions">` +
