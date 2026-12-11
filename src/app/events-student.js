@@ -1,10 +1,9 @@
 // Student clicks, changes and chat sending of the real app (moved unchanged from src/main.js,
 // stage 3d). Called by src/app/events.js in the original order; returns CONTINUE when nothing
 // stopped the event.
-import { STUDENT_FLOW_PAGES } from '../student-flow.js';
+import { appState } from './state.js';
 import { isStudentActivity } from '../student-activities.js';
 import { toggleActivityResearch } from '../activity-research.js';
-import { appState } from './state.js';
 import {
   availableExpressionContext,
   invalidateDraftChatContext,
@@ -50,16 +49,6 @@ export async function handleStudentClick(button, action) {
   if (action === 'dismiss-consent-notice' && appState.session.role === 'student') {
     aiConsent.markNoticeRead();
     renderPreservingFocus();
-    return;
-  }
-  if (
-    action === 'finish-without-record' &&
-    appState.session.role === 'student' &&
-    route().page === 'review'
-  ) {
-    finishDraft();
-    chat.reset(false, { keepConsent: true });
-    go('/student/home');
     return;
   }
   if (appState.session.role === 'student' && route().page === 'photo') {
@@ -177,14 +166,6 @@ export async function handleStudentClick(button, action) {
     appState.draft.color = '';
     appState.draft.colorName = '';
     render();
-  }
-  if (['next-color', 'next-emotion', 'next-photo'].includes(action))
-    document.querySelector('#journal-save-form')?.requestSubmit();
-  if (action === 'skip-assist') {
-    finishChatActivity();
-  }
-  if (action === 'review-edit' && STUDENT_FLOW_PAGES.includes(button.dataset.page)) {
-    requestActivityLeave('#/student/' + button.dataset.page);
   }
   if (action === 'remove-photo') {
     resetPhotoAnalysis();

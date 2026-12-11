@@ -71,6 +71,41 @@ test('anonymous, staff, cross-origin and undeclared inputs never reach record de
   assert.equal(deletes, 0);
 });
 
+test('a body over 2048 bytes is refused even when sent in chunks without Content-Length', async () => {
+  let deletes = 0;
+  const handler = createRecordDeleteHandler({
+    verifyToken: async () => ({ uid: 'student-a', role: 'student' }),
+    deleteRecord: async () => {
+      deletes++;
+      return {};
+    },
+  });
+  const chunked = parts =>
+    new Request('https://example.test/.netlify/functions/record-delete', {
+      method: 'POST',
+      headers: {
+        Origin: 'https://example.test',
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer synthetic-token',
+      },
+      body: new ReadableStream({
+        start(controller) {
+          for (const part of parts) controller.enqueue(new TextEncoder().encode(part));
+          controller.close();
+        },
+      }),
+      duplex: 'half',
+    });
+  const padded = '{"recordId":"record-one"' + ' '.repeat(2100) + '}';
+  const oversized = await handler(chunked([padded.slice(0, 1000), padded.slice(1000)]));
+  assert.equal(oversized.status, 400);
+  assert.equal((await oversized.json()).error.code, 'INVALID_REQUEST');
+  assert.equal(deletes, 0);
+  const small = await handler(chunked(['{"recordId":', '"record-one"}']));
+  assert.equal(small.status, 200);
+  assert.equal(deletes, 1);
+});
+
 test('active visibility returns a bounded withdrawal error without deleting history', async () => {
   const handler = createRecordDeleteHandler({
     verifyToken: async () => ({ uid: 'student-a', role: 'student' }),

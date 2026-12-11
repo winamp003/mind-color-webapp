@@ -1,4 +1,4 @@
-import test from 'node:test';
+import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   mkdtempSync,
@@ -8,6 +8,7 @@ import {
   readdirSync,
   symlinkSync,
   existsSync,
+  rmSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
@@ -18,10 +19,16 @@ import {
   includedSource,
 } from '../scripts/lib/workspace-backup.mjs';
 const sha = data => createHash('sha256').update(data).digest('hex');
+// Each fixture lives in its own temporary folder; remove them all when the file finishes.
+const temporaryParents = [];
+after(() => {
+  for (const parent of temporaryParents) rmSync(parent, { recursive: true, force: true });
+});
 function fixture() {
   const parent = mkdtempSync(join(tmpdir(), 'mind-color-backup-tests-')),
     root = join(parent, 'source'),
     backupRoot = join(parent, 'backups');
+  temporaryParents.push(parent);
   mkdirSync(root);
   mkdirSync(backupRoot);
   const inventory = { head: 'a'.repeat(40), files: [], changes: [] };

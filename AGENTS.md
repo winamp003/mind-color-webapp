@@ -7,6 +7,7 @@
 - 운영: https://mindcolorwebapp.netlify.app. GitHub `main`에 푸시하면 Netlify가 자동으로 빌드해 운영에 배포합니다. 마지막 운영 코드는 `eafb519`(2026-12-09)입니다.
 - 로컬 커밋(푸시·배포 전, `origin/main`보다 3개 앞섬): `b5e9cc7` UI v3 개편(학생 화면, 관리자 메뉴, 빈 학급 삭제)과 같은 날 기록 순서 수정, `33ec832` 동작을 바꾸지 않은 코드 가독성 정리(Prettier 서식, 긴 HTML 문자열 분할). 로컬 검증은 끝났고 운영에는 반영하지 않았습니다. → [docs/UI_V3_REDESIGN_20261210.md](docs/UI_V3_REDESIGN_20261210.md), [docs/CODE_READABILITY_20261210.md](docs/CODE_READABILITY_20261210.md)
 - 그 위의 세 번째 로컬 커밋(`[skip netlify]`, 푸시 전): `src/main.js` 나누기 0–4단계. 1,975줄이던 `main.js`는 시작 순서만 남은 28줄이 되고 나머지는 `src/app/` 13개 파일로 옮겼습니다. 동작, 실제 앱 화면 HTML, 리스너 등록 순서, 처리하는 이름 목록이 하위 단계마다 그대로임을 확인했습니다. 운영에는 반영하지 않았습니다. → [docs/MAIN_JS_SPLIT_PLAN_20261210.md](docs/MAIN_JS_SPLIT_PLAN_20261210.md)
+- 그 위의 로컬 수정(커밋 전): 코드 전체 검토와 정리. 쓰지 않는 처리 코드 7개 삭제, 실제 앱 버그 5개(학급 전환 시 편집기 비움, 검색창 한글 조합, 오래 남는 오류, 교사 재연결 안내, 늦은 학급 응답), 서버 정리 4개, 학습지 실제 검증의 저장 비용 확인 조건, `npm test`가 `tests/*.test.js` 전체 실행. 결정이 필요한 15개는 고치지 않고 남겼습니다. → [docs/CODE_REVIEW_20261210.md](docs/CODE_REVIEW_20261210.md)
 - 진행 상태와 실제 검증 수치: [docs/WORK_STATUS.json](docs/WORK_STATUS.json)의 최신 항목.
 - Firestore Rules SHA-256 `88a250585b9e85fb3100e3034f79e7b11e79ce82033197ff39bb36b9e0daa323`: 로컬 파일과 2026-12-09 운영 readback이 같습니다.
 
@@ -27,7 +28,7 @@
 
 - Vite + Vanilla JavaScript ES modules. React·Next.js·UI 프레임워크를 추가하지 않습니다. COSS는 토큰·상태 기준만 참고한 네이티브 구현이며, 공식 React 컴포넌트를 적용했다고 표시하지 않습니다.
 - 스타일은 `src/ui-preview.css`와 그 위에 덮는 `src/theme.css`(토큰)입니다. 글꼴은 OFL `@fontsource` 패키지로 직접 제공하며 외부 CDN을 쓰지 않습니다.
-- 화면은 `app.innerHTML`로 다시 그립니다. 입력 중 재렌더로 한글 조합이 끊기지 않도록 `inputOnly` 동기화와 composition 가드를 씁니다(학급 관리 참고). 단, UID·역할 변경, 권한 거부, 잠금은 즉시 반영합니다.
+- 화면은 `app.innerHTML`로 다시 그립니다. 입력 중 재렌더로 한글 조합이 끊기지 않도록 `inputOnly` 동기화와 composition 가드를 씁니다(학급 관리 참고). 입력할 때마다 다시 그리는 검색창은 조합 중(`event.isComposing`)에는 값만 기억하고 `compositionend`에서 반영합니다(`src/app/events.js`). 단, UID·역할 변경, 권한 거부, 잠금은 즉시 반영합니다.
 - 사용자 입력은 `escapeHtml`로 렌더링합니다.
 - 서식은 Prettier 3.10.2(`.prettierrc.json`, `.prettierignore`)로 맞춥니다. JS를 고친 뒤 `npm run format`을 실행하고 `npm run format:check`로 확인합니다. 문서·JSON·CSS·HTML과 `server/assets`는 서식 대상이 아닙니다(승인 문서는 해시로 확인하므로 건드리지 않습니다).
 - 긴 HTML을 한 줄에 몰아 쓰지 않습니다. 태그 경계에서 나눈 짧은 템플릿을 `+`로 잇고, 긴 `${}` 식은 `${` 뒤에서 줄을 바꿔 Prettier가 조건·반복 구조를 펼치게 합니다. `scripts/readability/split-long-templates.mjs`가 이 방식으로 나눕니다. 안내 문장은 검색·교정이 쉽도록 문장 중간에서 자르지 않습니다.
@@ -76,7 +77,7 @@
 
 ## 6. 학생 화면
 
-- 활동은 색 → 감정 → 사진 선택 → 글 → 선택 AI → 확인·수정 → 최종 저장입니다. 활동마다 따로 저장하고 홈으로 돌아올 수 있습니다. `journal-form`은 이동만, `journal-save-form`만 실제로 저장합니다. 저장 스냅샷, 편집·이동 잠금, 떠날 때 머무르기·버리기·저장 확인을 유지합니다.
+- 활동은 색 → 감정 → 사진 선택 → 글 → 선택 AI → 확인·수정 → 최종 저장입니다. 활동마다 따로 저장하고 홈으로 돌아올 수 있습니다. 실제 저장은 `journal-save-form`만 합니다. 저장 스냅샷, 편집·이동 잠금, 떠날 때 머무르기·버리기·저장 확인을 유지합니다.
 - AI에 초안이나 사진을 자동 첨부하지 않습니다. AI 오류나 미설정 상태에서도 건너뛸 수 있습니다.
 - 홈 카드는 같은 날 가장 최근 기록을 엽니다. "이번 주 나의 마음색"에는 본인이 저장한 기록의 학생 선택 색만 보입니다.
 - 도움 연락처(청소년상담 1388, 자살예방상담 109, 담임·상담 선생님)는 홈과 대화 화면에 표시만 합니다. 감지·알림·전달은 하지 않습니다.
@@ -158,7 +159,7 @@
 
 ## 12. 검증과 보고
 
-- `npm test`(단위), `npm run test:e2e`(DEV 체험·무설정 차단 화면), `npm run test:rules`(Firestore Emulator 보안 규칙), `npm run test:firebase`(Rules + Auth/Firestore Emulator + Chrome 통합), `npm run test:production`(빌드 결과에서 DEV 체험이 열리지 않는지), `npm run format:check`, `npm run build`.
+- `npm test`(단위, `tests/*.test.js` 전체. 새 단위 테스트 파일은 목록에 따로 넣지 않아도 실행됨), `npm run test:e2e`(DEV 체험·무설정 차단 화면), `npm run test:rules`(Firestore Emulator 보안 규칙), `npm run test:firebase`(Rules + Auth/Firestore Emulator + Chrome 통합), `npm run test:production`(먼저 빌드한 뒤, 빌드 결과에서 DEV 체험이 열리지 않는지), `npm run format:check`, `npm run build`.
 - Vite는 한 프로젝트에 개발 서버를 하나만 띄웁니다. `test:e2e`·`test:firebase`·`demo-dom-snapshot`은 동시에 실행하지 말고 차례로 실행합니다.
 - Rules를 바꾸면 Emulator에서 허용과 거부를 모두 검사합니다. 모킹만으로 Rules 통과라고 보고하지 않습니다.
 - 최소 검증: 비로그인 거부, 학생 간 개인 기록 격리, 역할 승격·학급 위조 차단, 미승인 교사 거부, 허용한 학생 본인 CRUD, 공유 위조 차단, 제출 사본 불변, 동의 철회, 피드백 권한.
@@ -200,7 +201,7 @@
 ## 14. 문서 안내
 
 - 시작과 실행: [README.md](README.md)
-- 현재 상태: [docs/WORK_STATUS.json](docs/WORK_STATUS.json), 진행 중 [docs/MAIN_JS_SPLIT_PLAN_20261210.md](docs/MAIN_JS_SPLIT_PLAN_20261210.md), 가독성 정리 [docs/CODE_READABILITY_20261210.md](docs/CODE_READABILITY_20261210.md), 화면 개편 [docs/UI_V3_REDESIGN_20261210.md](docs/UI_V3_REDESIGN_20261210.md)
+- 현재 상태: [docs/WORK_STATUS.json](docs/WORK_STATUS.json), 코드 검토 [docs/CODE_REVIEW_20261210.md](docs/CODE_REVIEW_20261210.md), main.js 나누기 [docs/MAIN_JS_SPLIT_PLAN_20261210.md](docs/MAIN_JS_SPLIT_PLAN_20261210.md), 가독성 정리 [docs/CODE_READABILITY_20261210.md](docs/CODE_READABILITY_20261210.md), 화면 개편 [docs/UI_V3_REDESIGN_20261210.md](docs/UI_V3_REDESIGN_20261210.md)
 - 운영 배포 기록: [docs/PRODUCTION_SUBMISSION_20261209.md](docs/PRODUCTION_SUBMISSION_20261209.md), [docs/CLASS_MANAGEMENT_PRODUCTION_20261209.md](docs/CLASS_MANAGEMENT_PRODUCTION_20261209.md), [docs/CLASS_MANAGEMENT_UX_20261209.md](docs/CLASS_MANAGEMENT_UX_20261209.md)
 - 계정과 권한: [docs/STUDENT_START.md](docs/STUDENT_START.md), [docs/USER_APPROVAL.md](docs/USER_APPROVAL.md), [docs/ADMIN_BOOTSTRAP.md](docs/ADMIN_BOOTSTRAP.md), [docs/GOOGLE_LOGIN.md](docs/GOOGLE_LOGIN.md)
 - Firebase: [docs/FIREBASE_SETUP.md](docs/FIREBASE_SETUP.md), [docs/FIRESTORE_DEPLOYMENT.md](docs/FIRESTORE_DEPLOYMENT.md), [docs/FIREBASE_CONNECTION_CHECK.md](docs/FIREBASE_CONNECTION_CHECK.md)

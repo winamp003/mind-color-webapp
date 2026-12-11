@@ -26,7 +26,6 @@ export const appState = {
   mutationBusy: false,
   savingRoute: '',
   draft: newDraft(),
-  returningToReview: false,
   draftError: '',
   activityKey: '',
   activityPage: '',

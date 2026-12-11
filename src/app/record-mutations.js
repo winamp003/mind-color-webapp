@@ -166,8 +166,11 @@ export async function submitRecordMutation(event, form) {
     }
   } catch (error) {
     if (version === appState.sessionVersion) {
-      appState.draftError = dataErrorMessage(error);
-      toast(appState.draftError);
+      const message = dataErrorMessage(error);
+      // draftError is shown only above an activity editor, so keep only the save form's error;
+      // a sharing, deletion or feedback error would otherwise reappear on a later editor.
+      if (form.id === 'journal-save-form') appState.draftError = message;
+      toast(message);
       renderPreservingFocus();
     }
   } finally {

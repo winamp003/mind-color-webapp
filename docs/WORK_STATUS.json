@@ -1,7 +1,7 @@
 {
-  "stage": "main-js-split-committed-local",
+  "stage": "review-cleanup-completed-local",
   "developmentStatus": "production-published-real-ai-e2e-verified",
-  "currentTask": "src/main.js 나누기 0–4단계 완료, 로컬 커밋(이 기록이 들어 있는 커밋, [skip netlify]), 푸시 전",
+  "currentTask": "코드 전체 검토와 정리 완료(로컬 수정, 커밋 전). 6aa811f 위의 작업본이며 운영에는 반영하지 않음",
   "f1Progress": {
     "beforeBackup": "mind-color-f1-ai-quality-before-20261205-091502-903-KST-6ef6b2",
     "authorization": {
@@ -208,7 +208,7 @@
     "전체 통합 선행 실행에서 이전 Rules 검사가 남긴 가상 관리자 예약 문서 때문에 새 작업이 HTTP 409로 차단됐다. demo-mind-color의 예약 문서와 마지막 Rules fixture 구성을 대조했다. 기록은 test-results/admin-2b/firebase-20261203T234258Z/summary.json이다.",
     "교차 경합 보강과 겹친 이전 통합 실행에서 공유·제출·피드백·삭제 브라우저 시나리오가 제한 시간에 도달했다. 실행 중 코드가 달라져 현재 코드의 검증 증거로 사용하지 않는다. 기록은 test-results/admin-2b/firebase-20261203T234928Z/summary.json이다."
   ],
-  "nextTask": "사용자 결정: 쓰이지 않는 처리 코드 7개를 지울지(제안만 함). 푸시는 운영 배포이므로 별도 승인(로컬 커밋 3개가 함께 배포됨).",
+  "nextTask": "사용자 결정: 로컬 커밋 여부([skip netlify], 푸시 없음). 푸시는 운영 배포이므로 별도 승인(로컬 커밋들이 함께 배포됨). CODE_REVIEW_20261210.md의 고치지 않은 15개 중 진행할 항목 결정",
   "applicationRegression": {
     "previous765": "preserved; not rerun",
     "thisTaskUnit": 38,
@@ -1203,7 +1203,7 @@
       "priorCompletedBackupRetained": true
     }
   },
-  "updatedAt": "2026-12-10T12:57:33.564Z",
+  "updatedAt": "2026-12-10T14:47:50.227Z",
   "releaseReadiness": {
     "status": "conditional-go",
     "reviewCompletedAt": "2026-12-05T10:52:52.982Z",
@@ -4631,5 +4631,86 @@
     },
     "commit": "committed locally with [skip netlify] after approval; not pushed",
     "finalBackupBeforeCommit": "mind-color-main-split-completed-20261210-211245-575-KST-22f3f7 (329 files, verified)"
+  },
+  "reviewCleanup20261210": {
+    "date": "2026-12-10",
+    "status": "completed-local",
+    "request": "안 쓰는 처리 코드 7개 정리, 부족한 것·중복된 것 전체 검토 후 수정",
+    "baseCommit": "6aa811f",
+    "doc": "docs/CODE_REVIEW_20261210.md",
+    "fixed": {
+      "unusedHandlersRemoved": [
+        "finish-without-record",
+        "skip-assist",
+        "review-edit",
+        "next-color",
+        "next-emotion",
+        "next-photo",
+        "journal-form"
+      ],
+      "appBugs": [
+        "학급 전환 시 열린 기록 편집기가 비고 저장하면 중복 기록이 생김 → activityKey도 지움 (src/app/events.js)",
+        "내 기록·교사·관리자 검색이 한글 조합 중 다시 그림 → isComposing 동안 값만 기억, compositionend에서 반영 (src/app/events.js)",
+        "공유·삭제·피드백 오류가 나중에 편집 화면에 다시 나타남 → draftError는 저장 폼 오류만 (src/app/record-mutations.js)",
+        "교사 재연결 후 서버 확인이 끝나도 연결 끊김 안내가 남는 경우 → repository.refresh()가 true 반환 (src/firebase/repository.js)",
+        "학급 전환 응답이 늦게 오면 다음 세션에 오류 표시 가능 → sessionVersion·저장소 확인 (src/app/events.js)"
+      ],
+      "server": [
+        "record-delete 본문을 읽으면서 2048바이트 제한",
+        "class-management 401·403 코드 허용 목록",
+        "ChatError와 Firebase 진단 코드 목록을 server/server-errors.mjs 하나로",
+        "applyPendingRole 불필요한 인자 3개 제거(동작 같음)"
+      ],
+      "learningLiveVerifier": "scripts/verify-learning-live.mjs 실행 조건에 LEARNING_STORAGE_ZERO_COST_CONFIRMED=true 추가(문서에 있던 유료 호출 차단 조건, 더 막는 방향)",
+      "testConfig": [
+        "npm test = tests/*.test.js 전체(빠져 있던 8개 파일 70개 테스트 포함)",
+        "pretest:production 빌드",
+        "백업 도구 테스트 임시 폴더 정리"
+      ],
+      "deadCodeAndDemo": [
+        "teacher.js 실행 불가 overview 분기",
+        "student.js 미사용 import·returnToReview",
+        "chat.js 체험 전용 분기",
+        "체험 모드 버튼 동작 맞춤",
+        "스냅샷 스크립트 경로",
+        ".vercelignore 패턴"
+      ]
+    },
+    "intendedFixtureChanges": {
+      "tests/fixtures/app-handler-inventory.js": "7개 이름 삭제, 검색창 3개 1→2, journal-save-form 3→4, 처리 이름 106개, unrendered 비어 있음",
+      "tests/fixtures/app-listener-order.js": "div#app input 뒤에 div#app compositionend 1개 추가"
+    },
+    "notFixed": "15개, docs/CODE_REVIEW_20261210.md \"고치지 않은 것\" 표(rateLimit, 학생 AI 최신 역할 재확인, 연구 검색 토큰 재확인, student-start 경로, 서버 HTTP 처리 중복, 레거시 store.js, assist·review 경로, 지침 §4 /__dev 문구, 토큰 갱신 시 textarea 커서, 사진만 남은 저장 안내, 클라이언트 작은 중복, 실제 대화 검증 도구 명령·@napi-rs/canvas, CSS 중복, LEARNING_NOT_CONFIGURED, 색 값 esc)",
+    "verifiedResults": {
+      "unit": "npm test 697 통과 / 0 실패 (최종 코드)",
+      "e2e": "npm run test:e2e 45 통과 (최종 코드)",
+      "firebaseRun1": {
+        "result": "Rules 41 통과, Emulator+Chrome 170 통과 / 2 실패 (1.1시간)",
+        "failures": [
+          "app.spec.js:637 새로 넣은 확인이 틀림: #activity-leave-dialog는 늘 DOM에 있음 → 보이지 않음과 홈 주소 확인으로 테스트 수정(앱 수정 아님)",
+          "learning-worksheets.spec.js:291 한 테스트가 59.5분 멈춘 뒤 배포 요청 403. 학습지 서버·테스트는 이번에 바꾸지 않음. 실행 환경 정지로 추정했으나 원인 확인은 못 함"
+        ],
+        "log": "output/test-logs/firebase-review-run1.log (Git 제외)",
+        "failedBackup": "mind-color-review-cleanup-firebase-run1-failed-20261210-233839-625-KST-8a3813"
+      },
+      "firebaseRun2": "Rules 41 통과, Emulator+Chrome 172 통과 / 0 실패 (5.4분). learning-worksheets.spec.js:291은 5.3초에 통과. 로그 output/test-logs/firebase-review-run2.log",
+      "realAppDom": "compare-dom-snapshots: app-dom-before-review.json 대비 19 동일, 0 변경, 0 추가, 0 제거",
+      "production": "npm run test:production(먼저 빌드) 1 통과",
+      "format": "npm run format:check 통과",
+      "rulesSha256": "88a250585b9e85fb3100e3034f79e7b11e79ce82033197ff39bb36b9e0daa323 (운영 readback과 같음, 변경 없음)"
+    },
+    "notVerified": [
+      "운영 배포·운영 Firebase: 하지 않음",
+      "실제 OpenAI 호출: 하지 않음(모의 응답 테스트만)",
+      "실제 한국어 IME: Chrome CDP 조합 흉내로만 확인, 실제 키보드·휴대폰 IME는 사람 확인 필요",
+      "learning-worksheets.spec.js:291 1회차 정지·403의 원인"
+    ],
+    "backups": [
+      "mind-color-review-cleanup-before-20261210-220526-857-KST-666ddd",
+      "mind-color-review-cleanup-unused-handlers-in-progress-20261210-221023-772-KST-ba06f7",
+      "mind-color-review-cleanup-fixes-in-progress-20261210-223006-316-KST-97834f",
+      "mind-color-review-cleanup-firebase-run1-failed-20261210-233839-625-KST-8a3813"
+    ],
+    "commit": "커밋하지 않음(승인 필요). 푸시·배포 없음"
   }
 }

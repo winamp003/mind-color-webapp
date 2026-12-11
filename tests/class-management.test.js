@@ -147,6 +147,22 @@ test('unrecognized storage failures expose no source error or account data', asy
   assert.equal(response.status, 503);
   assert.deepEqual(await response.json(), { code: 'CLASS_MANAGEMENT_UNAVAILABLE' });
 });
+test('401 and 403 failures from other modules pass on only known codes', async () => {
+  const f = fixture();
+  for (const [status, code, expected] of [
+    [401, 'AUTH_REQUIRED', 'AUTH_REQUIRED'],
+    [403, 'ADMIN_REQUIRED', 'ADMIN_REQUIRED'],
+    [401, 'SYNTHETIC_UPSTREAM_CODE', 'AUTH_REQUIRED'],
+    [403, 'SYNTHETIC_UPSTREAM_CODE', 'ADMIN_REQUIRED'],
+  ]) {
+    f.deps.list = async () => {
+      throw Object.assign(Error('SYNTHETIC_PRIVATE_UPSTREAM'), { status, code });
+    };
+    const response = await f.send({ action: 'list' });
+    assert.equal(response.status, status);
+    assert.deepEqual(await response.json(), { code: expected });
+  }
+});
 test('oversized requests fail before any list, preview or mutation', async () => {
   const f = fixture();
   assert.equal(

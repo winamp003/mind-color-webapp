@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { openAdminPage } from './helpers/admin-pages.js';
+import { composeKorean } from './helpers/korean-ime.js';
 import { dateKey } from '../../src/data.js';
 import { createHmac } from 'node:crypto';
 test.use({ trace: 'off', video: 'off', screenshot: 'off' });
@@ -601,6 +602,13 @@ test('교사 배정이 철회되면 이미 열린 상세도 즉시 비운다', a
     await expect(page.getByRole('heading', { name: '승인된 학급이 없어요' })).toBeVisible();
     await expect(page.locator('main')).not.toContainText('처음 제출한 나의 이야기');
     await expect(page.locator('#feedback-form')).toHaveCount(0);
+    // With no class left, reconnecting still finishes the server check and removes the
+    // connection-lost notice.
+    await page.context().setOffline(true);
+    await expect(page.getByText('서버 연결이 끊겨', { exact: false })).toBeVisible();
+    await page.context().setOffline(false);
+    await expect(page.getByText('서버 연결이 끊겨', { exact: false })).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: '승인된 학급이 없어요' })).toBeVisible();
   } finally {
     await db.doc(`classes/${classId}/members/${users.teacher.uid}`).update({ status: 'active' });
     await db.doc(`classes/${classId}/sharedRecords/ui-private-b`).delete();
@@ -668,6 +676,25 @@ test('학급을 이동한 뒤에도 이전 학급 동의를 찾아 철회할 수
       (await db.doc(`classes/${classId}/activities/color-day/submissions/${recordId}`).get()).data()
         .active,
     ).toBe(false);
+    // Switching class while an unchanged record editor is open keeps that record loaded:
+    // the editor is not emptied and leaving asks nothing.
+    await nav(page, `student/write/${recordId}`);
+    await expect(page.locator('#journal-title')).toHaveValue(source.title);
+    await expect(page.locator('#journal-body')).toHaveValue(source.body);
+    // Mark the editor so the checks below run on the editor drawn after the class switch.
+    await page.locator('#journal-body').evaluate(node => {
+      node.dataset.beforeClassSwitch = 'true';
+    });
+    await page.locator('#class-selector').selectOption(nextClass);
+    await expect(page.locator('#class-selector')).toHaveValue(nextClass);
+    await expect(page.locator('#journal-body:not([data-before-class-switch])')).toHaveCount(1);
+    await expect(page.locator('#journal-title')).toHaveValue(source.title);
+    await expect(page.locator('#journal-body')).toHaveValue(source.body);
+    await nav(page, 'student/home');
+    // The closed leave dialog is always in the page; it must not open, and the hash must move.
+    await expect(page.locator('.activity-home')).toBeVisible();
+    await expect(page.locator('#activity-leave-dialog')).not.toBeVisible();
+    await expect(page).toHaveURL(/#\/student\/home$/);
   } finally {
     const reset = db.batch();
     reset.update(db.doc(`classes/${classId}/members/${users.a.uid}`), { status: 'active' });
@@ -677,6 +704,22 @@ test('학급을 이동한 뒤에도 이전 학급 동의를 찾아 철회할 수
     reset.delete(db.doc(`classes/${nextClass}`));
     await reset.commit();
   }
+});
+test('검색창은 한글을 조합하는 동안 다시 그리지 않고 조합이 끝나면 검색한다', async ({ page }) => {
+  const query = '한글조합검색어없음';
+  await login(page, 'a');
+  await nav(page, 'student/records');
+  await expect(page.locator('.result-count')).not.toHaveText('0개의 기록');
+  await composeKorean(page, page.locator('#record-search'), query);
+  await expect(page.locator('.result-count')).toHaveText('0개의 기록');
+  await expect(page.locator('#record-search')).toBeFocused();
+  await logout(page);
+  await login(page, 'teacher');
+  await page.locator('#class-selector').selectOption(classId);
+  await nav(page, 'teacher/shared');
+  await composeKorean(page, page.locator('#teacher-search'), query);
+  await expect(page.locator('.panel-heading .tag')).toHaveText('0개');
+  await expect(page.locator('#teacher-search')).toBeFocused();
 });
 for (const width of [360, 768, 1440])
   test(`인증된 기존 학생·교사 전체 화면 ${width}px`, async ({ page }, testInfo) => {

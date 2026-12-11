@@ -1,3 +1,8 @@
+// Stages 3a–3f are done (2026-12-10); their commands now stop because src/main.js no longer holds
+// the statements they move, and they are kept as a record. `relink` is still useful: it rebuilds the
+// imports and exports of the PARTS files below after code moves between them, keeping each file's
+// existing import order. Files outside PARTS (state.js, routes.js, messages.js, admin-pages.js) are
+// read as ordinary modules and their own imports are left as they are.
 // Stage 3 of docs/MAIN_JS_SPLIT_PLAN_20261210.md: split src/main.js into modules under src/app/
 // without rewriting the moved code. A sub-stage moves whole top-level statements (or a range of
 // statements inside a listener) as text; then every import and export of the participating files
@@ -569,6 +574,13 @@ for (const rel of PARTS) {
     }
   }
   parts.set(rel, {
+    // The file's own import order and specifier order, kept when imports are rebuilt.
+    order: imports.map(node =>
+      node.source.value.startsWith('.')
+        ? resolve(dirname(absolute(rel)), node.source.value)
+        : node.source.value,
+    ),
+    names: imports.flatMap(node => node.specifiers.map(item => item.local.name)),
     header: code.slice(0, imports[0].start),
     body: code.slice(imports.at(-1).end),
     created: false,
@@ -884,22 +896,34 @@ for (const [rel, item] of parts) {
     return value.startsWith('.') ? value : './' + value;
   };
   const bySource = needs.get(rel);
-  const sources = [
+  const wanted = [
     ...sourceOrder.filter(
       source =>
         (sideEffects.get(rel) || []).includes(source) || (bySource.has(source) && !isPart(source)),
     ),
     ...PARTS.map(absolute).filter(source => bySource.has(source)),
   ];
+  // Imports the file already has keep their place; new ones follow.
+  const own = item.order || [];
+  const sources = [
+    ...own.filter(source => wanted.includes(source)),
+    ...wanted.filter(source => !own.includes(source)),
+  ];
+  const keepOrder = (names, fallback) => {
+    const known = item.names || [];
+    const rank = name =>
+      known.includes(name) ? known.indexOf(name) : known.length + fallback(name);
+    return names.sort((a, b) => rank(a) - rank(b));
+  };
   const lines = sources.map(source => {
     const names = bySource.get(source);
     if (!names) return `import '${path(source)}';`;
     if (isPart(source)) {
       const order = [...analysis.get(PARTS.find(p => absolute(p) === source)).top];
-      names.sort((a, b) => order.indexOf(a) - order.indexOf(b));
+      keepOrder(names, name => order.indexOf(name));
       return `import { ${names.join(', ')} } from '${path(source)}';`;
     }
-    names.sort((a, b) => specifierOrder.indexOf(a) - specifierOrder.indexOf(b));
+    keepOrder(names, name => specifierOrder.indexOf(name));
     const defaults = names.filter(name => external.get(name).imported === 'default');
     const spaces = names.filter(name => external.get(name).imported === '*');
     const named = names

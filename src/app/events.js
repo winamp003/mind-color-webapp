@@ -3,10 +3,10 @@
 // original order. The role handlers in events-admin.js, events-student.js and events-teacher.js
 // keep their `return;` lines unchanged: returning stops the event as before, and only reaching
 // their end returns CONTINUE so that the dispatcher goes on.
+import { appState, photoPreviews, feedbackDrafts } from './state.js';
 import { newDraft } from '../domain.js';
 import { isStudentActivity } from '../student-activities.js';
 import { searchActivityResearch } from '../activity-research.js';
-import { appState, photoPreviews, feedbackDrafts } from './state.js';
 import { submitLogin, submitGoogleLogin, connectGoogleAccount, endSession } from './session.js';
 import {
   invalidateDraftChatContext,
@@ -149,8 +149,10 @@ export function bindAppEvents() {
   app.addEventListener('input', event => {
     if (worksheets.input(event)) return;
     const target = event.target;
+    // The three search fields re-render the page. While a Korean syllable is still being
+    // composed that would break it, so they wait for the compositionend listener below.
     if (appState.session.role === 'admin' && target.id === 'admin-directory-search') {
-      adminDirectory.setQuery(target.value);
+      if (!event.isComposing) adminDirectory.setQuery(target.value);
       return;
     }
     if (target.id === 'color-meaning') {
@@ -174,14 +176,29 @@ export function bindAppEvents() {
     }
     if (target.id === 'teacher-search') {
       appState.teacherQuery = target.value;
+      if (!event.isComposing) renderPreservingFocus();
+    }
+    if (target.id === 'record-search') {
+      appState.recordQuery = target.value;
+      if (!event.isComposing) renderPreservingFocus();
+    }
+    if (target.id === 'teacher-feedback')
+      feedbackDrafts.set(target.closest('form').dataset.id, target.value);
+  });
+  app.addEventListener('compositionend', event => {
+    const target = event.target;
+    if (appState.session.role === 'admin' && target.id === 'admin-directory-search') {
+      adminDirectory.setQuery(target.value);
+      return;
+    }
+    if (target.id === 'teacher-search') {
+      appState.teacherQuery = target.value;
       renderPreservingFocus();
     }
     if (target.id === 'record-search') {
       appState.recordQuery = target.value;
       renderPreservingFocus();
     }
-    if (target.id === 'teacher-feedback')
-      feedbackDrafts.set(target.closest('form').dataset.id, target.value);
   });
   app.addEventListener('change', async event => {
     if (await worksheets.change(event)) return;
@@ -201,6 +218,9 @@ export function bindAppEvents() {
       resetPhotoAnalysis(true);
       chat.reset(false, { keepConsent: true });
       appState.draft = newDraft();
+      // Forget the prepared activity too, so the next render reloads the open record instead
+      // of keeping the emptied draft (which looked edited and saved as a new record).
+      appState.activityKey = '';
       photoPreviews.clear();
       appState.photoRequest++;
       appState.photoBusy = false;
@@ -210,10 +230,15 @@ export function bindAppEvents() {
       appState.teacherQuery = '';
       appState.teacherFilter = 'all';
       appState.dataError = '';
+      // A logout or account change during the load must not receive this class's result.
+      const version = appState.sessionVersion,
+        repository = appState.repository;
       try {
-        await appState.repository.selectClass(target.value);
+        await repository.selectClass(target.value);
+        if (version !== appState.sessionVersion || repository !== appState.repository) return;
         render();
       } catch {
+        if (version !== appState.sessionVersion || repository !== appState.repository) return;
         appState.dataError = '승인된 학급을 불러올 수 없어요.';
         render();
       }
@@ -294,12 +319,6 @@ export function bindAppEvents() {
     if (form.id === 'login-form') {
       event.preventDefault();
       await submitLogin(form);
-      return;
-    }
-    if (form.id === 'journal-form') {
-      event.preventDefault();
-      if (!appState.session.user || appState.session.role !== 'student') return;
-      document.querySelector('#journal-save-form')?.requestSubmit();
       return;
     }
     if (form.id.startsWith('worksheet-')) {

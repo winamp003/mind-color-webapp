@@ -2,7 +2,7 @@ import { getApps, initializeApp, cert, applicationDefault } from 'firebase-admin
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 import { createHmac } from 'node:crypto';
-import { ChatError } from './chat-core.mjs';
+import { ChatError, FIREBASE_DIAGNOSTIC_CODES as safeFirebaseCodes } from './server-errors.mjs';
 import { verifyAccountAccess } from './account-access.mjs';
 export function validateAdminEnvironment(env) {
   const projectId = env.FIREBASE_PROJECT_ID?.trim();
@@ -44,23 +44,6 @@ export function getFirebaseAdminServices() {
   }
   return { auth: getAuth(app), db: getFirestore(app) };
 }
-const safeFirebaseCodes = new Set([
-  'app/invalid-credential',
-  'app/invalid-app-options',
-  'app/network-error',
-  'auth/invalid-credential',
-  'auth/insufficient-permission',
-  'auth/internal-error',
-  'auth/project-not-found',
-  'auth/configuration-not-found',
-  'auth/argument-error',
-  'auth/invalid-argument',
-  'auth/invalid-id-token',
-  'auth/id-token-expired',
-  'auth/id-token-revoked',
-  'auth/user-disabled',
-  'auth/user-not-found',
-]);
 export async function verifyFirebaseToken(
   token,
   { servicesFactory = getFirebaseAdminServices } = {},

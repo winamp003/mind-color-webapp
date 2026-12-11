@@ -59,14 +59,6 @@ export function renderChat(
     referencePanel = '',
   } = {},
 ) {
-  if (demo && !activity)
-    return (
-      '<section class="panel"><h2>AI 대화는 선택사항이에요</h2>' +
-      '<p>개발용 체험에서는 AI와 서버를 연결하지 않아요. 색·감정·글쓰기와 확인·저장은 모두 시험할 수 있어요.</p>' +
-      '<p class="principle-note">실제 서비스에서는 별도로 입력한 대화에 동의한 경우에만 AI를 사용할 수 있어요.</p>' +
-      '</section>'
-    );
-
   const header = embedded
     ? ''
     : `<div class="page-heading"><div><h1>나의 말로, 마음 이야기</h1>` +

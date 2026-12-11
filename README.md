@@ -10,7 +10,7 @@
 | 구분 | 상태 |
 | --- | --- |
 | 운영 사이트 | 2026-12-09 배포본(코드 `eafb519`). 실제 Google 로그인과 가상 교사·학생 계정으로 전체 흐름을 확인했습니다. → [운영 배포 기록](docs/PRODUCTION_SUBMISSION_20261209.md) |
-| 로컬 최신 작업 | UI v3 개편(학생 화면, 관리자 메뉴, 빈 학급 삭제) → [인계 문서](docs/UI_V3_REDESIGN_20261210.md)<br>코드 가독성 정리(서식 통일, 긴 HTML 줄 분할, 동작 변화 없음) → [인계 문서](docs/CODE_READABILITY_20261210.md)<br>두 작업은 로컬 커밋 `b5e9cc7`·`33ec832`(푸시 전), 로컬 테스트 전체 통과, 운영 미반영<br>`src/main.js` 나누기 완료(세 번째 로컬 커밋, 푸시 전): 1,975줄 → 시작 순서만 남은 28줄 + `src/app/` 13개 파일, 실제 앱 화면 HTML·리스너 순서·처리하는 이름이 나누기 전과 같음 → [계획과 진행](docs/MAIN_JS_SPLIT_PLAN_20261210.md) |
+| 로컬 최신 작업 | UI v3 개편(학생 화면, 관리자 메뉴, 빈 학급 삭제) → [인계 문서](docs/UI_V3_REDESIGN_20261210.md)<br>코드 가독성 정리(서식 통일, 긴 HTML 줄 분할, 동작 변화 없음) → [인계 문서](docs/CODE_READABILITY_20261210.md)<br>두 작업은 로컬 커밋 `b5e9cc7`·`33ec832`(푸시 전), 로컬 테스트 전체 통과, 운영 미반영<br>`src/main.js` 나누기 완료(세 번째 로컬 커밋, 푸시 전): 1,975줄 → 시작 순서만 남은 28줄 + `src/app/` 13개 파일, 실제 앱 화면 HTML·리스너 순서·처리하는 이름이 나누기 전과 같음 → [계획과 진행](docs/MAIN_JS_SPLIT_PLAN_20261210.md)<br>코드 전체 검토와 정리(로컬 수정, 커밋 전): 쓰지 않는 코드 삭제, 실제 앱 버그 5개 수정, 빠져 있던 단위 테스트 8개 파일 실행, 결정이 필요한 항목 목록. 로컬 테스트 전체 통과, 운영 미반영 → [검토 기록](docs/CODE_REVIEW_20261210.md) |
 | 진행 기록 | [docs/WORK_STATUS.json](docs/WORK_STATUS.json) |
 
 아직 확인하지 않은 것: 스마트폰 실제 카메라 촬영, 실제 학생의 학습 효과, 사람이 평가한 AI 대화 품질. 교사 알림과 도움 요청 전달은 실제 운영에서 꺼져 있습니다.
@@ -84,11 +84,11 @@ Google 로그인은 Firebase에 승인된 `localhost` 주소에서만 됩니다.
 ## 테스트
 
 ```sh
-npm test               # 단위 테스트(서버·클라이언트, OpenAI는 모의 응답)
+npm test               # 단위 테스트(tests/*.test.js 전체, 서버·클라이언트, OpenAI는 모의 응답)
 npm run test:e2e       # 체험 모드와 설정 없는 화면의 브라우저 테스트(360/768/1440px)
 npm run test:rules     # Firestore 보안 규칙(에뮬레이터)
 npm run test:firebase  # 보안 규칙 + Auth·Firestore 에뮬레이터 + Chrome 통합 테스트
-npm run test:production # 빌드 결과에서 개발 체험이 열리지 않는지(build 뒤 실행)
+npm run test:production # 먼저 빌드한 뒤, 빌드 결과에서 개발 체험이 열리지 않는지
 npm run format:check   # 코드 서식(Prettier) 확인. 고칠 때는 npm run format
 npm run build
 ```
@@ -131,6 +131,7 @@ docs/                      설정 안내, 단계별 인계·검증 기록
 ## 문서 안내
 
 - 개발 규칙: [AGENTS.md](AGENTS.md) (이전 기록은 [docs/AGENTS_HISTORY.md](docs/AGENTS_HISTORY.md))
+- 코드 검토와 남은 결정 사항: [docs/CODE_REVIEW_20261210.md](docs/CODE_REVIEW_20261210.md)
 - 계정과 권한: [학생 시작](docs/STUDENT_START.md), [가입 승인](docs/USER_APPROVAL.md), [관리자 초기 설정](docs/ADMIN_BOOTSTRAP.md), [Google 로그인](docs/GOOGLE_LOGIN.md)
 - AI: [OpenAI 서버 설정](docs/OPENAI_SETUP.md), [대화 원칙(5주차)](docs/SINGLE_AGENT.md), [API 사용량 관측](docs/API_OBSERVABILITY_20261205.md)
 - 연구 근거와 학습지: [연구 근거 검색](docs/RESEARCH_RAG.md), [맞춤 학습지](docs/LEARNING_WORKSHEETS_20261206.md), [교사 기준](docs/LEARNING_TEACHER_CRITERIA_REVIEW_20261208.md)

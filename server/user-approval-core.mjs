@@ -145,19 +145,12 @@ export async function approvePendingUser(deps, identity, body) {
   await requireCurrentAdmin(deps, identity);
   targetInput(body);
   if (body.uid === identity.uid) fail(403, 'SELF_APPROVAL_FORBIDDEN');
-  return applyPendingRole(deps, identity, body, () => requireCurrentAdmin(deps, identity), 'admin');
+  return applyPendingRole(deps, identity, body);
 }
-async function applyPendingRole(
-  deps,
-  identity,
-  body,
-  checkActor,
-  actorKind,
-  checkTarget = () => {},
-) {
+// Only an administrator approves; the administrator is checked again after the reservation.
+async function applyPendingRole(deps, identity, body) {
   let user = await deps.getUser(body.uid);
   if (user.uid !== body.uid) fail(409, 'TARGET_CHANGED');
-  checkTarget(user);
   if (!isPendingUser(user)) fail(409, 'NOT_PENDING');
   if (email(user.email) !== email(body.email) || userReview(user) !== body.review)
     fail(409, 'TARGET_CHANGED');
@@ -166,7 +159,7 @@ async function applyPendingRole(
   const reservation = {
     uid: user.uid,
     actorUid: identity.uid,
-    actorKind,
+    actorKind: 'admin',
     role: body.role,
     state: 'processing',
     beforeReview: body.review,
@@ -182,9 +175,8 @@ async function applyPendingRole(
     fail(503, 'APPROVAL_STORE_UNAVAILABLE');
   }
   try {
-    await checkActor();
+    await requireCurrentAdmin(deps, identity);
     user = await deps.getUser(body.uid);
-    checkTarget(user);
     if (
       user.uid !== body.uid ||
       !isPendingUser(user) ||

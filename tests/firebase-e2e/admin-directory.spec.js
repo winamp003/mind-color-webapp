@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { openAdminPage } from './helpers/admin-pages.js';
+import { composeKorean } from './helpers/korean-ime.js';
 import { initializeApp, deleteApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
@@ -393,6 +394,25 @@ test('directory UI applies global filters, pages results and opens existing appr
   await search(page, 'directory-e2e-no-such-account');
   await expect(rows(page)).toHaveCount(0);
   await expect(page.locator('#admin-directory-result-count')).toContainText('0');
+});
+
+test('the directory search keeps a Korean syllable being composed and searches the committed text', async ({
+  page,
+}) => {
+  await login(page);
+  await search(page, prefix);
+  await expect(rows(page)).toHaveCount(20);
+  const field = page.locator('#admin-directory-search');
+  await field.fill('');
+  await composeKorean(page, field, '한글 검증');
+  await expect(field).toBeFocused();
+  const completed = page.waitForResponse(
+    response => response.url().endsWith(endpoint) && response.request().method() === 'POST',
+  );
+  await page.locator('#admin-directory-search-form').evaluate(form => form.requestSubmit());
+  await completed;
+  await expect(rows(page)).toHaveCount(1);
+  await expect(rows(page)).toContainText(uid(28));
 });
 
 test('loading blocks duplicate directory requests and failures clear previous rows and counts', async ({

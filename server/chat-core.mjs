@@ -10,13 +10,11 @@ import {
   safeApiMetadata,
   createApiObservation,
 } from './api-observation.mjs';
-export class ChatError extends Error {
-  constructor(status, code) {
-    super(code);
-    this.status = status;
-    this.code = code;
-  }
-}
+import {
+  ChatError,
+  FIREBASE_DIAGNOSTIC_CODES as firebaseDiagnosticCodes,
+} from './server-errors.mjs';
+export { ChatError };
 const TTL = 30 * 60 * 1000,
   MAX_TURNS = 8,
   MAX_BODY = 32768;
@@ -380,23 +378,6 @@ function reply(status, data, headers = {}) {
     },
   });
 }
-const firebaseDiagnosticCodes = new Set([
-  'app/invalid-credential',
-  'app/invalid-app-options',
-  'app/network-error',
-  'auth/invalid-credential',
-  'auth/insufficient-permission',
-  'auth/internal-error',
-  'auth/project-not-found',
-  'auth/configuration-not-found',
-  'auth/argument-error',
-  'auth/invalid-argument',
-  'auth/invalid-id-token',
-  'auth/id-token-expired',
-  'auth/id-token-revoked',
-  'auth/user-disabled',
-  'auth/user-not-found',
-]);
 function safeAuthDiagnostic(value) {
   if (
     !value ||

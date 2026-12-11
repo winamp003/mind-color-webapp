@@ -1,13 +1,12 @@
 import { renderStudentHome } from './student-home.js';
-import { COLORS, EMOTIONS, dateKey } from '../data.js';
-import { escapeHtml as esc, icon, flower, face, formatDate } from '../ui.js';
-import { hasRecordContent, hasPersistentContent, recordLabel } from '../domain.js';
+import { COLORS, EMOTIONS } from '../data.js';
+import { escapeHtml as esc, icon, formatDate } from '../ui.js';
+import { recordLabel } from '../domain.js';
 import { PHOTO_DESCRIPTION_MAX_LENGTH } from '../photo-analysis.js';
 const ownRecords = (records, studentId) =>
   records
     .filter(record => record.studentId === studentId)
     .sort((a, b) => b.date.localeCompare(a.date));
-import { STUDENT_STEPS as steps } from '../student-flow.js';
 const heading = (label, title, subtitle) =>
   `<div class="page-heading"><div><p class="eyebrow">${label}</p><h1>${title}` +
   `</h1><p class="muted">${subtitle}</p></div></div>`;
@@ -132,7 +131,6 @@ export function renderStudent({
   error = '',
   assistContent = '',
   demo = false,
-  returnToReview = false,
   photoAnalysis = null,
   photoConsent = false,
   researchContent = '',
@@ -285,7 +283,6 @@ export function renderStudent({
       `</section>`
     );
   }
-  const activity = page === 'review' ? 'write' : page;
   const actions = (kind, submit = '저장하고 홈으로') =>
     `<div class="flow-actions">` +
     `<button type="button" class="button secondary" data-action="activity-home">홈으로 돌아가기</button>` +

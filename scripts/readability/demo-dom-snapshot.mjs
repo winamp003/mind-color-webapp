@@ -9,14 +9,15 @@ import { spawn } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const [outFile, beforeFile] = process.argv.slice(2);
 if (!outFile) {
   console.error('Usage: node scripts/readability/demo-dom-snapshot.mjs <out.json> [before.json]');
   process.exit(2);
 }
-const root = process.cwd();
+// The project folder is found from this file, so running from another folder serves the same app.
+const root = fileURLToPath(new URL('../..', import.meta.url));
 const require = createRequire(join(root, 'package.json'));
 const playwright = await import(pathToFileURL(require.resolve('@playwright/test')).href);
 const chromium = playwright.chromium ?? playwright.default.chromium;

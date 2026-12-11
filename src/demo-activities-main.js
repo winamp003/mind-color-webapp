@@ -536,7 +536,8 @@ app.addEventListener('click', async event => {
     return;
   }
   if (action === 'start') {
-    requestNavigation('write');
+    // Like the real app, a new record starts from the activity home.
+    requestNavigation('home');
     return;
   }
   if (action === 'view-record') {
@@ -545,7 +546,13 @@ app.addEventListener('click', async event => {
   }
   if (action === 'edit-record') {
     const record = repository.records.find(item => item.id === button.dataset.id);
-    requestNavigation((record?.temporary ? 'photo/' : 'write/') + button.dataset.id);
+    // Same choice as the real app: the button's activity, else photo for a tab-only record.
+    const target = ['color', 'emotion', 'photo', 'write'].includes(button.dataset.page)
+      ? button.dataset.page
+      : record?.temporary
+        ? 'photo'
+        : 'write';
+    requestNavigation(target + '/' + button.dataset.id);
     return;
   }
   if (action === 'select-color') {
@@ -638,6 +645,7 @@ app.addEventListener('click', async event => {
   }
   if (action === 'chat-reset') {
     chatRequestEpoch++;
+    chatCompleted = false;
     chat.reset(false, { keepConsent: true });
     chatHadTurn = false;
     research.reset({ keepConsent: true });

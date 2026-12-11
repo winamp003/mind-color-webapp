@@ -180,11 +180,6 @@ export default {
     },
     {
       'kind': 'action',
-      'name': 'finish-without-record',
-      'count': 1,
-    },
-    {
-      'kind': 'action',
       'name': 'google-link',
       'count': 1,
     },
@@ -201,21 +196,6 @@ export default {
     {
       'kind': 'action',
       'name': 'logout',
-      'count': 1,
-    },
-    {
-      'kind': 'action',
-      'name': 'next-color',
-      'count': 1,
-    },
-    {
-      'kind': 'action',
-      'name': 'next-emotion',
-      'count': 1,
-    },
-    {
-      'kind': 'action',
-      'name': 'next-photo',
       'count': 1,
     },
     {
@@ -265,22 +245,12 @@ export default {
     },
     {
       'kind': 'action',
-      'name': 'review-edit',
-      'count': 1,
-    },
-    {
-      'kind': 'action',
       'name': 'select-color',
       'count': 1,
     },
     {
       'kind': 'action',
       'name': 'select-record',
-      'count': 1,
-    },
-    {
-      'kind': 'action',
-      'name': 'skip-assist',
       'count': 1,
     },
     {
@@ -391,7 +361,7 @@ export default {
     {
       'kind': 'id',
       'name': 'admin-directory-search',
-      'count': 1,
+      'count': 2,
     },
     {
       'kind': 'id',
@@ -470,13 +440,8 @@ export default {
     },
     {
       'kind': 'id',
-      'name': 'journal-form',
-      'count': 1,
-    },
-    {
-      'kind': 'id',
       'name': 'journal-save-form',
-      'count': 3,
+      'count': 4,
     },
     {
       'kind': 'id',
@@ -516,7 +481,7 @@ export default {
     {
       'kind': 'id',
       'name': 'record-search',
-      'count': 1,
+      'count': 2,
     },
     {
       'kind': 'id',
@@ -566,18 +531,11 @@ export default {
     {
       'kind': 'id',
       'name': 'teacher-search',
-      'count': 1,
+      'count': 2,
     },
   ],
   'unrendered': {
-    'actions': [
-      'finish-without-record',
-      'next-color',
-      'next-emotion',
-      'next-photo',
-      'review-edit',
-      'skip-assist',
-    ],
-    'ids': ['journal-form'],
+    'actions': [],
+    'ids': [],
   },
 };

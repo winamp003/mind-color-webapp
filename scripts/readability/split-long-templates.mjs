@@ -27,7 +27,9 @@ if (!Number.isInteger(width) || width < 40 || !args.length) {
 }
 const LONG_INTERPOLATION = 60;
 const LONG_SOURCE_LINE = 100;
-const require = createRequire(path.join(process.cwd(), 'package.json'));
+// Resolve vite from this project, wherever the command is run from (file arguments stay relative
+// to the current folder).
+const require = createRequire(import.meta.url);
 const { parseAst } = await import(pathToFileURL(require.resolve('vite')).href);
 
 function walk(node, parent, visit) {

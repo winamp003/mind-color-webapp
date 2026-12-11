@@ -52,7 +52,6 @@ export function finishDraft() {
   resetPhotoAnalysis(true);
   discardPhotoLoad();
   appState.draft = newDraft();
-  appState.returningToReview = false;
   appState.draftError = '';
   appState.activityKey = '';
   appState.activityPage = '';

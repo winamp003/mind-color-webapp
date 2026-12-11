@@ -91,6 +91,19 @@ export function createRoleDemo({ role, onChange = () => {}, onNotice = () => {} 
   const notice = message =>
     onNotice('가상 체험 · ' + message + ' 실제 서버에는 반영하지 않았습니다.');
   const change = () => onChange();
+  function searchCandidates() {
+    const needle = normalize(classroom.candidateQuery);
+    classroom.candidates = data.users
+      .filter(
+        u =>
+          u.role === classroom.candidateRole &&
+          (!needle || normalize(u.displayName + ' ' + u.email).includes(needle)),
+      )
+      .map(u => ({
+        ...u,
+        enrollments: u.classes.map(c => ({ classId: c.id, className: c.name, status: 'active' })),
+      }));
+  }
   function teacherClasses() {
     return data.classes.filter(
       c =>
@@ -513,6 +526,30 @@ export function createRoleDemo({ role, onChange = () => {}, onNotice = () => {} 
       change();
       return true;
     }
+    // The same three buttons as src/class-management.js: cancel an open editor, or open the
+    // assignment search for a teacher or students with the matching default reason.
+    if (action === 'class-cancel-editor') {
+      classroom.editor = null;
+      classroom.reason = '';
+      classroom.preview = null;
+      change();
+      return true;
+    }
+    if (
+      (action === 'class-assign-teacher' || action === 'class-assign-student') &&
+      classroom.classroom
+    ) {
+      const candidateRole = action === 'class-assign-teacher' ? 'teacher' : 'student';
+      classroom.membershipMode = 'assign';
+      classroom.candidateRole = candidateRole;
+      classroom.selectedUids = [];
+      if (!classroom.reason)
+        classroom.reason = candidateRole === 'teacher' ? 'staff-change' : 'class-setup';
+      searchCandidates();
+      change();
+      globalThis.document?.querySelector('#class-candidate-query')?.focus({ preventScroll: true });
+      return true;
+    }
     if (action === 'class-close' && classroom.classroom?.status === 'active') {
       classroom.editor = { kind: 'update', ...clone(classroom.classroom), status: 'inactive' };
       classroom.reason = 'term-ended';
@@ -910,17 +947,7 @@ export function createRoleDemo({ role, onChange = () => {}, onNotice = () => {} 
       return true;
     }
     if (form.id === 'class-candidates-form') {
-      const needle = normalize(classroom.candidateQuery);
-      classroom.candidates = data.users
-        .filter(
-          u =>
-            u.role === classroom.candidateRole &&
-            (!needle || normalize(u.displayName + ' ' + u.email).includes(needle)),
-        )
-        .map(u => ({
-          ...u,
-          enrollments: u.classes.map(c => ({ classId: c.id, className: c.name, status: 'active' })),
-        }));
+      searchCandidates();
       change();
       return true;
     }
@@ -1085,9 +1112,6 @@ export function createRoleDemo({ role, onChange = () => {}, onNotice = () => {} 
       return role === 'teacher'
         ? data.classes.find(c => c.id === teacher.classId)?.name || '담당 학급 없음'
         : data.classes[0].name;
-    },
-    get fixtureData() {
-      return clone(data);
     },
   };
 }

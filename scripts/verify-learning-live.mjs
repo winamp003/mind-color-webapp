@@ -47,6 +47,9 @@ export function learningVerificationPlan({ env = process.env } = {}) {
     worksheetsEnabled: env.LEARNING_WORKSHEETS_ENABLED === 'true',
     researchEnabled: c.enabled,
     generationEnabled: env.LEARNING_GENERATION_ENABLED === 'true',
+    // Set only after the free storage allowance was checked across the whole billing scope
+    // (docs/LEARNING_REGISTRATION_20261207.md, docs/LEARNING_LIVE_VALIDATION_20261208.md).
+    storageZeroCostConfirmed: env.LEARNING_STORAGE_ZERO_COST_CONFIRMED === 'true',
     approvedManifestConfigured: c.configured,
     approvedSourceAvailable: c.documents.length > 0,
     syntheticScopeApproved: c.criteria.some(scopeMatches),

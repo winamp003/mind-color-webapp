@@ -1,3 +1,5 @@
+// Done (2026-12-10) and kept as a record of how stage 2 was made: src/app/state.js now exists, so
+// the tool stops before writing anything. It is not meant to be run again.
 // Stage 2 of docs/MAIN_JS_SPLIT_PLAN_20261210.md: move every top-level `let` of src/main.js into
 // one object, `appState`, in src/app/state.js, together with the four shared Maps. ES modules cannot
 // assign to another module's `let`, so the later split needs the state in one shared object.

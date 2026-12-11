@@ -14,20 +14,12 @@ test('the real app dispatches on the same names, each checked the same number of
   assert.deepEqual(inventory(), expected.handlers);
 });
 
-test('handled names that no real-app screen renders are only the known unused ones', () => {
-  // Kept unchanged while main.js is split; removing them is a separate, later proposal.
+test('every handled name is rendered by some real-app screen', () => {
+  // The seven unused handlers left over from earlier screens (finish-without-record, next-color,
+  // next-emotion, next-photo, review-edit, skip-assist and the journal-form submit) were removed
+  // on 2026-12-10. A new handler with no matching screen is dead code and fails here.
   assert.deepEqual(unrendered(), expected.unrendered);
-  assert.deepEqual(expected.unrendered, {
-    actions: [
-      'finish-without-record',
-      'next-color',
-      'next-emotion',
-      'next-photo',
-      'review-edit',
-      'skip-assist',
-    ],
-    ids: ['journal-form'],
-  });
+  assert.deepEqual(expected.unrendered, { actions: [], ids: [] });
 });
 
 test('the inventory reader recognises every dispatch pattern main.js uses', () => {

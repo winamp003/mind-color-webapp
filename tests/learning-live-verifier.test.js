@@ -76,6 +76,7 @@ function fixture() {
     LEARNING_VECTOR_STORE_ID: receipt.vectorStoreId,
     LEARNING_RESEARCH_APPROVED_DOCUMENTS: JSON.stringify(receipt),
     LEARNING_APPROVED_CRITERIA: JSON.stringify(criteria),
+    LEARNING_STORAGE_ZERO_COST_CONFIRMED: 'true',
   };
   return { env, receipt, criteria };
 }
@@ -166,6 +167,7 @@ test('every live flag, exact approved renewable-energy high-school synthetic sco
     'LEARNING_RESEARCH_API_ENABLED',
     'LEARNING_GENERATION_ENABLED',
     'OPENAI_API_KEY',
+    'LEARNING_STORAGE_ZERO_COST_CONFIRMED',
   ])
     assert.equal(learningVerificationPlan({ env: { ...s.env, [key]: '' } }).status, 'held', key);
   for (const added of [

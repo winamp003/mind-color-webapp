@@ -100,6 +100,30 @@ for (const width of [360, 768, 1440])
     },
   );
 
+test('administrator preview cancels the class editor and opens teacher and student assignment', async ({
+  page,
+}) => {
+  const safety = await guardLocalPreview(page);
+  await startDemo(page, 'admin');
+  await page.locator('.main-nav a[href="#/admin/classes"]').click();
+  await page.locator('[data-action="class-select"]').first().click();
+  await page.locator('#class-edit').click();
+  await expect(page.locator('#class-editor-form')).toBeVisible();
+  await page.locator('[data-action="class-cancel-editor"]').click();
+  await expect(page.locator('#class-editor-form')).toHaveCount(0);
+  await page.locator('[data-action="class-assign-teacher"]').click();
+  await expect(page.locator('#class-candidate-role')).toHaveValue('teacher');
+  await expect(page.locator('#class-membership-mode')).toHaveValue('assign');
+  await expect(page.locator('#class-change-reason')).toHaveValue('staff-change');
+  await expect(page.locator('#class-candidate-query')).toBeFocused();
+  await expect(page.locator('[data-class-candidate]').first()).toBeVisible();
+  await page.locator('[data-action="class-assign-student"]').click();
+  await expect(page.locator('#class-candidate-role')).toHaveValue('student');
+  await expect(page.locator('#class-change-reason')).toHaveValue('staff-change');
+  await expect(page.locator('[data-class-candidate]').first()).toBeVisible();
+  safety.assertSafe();
+});
+
 for (const width of [360, 768, 1440])
   test(
     'administrator preview deletes only an empty class after reason, exact name and confirmation at ' +

@@ -101,6 +101,14 @@ export default {
     },
     {
       'target': 'div#app',
+      'type': 'compositionend',
+      'capture': false,
+      'once': false,
+      'passive': null,
+      'signal': false,
+    },
+    {
+      'target': 'div#app',
       'type': 'change',
       'capture': false,
       'once': false,

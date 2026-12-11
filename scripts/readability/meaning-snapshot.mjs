@@ -10,14 +10,15 @@ import { mkdirSync, readFileSync, writeFileSync, readdirSync, statSync } from 'n
 import { dirname, join, relative } from 'node:path';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const [outFile, beforeFile] = process.argv.slice(2);
 if (!outFile) {
   console.error('Usage: node scripts/readability/meaning-snapshot.mjs <out.json> [before.json]');
   process.exit(2);
 }
-const project = process.cwd();
+// The project folder is found from this file, so running from another folder reads the same tree.
+const project = fileURLToPath(new URL('../..', import.meta.url));
 const require = createRequire(join(project, 'package.json'));
 const { parseAst } = await import(pathToFileURL(require.resolve('vite')).href);
 

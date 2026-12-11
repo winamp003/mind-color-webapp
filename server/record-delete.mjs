@@ -22,6 +22,29 @@ const fail = (status, code) => {
   throw new RecordDeleteError(status, code);
 };
 const validRecordId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
+const BODY_LIMIT = 2048;
+// Counts bytes while reading, so a body sent without Content-Length (chunked) is capped too.
+async function readJsonBody(request) {
+  const reader = request.body?.getReader();
+  if (!reader) fail(400, 'INVALID_REQUEST');
+  const chunks = [];
+  let size = 0;
+  while (true) {
+    const next = await reader.read();
+    if (next.done) break;
+    size += next.value.byteLength;
+    if (size > BODY_LIMIT) {
+      await reader.cancel();
+      fail(400, 'INVALID_REQUEST');
+    }
+    chunks.push(next.value);
+  }
+  try {
+    return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks)));
+  } catch {
+    fail(400, 'INVALID_REQUEST');
+  }
+}
 const json = (status, body, headers = {}) =>
   new Response(JSON.stringify(body), {
     status,
@@ -50,7 +73,7 @@ export function createRecordDeleteHandler({ verifyToken, deleteRecord }) {
       if (!/^application\/json(?:;|$)/i.test(request.headers.get('content-type') || ''))
         fail(400, 'INVALID_REQUEST');
       const length = Number(request.headers.get('content-length') || 0);
-      if (length > 2048) fail(400, 'INVALID_REQUEST');
+      if (length > BODY_LIMIT) fail(400, 'INVALID_REQUEST');
       const bearer = request.headers
         .get('authorization')
         ?.match(/^Bearer ([A-Za-z0-9._-]{1,6000})$/);
@@ -63,12 +86,7 @@ export function createRecordDeleteHandler({ verifyToken, deleteRecord }) {
         fail(401, 'AUTH_REQUIRED');
       }
       if (!identity?.uid || identity.role !== 'student') fail(403, 'FORBIDDEN');
-      let body;
-      try {
-        body = await request.json();
-      } catch {
-        fail(400, 'INVALID_REQUEST');
-      }
+      const body = await readJsonBody(request);
       if (
         !body ||
         Object.keys(body).sort().join(',') !== 'recordId' ||

@@ -35,10 +35,8 @@ export function renderTeacher({
   const studentFor = record =>
     students.find(student => student.id === record.studentId) || { name: '학생', number: '' };
   const hasFeedback = record => Boolean((record.persistedFeedback ?? record.feedback)?.trim());
-  const pending = permitted.filter(record => !hasFeedback(record));
   const shared = permitted.filter(record => record.shared);
   const submitted = permitted.filter(record => record.submitted);
-  const submittedStudents = new Set(submitted.map(record => record.studentId));
   const heading = (label, title, description, extra = '') =>
     `<div class="page-heading"><div><p class="eyebrow">${label}</p><h1>${title}` +
     `</h1><p class="muted">${description}</p></div>${extra}</div>`;
@@ -54,52 +52,6 @@ export function renderTeacher({
     `<p>감정의 종류, 색상, 긍정적인 정도는 평가하지 않습니다.</p></div>` +
     `<a class="button secondary" href="#/teacher/submissions">제출물 살펴보기</a>` +
     `</section>`;
-  if (page === 'overview')
-    return (
-      `${heading(
-        'OUR CLASSROOM',
-        '우리 반의 마음을 만나는 시간',
-        '학생이 나누기로 선택한 표현을 차근차근 살펴보세요.',
-      )}` +
-      `<div class="stats-grid">` +
-      `${[
-        ['학급 학생', students.length, '명', 'users'],
-        ['공유한 기록', shared.length, '개', 'book'],
-        ['제출한 학생', submittedStudents.size, '명', 'clipboard'],
-        ['피드백 기다리는 기록', pending.length, '개', 'chat'],
-      ]
-        .map(
-          ([label, count, unit, glyph]) =>
-            `<section class="stat-card"><span class="stat-icon">${icon(glyph)}</span>` +
-            `<p class="muted">${label}</p><h2>${count}<small>${unit}</small></h2></section>`,
-        )
-        .join('')}` +
-      `</div><div class="split-layout overview-layout"><section class="panel">` +
-      `<div class="panel-heading"><h2>학급 현황</h2><span class="tag green">승인된 학급</span>` +
-      `</div><p class="muted">공유 여부와 제출 상태만 확인할 수 있어요.</p><div class="table-wrap">` +
-      `<table class="data-table">` +
-      `<caption class="sr-only">학생별 공유 기록과 수행평가 제출 현황</caption><thead><tr>` +
-      `<th scope="col">학생</th><th scope="col">공유 기록</th><th scope="col">수행평가</th>` +
-      `<th scope="col">피드백 대기</th></tr></thead><tbody>` +
-      `${students
-        .map(student => {
-          const accessible = permitted.filter(r => r.studentId === student.id);
-          const shareCount = accessible.filter(r => r.shared).length;
-          const isSubmitted = accessible.some(r => r.submitted);
-          const waiting = accessible.filter(r => !hasFeedback(r)).length;
-          return (
-            `<tr><th scope="row"><span class="student-number">${student.number}</span>` +
-            `${esc(student.name)}</th><td>${shareCount ? `${shareCount}개` : '—'}</td><td>` +
-            `<span class="tag ${isSubmitted ? 'green' : ''}">` +
-            `${isSubmitted ? '제출 완료' : '제출물 없음'}</span></td><td>` +
-            `${waiting ? `${waiting}개` : '—'}</td></tr>`
-          );
-        })
-        .join('')}` +
-      `</tbody></table></div>` +
-      `<p class="principle-note">공유 기록이 없다는 이유로 학생의 참여나 감정을 판단하지 않아요.</p></section>` +
-      `${assignmentPanel}</div>`
-    );
   const definitions = {
     shared: [
       'SHARED STORIES',

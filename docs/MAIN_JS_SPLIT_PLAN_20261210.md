@@ -26,7 +26,7 @@
 4. **시작 순서.** 첫 렌더는 Firebase 준비 전에 하고, `online`·`offline` 리스너는 Firebase 시작이 끝난 뒤 등록합니다(최상위 `await`). 이 순서도 그대로 둡니다.
 5. **원문을 읽는 테스트.** `tests/class-management-client.test.js`는 `// <admin-confirmation-sync>` 표식 사이 코드를 직접 실행합니다. 3e에서 표식 묶음이 `src/app/render.js`로 가면서 테스트도 그 파일을 읽게 바꿨습니다(검사 내용은 그대로).
 6. **체험 모드 격리.** 체험 모드는 실제 앱 모듈을 불러오면 안 됩니다. 지금은 e2e가 `/src/main.js` 요청만 막는지 봅니다. 새 폴더(`/src/app/`)도 막는지 보도록 검사를 넓힙니다.
-7. **쓰이지 않는 처리 코드 7개.** 처음 조사에서는 2개로 봤지만, 0단계의 동작 이름 검사로 다시 세어 보니 동작 6개(`finish-without-record`, `skip-assist`, `review-edit`, `next-color`, `next-emotion`, `next-photo`)와 폼 1개(`journal-form`)를 처리하는 코드가 있는데 실제 앱 화면 어디에서도 그리지 않습니다. `next-*`는 `tests/student-activities.test.js`가 오히려 "그리지 않음"을 확인하고 있습니다. 나누는 동안에는 그대로 옮기고, 정리는 끝난 뒤 따로 제안합니다. (`review-edit`가 없으므로 계획에 있던 "확인 화면에서 앞 단계 고치기" 테스트는 만들 수 없어 대상에서 뺐습니다.)
+7. **쓰이지 않는 처리 코드 7개.** 처음 조사에서는 2개로 봤지만, 0단계의 동작 이름 검사로 다시 세어 보니 동작 6개(`finish-without-record`, `skip-assist`, `review-edit`, `next-color`, `next-emotion`, `next-photo`)와 폼 1개(`journal-form`)를 처리하는 코드가 있는데 실제 앱 화면 어디에서도 그리지 않습니다. `next-*`는 `tests/student-activities.test.js`가 오히려 "그리지 않음"을 확인하고 있습니다. 나누는 동안에는 그대로 옮겼고, 나누기가 끝난 뒤 2026-12-10에 사용자 승인을 받아 지웠습니다(아래 "정리 결과"). (`review-edit`가 없으므로 계획에 있던 "확인 화면에서 앞 단계 고치기" 테스트는 만들 수 없어 대상에서 뺐습니다.)
 
 ## 목표 구조
 
@@ -173,10 +173,16 @@
 
 - `AGENTS.md` §1(상태), §3(실제 앱 파일 구조와 모듈 규칙, 표식 묶음 위치 `src/app/render.js`), `README.md`(상태, 검증 안내, 폴더 구조), `docs/WORK_STATUS.json`을 갱신했습니다.
 - 최종 구조: `src/main.js` 1,975줄 → 28줄(시작 순서만). `src/app/` 13개 파일 2,231줄, `src/views/app-layout.js` 141줄. 줄 수 합이 조금 늘어난 것은 파일마다 머리 주석과 import가 생겼기 때문입니다.
-- **쓰이지 않는 처리 코드 7개(제안만, 바꾸지 않음):** 동작 `finish-without-record`, `skip-assist`, `review-edit`, `next-color`, `next-emotion`, `next-photo`와 폼 `journal-form`은 처리하는 코드가 있지만 실제 앱 화면 어디에서도 그리지 않습니다(동작 이름 검사의 "화면에 없는 이름"). 지우면 코드가 조금 줄지만 아래 이유로 지금은 그대로 둡니다. 지우려면 따로 승인받고, 동작 이름 기준 파일(`tests/fixtures/app-handler-inventory.js`)도 함께 고쳐야 합니다.
-  - `journal-form`은 `AGENTS.md` §6에 "이동만 하는 폼"으로 적혀 있습니다. 지우려면 지침도 함께 고쳐야 합니다.
-  - `next-*`는 `tests/student-activities.test.js`가 "그리지 않음"을 확인하는 대상입니다.
-  - 체험 모드(`demo-*.js`)에 비슷한 코드가 있어, 실제 앱에서만 지우면 두 쪽이 달라집니다.
+- 쓰이지 않는 처리 코드 7개는 나누기 동안 그대로 두었습니다(아래 "정리 결과").
+
+### 정리 결과 (2026-12-10, 사용자 승인)
+
+- 동작 `finish-without-record`, `skip-assist`, `review-edit`, `next-color`, `next-emotion`, `next-photo`(`src/app/events-student.js`)와 폼 `journal-form` 제출 처리(`src/app/events.js`)를 지웠습니다. 실제 앱과 체험 모드 화면 어디에서도 이 이름을 그리지 않으므로 사용자가 보는 동작은 바뀌지 않습니다.
+- 동작 이름 기준 파일(`tests/fixtures/app-handler-inventory.js`)에서 7개를 손으로 빼고, `tests/app-handler-inventory.test.js`는 "처리하지만 화면에 없는 이름"이 하나도 없어야 통과하도록 바꿨습니다. 앞으로 화면 없는 처리 코드가 생기면 이 테스트가 실패합니다.
+- `tests/student-activities.test.js`의 `next-*` 미표시 확인과 Firebase 통합 테스트의 `#journal-form` 0개 확인은 그대로 둡니다.
+- `AGENTS.md` §6의 "`journal-form`은 이동만" 문구를 "실제 저장은 `journal-save-form`만 합니다"로 고쳤습니다.
+- `STUDENT_FLOW_PAGES`는 `events-student.js`에서 더 쓰지 않아 import만 빠졌습니다(다른 파일은 그대로 씁니다).
+- 이때 `scripts/readability/split-main.mjs relink`가 다른 파일의 import 순서까지 바꾸던 문제를 고쳤습니다. 이제 파일에 이미 있는 import와 이름 순서를 유지하고, 새로 필요한 것만 뒤에 붙입니다.
 
 ## 단계마다 확인할 것
 

@@ -21,3 +21,19 @@ application_default_credentials.json
 *.log
 test-results/
 playwright-report/
+# Kept in step with .gitignore: local outputs and credential-like files never upload.
+output/
+*.local
+*.p12
+*.pfx
+*credentials*.json
+*token*.json
+*token*.txt
+*.token
+*.secret
+*api-key*.json
+*api_key*.json
+*api-key*.txt
+*api_key*.txt
+.secrets/
+.credentials/

@@ -85,7 +85,6 @@ function clearSessionData() {
   appState.repository?.stop();
   appState.repository = null;
   appState.draft = newDraft();
-  appState.returningToReview = false;
   appState.draftError = '';
   appState.photoRequest++;
   appState.photoBusy = false;

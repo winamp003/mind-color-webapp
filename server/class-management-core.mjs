@@ -245,10 +245,17 @@ export function createClassManagementHandler(deps) {
       await deps.authorize(token);
       return reply(200, result);
     } catch (error) {
-      const safe = error instanceof ClassManagementError || [401, 403].includes(error?.status);
-      return reply(safe ? error.status : 503, {
-        code: safe ? error.code : 'CLASS_MANAGEMENT_UNAVAILABLE',
-      });
+      if (error instanceof ClassManagementError) return reply(error.status, { code: error.code });
+      // Token and account checks reject with 401/403; only their known codes are passed on.
+      if ([401, 403].includes(error?.status))
+        return reply(error.status, {
+          code: ['AUTH_REQUIRED', 'ADMIN_REQUIRED'].includes(error.code)
+            ? error.code
+            : error.status === 401
+              ? 'AUTH_REQUIRED'
+              : 'ADMIN_REQUIRED',
+        });
+      return reply(503, { code: 'CLASS_MANAGEMENT_UNAVAILABLE' });
     }
   };
 }

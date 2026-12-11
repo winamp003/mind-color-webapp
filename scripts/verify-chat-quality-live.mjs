@@ -162,6 +162,7 @@ export async function runF1Live() {
   const sourcePaths = [
     'server/agent-policy.mjs',
     'server/chat-core.mjs',
+    'server/server-errors.mjs',
     'server/chat-guidance.mjs',
     'server/api-observation.mjs',
     'server/api-pricing.mjs',

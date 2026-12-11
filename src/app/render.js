@@ -291,7 +291,6 @@ export function render(focusMain = false) {
                                 referencePanel: renderResearch(research.state),
                               })
                             : '',
-                        returnToReview: appState.returningToReview,
                         photoAnalysis: photoAnalysis.state,
                         photoConsent: consent.photo,
                         researchContent: renderResearch(research.state, researchContext()),

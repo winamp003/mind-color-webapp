@@ -440,11 +440,13 @@ export function createFirebaseRepository({
       if (stopped) return;
       originals = fillMap(privateSnapshot);
     }
+    // Returns true once the server check finished, including when it left no class to show;
+    // the online handler then removes the "connection lost" notice.
     const id = selectedClass,
       version = classVersion;
     if (!id) {
       notify();
-      return;
+      return true;
     }
     const membership = await getDocFromServer(doc(db, 'classes', id, 'members', uid));
     if (stopped || version !== classVersion) return;
@@ -455,14 +457,15 @@ export function createFirebaseRepository({
     const metadata = await getDocFromServer(doc(db, 'classes', id));
     if (stopped || version !== classVersion) return;
     if ((metadata.data()?.consentEpoch || 0) !== selectedEpoch) {
+      // loadClass checks the class on the server again and throws if that fails.
       await loadClass(id);
-      return;
+      return !stopped;
     }
     classOperational = (metadata.data()?.status || 'active') === 'active';
     if (role === 'teacher' && (!active || !classOperational)) {
       clearClass();
       notify();
-      return;
+      return true;
     }
     selectedClassActive = active && classOperational;
     const sharedSnapshot = await getDocsFromServer(
