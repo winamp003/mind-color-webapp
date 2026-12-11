@@ -4,7 +4,7 @@
 
 ## 1. 지금 상태 (2026-12-11)
 
-- 운영: https://mindcolorwebapp.netlify.app. GitHub `main`에 푸시하면 Netlify가 자동으로 빌드해 운영에 배포합니다. 마지막 운영 코드는 `2788380`(2026-12-11, Netlify 배포 `6b1b8329d12df7ba55847e06`)이며 로컬 `main`과 `origin/main`이 같습니다. 아래 다섯 커밋이 이 배포로 함께 운영에 반영됐습니다. → [docs/PRODUCTION_DEPLOY_20261211.md](docs/PRODUCTION_DEPLOY_20261211.md)
+- 운영: https://mindcolorwebapp.netlify.app. GitHub `main`에 푸시하면 Netlify가 자동으로 빌드해 운영에 배포합니다. 마지막 운영 코드는 `4513baf`(2026-12-11, Netlify 배포 `6b1b90d3132773502cb7ca8b`, 휴대폰에서 Netlify 배지가 하단 탭·저장 버튼을 가리던 문제 수정)입니다. 그 직전 배포 `2788380`(`6b1b8329d12df7ba55847e06`)으로 아래 다섯 커밋이 함께 운영에 반영됐습니다. → [docs/PRODUCTION_DEPLOY_20261211.md](docs/PRODUCTION_DEPLOY_20261211.md)
 - `b5e9cc7` UI v3 개편(학생 화면, 관리자 메뉴, 빈 학급 삭제)과 같은 날 기록 순서 수정, `33ec832` 동작을 바꾸지 않은 코드 가독성 정리(Prettier 서식, 긴 HTML 문자열 분할). → [docs/UI_V3_REDESIGN_20261210.md](docs/UI_V3_REDESIGN_20261210.md), [docs/CODE_READABILITY_20261210.md](docs/CODE_READABILITY_20261210.md)
 - `6aa811f` `src/main.js` 나누기 0–4단계. 1,975줄이던 `main.js`는 시작 순서만 남은 28줄이 되고 나머지는 `src/app/` 13개 파일로 옮겼습니다. 동작, 실제 앱 화면 HTML, 리스너 등록 순서, 처리하는 이름 목록이 하위 단계마다 그대로임을 확인했습니다. → [docs/MAIN_JS_SPLIT_PLAN_20261210.md](docs/MAIN_JS_SPLIT_PLAN_20261210.md)
 - `7158fc1` 코드 전체 검토와 정리. 쓰지 않는 처리 코드 7개 삭제, 실제 앱 버그 5개(학급 전환 시 편집기 비움, 검색창 한글 조합, 오래 남는 오류, 교사 재연결 안내, 늦은 학급 응답), 서버 정리 4개, 학습지 실제 검증의 저장 비용 확인 조건, `npm test`가 `tests/*.test.js` 전체 실행. 결정이 필요한 15개는 고치지 않고 남겼습니다. → [docs/CODE_REVIEW_20261210.md](docs/CODE_REVIEW_20261210.md)
