@@ -150,6 +150,80 @@ for (const width of [360, 1440])
     },
   );
 
+// The live site gets Netlify's injected badge: iframe#nl-badge-frame, fixed at the bottom right with the top z-index
+// (measured on production 2026-12-11). It covered phone tabs and the save button, so the demo recreates it here.
+async function addNetlifyBadge(page) {
+  await page.evaluate(() => {
+    const frame = document.createElement('iframe');
+    frame.id = 'nl-badge-frame';
+    frame.title = 'Powered by Netlify';
+    frame.setAttribute(
+      'style',
+      'position: fixed; bottom: 0px; right: 0px; border: 0px; margin: 0px; padding: 0px; background: none; ' +
+        'z-index: 2147483645; width: 197px; height: 64px; clip-path: path("M 3 3 H 184 V 51 H 3 Z");',
+    );
+    document.body.append(frame);
+  });
+}
+const coveredByBadge = (page, selector) =>
+  page.locator(selector).evaluateAll(list =>
+    list
+      .filter(element => {
+        const box = element.getBoundingClientRect();
+        const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+        return hit?.id === 'nl-badge-frame';
+      })
+      .map(element => element.textContent.trim()),
+  );
+
+for (const width of [360, 1440])
+  test(
+    'the live Netlify badge never covers the menu or the save bar at ' + width + 'px',
+    async ({ page }) => {
+      const safety = await guardLocalPreview(page);
+      await page.setViewportSize({ width, height: 1000 });
+      await startDemo(page);
+      await addNetlifyBadge(page);
+      const badge = page.locator('#nl-badge-frame');
+      const badgeBox = await badge.boundingBox();
+      if (width > 760) {
+        // Wider screens keep the top menu, so the badge stays where Netlify puts it.
+        expect(Math.round(badgeBox.y + badgeBox.height)).toBe(1000);
+        safety.assertSafe();
+        return;
+      }
+      expect(badgeBox.y + badgeBox.height).toBeLessThanOrEqual(
+        (await page.locator('.main-nav').boundingBox()).y + 1,
+      );
+      expect(await coveredByBadge(page, '.main-nav .nav-item')).toEqual([]);
+      // Real pointer clicks: Playwright refuses a click whose target is covered.
+      await page.locator('.main-nav a[href="#/student/chat"]').click();
+      await expect(page).toHaveURL(/student\/chat$/);
+      await page.locator('.main-nav a[href="#/student/worksheets"]').click();
+      await expect(page).toHaveURL(/student\/worksheets$/);
+      await page.locator('.main-nav a[href="#/student/home"]').click();
+      await expectHome(page);
+      await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+      expect(await coveredByBadge(page, '.page-footer :is(a, span, strong)')).toEqual([]);
+      await openActivity(page, 'color');
+      await page.locator('.color-option').first().click();
+      expect(await coveredByBadge(page, '.activity-editor .flow-actions > :is(a, button)')).toEqual(
+        [],
+      );
+      await page.locator('#journal-save-form button[type="submit"]').click();
+      await expectHome(page);
+      await expect(page.locator('[data-activity="color"]')).toHaveClass(/is-complete/);
+      const toast = page.locator('#toast');
+      if (await toast.isVisible()) {
+        const toastBox = await toast.boundingBox(),
+          movedBadge = await badge.boundingBox();
+        expect(toastBox.y + toastBox.height).toBeLessThanOrEqual(movedBadge.y + 1);
+      }
+      await expectNoOverflow(page);
+      safety.assertSafe();
+    },
+  );
+
 test('leaving a dirty activity offers stay, discard and save without inventing completion', async ({
   page,
 }) => {

@@ -491,3 +491,14 @@ body:has(.ui-preview) dialog .button.danger { border-color: #8f2d1c; background:
   /* Touch screens keep no stuck hover pill after a tap. */
   .ui-preview .main-nav .nav-item:not([aria-disabled="true"]):not(.active):hover > .nav-icon { background: var(--paper-deep); }
 }
+
+/* ===== Netlify badge on the live site (2026-12-11) =====
+   Netlify injects a fixed "Powered by Netlify" badge (iframe#nl-badge-frame, 197x64px, bottom right,
+   inline bottom:0). On phones it covered the right half of the tab bar and the "저장하고 홈으로" button.
+   The badge stays visible; on phones it sits just above the tab bar or save bar, and the page and the
+   toast keep clear of it. Nothing here applies where the badge does not exist (local, tests). */
+@media (max-width: 760px) {
+  body:has(.ui-preview .ui-topbar > .main-nav) #nl-badge-frame { bottom: calc(88px + env(safe-area-inset-bottom)) !important; }
+  body:has(#nl-badge-frame) .ui-preview .ui-layout { padding-bottom: calc(160px + env(safe-area-inset-bottom)); }
+  body:has(#nl-badge-frame):has(.ui-preview .ui-topbar > .main-nav) #toast { bottom: calc(164px + env(safe-area-inset-bottom)); }
+}

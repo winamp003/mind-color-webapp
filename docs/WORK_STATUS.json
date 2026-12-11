@@ -1,7 +1,7 @@
 {
-  "stage": "production-deployed-20261211",
+  "stage": "netlify-badge-fix-local",
   "developmentStatus": "production-published-real-ai-e2e-verified",
-  "currentTask": "로컬 커밋 5개(UI v3, 가독성, main.js 나누기, 검토 정리, UI v4)를 운영에 배포 완료. 운영 코드 2788380, Netlify 6b1b8329d12df7ba55847e06",
+  "currentTask": "운영 가상 계정 로그인 확인(읽기 전용) 통과. 휴대폰에서 Netlify 배지가 하단 탭·저장 버튼을 가리는 문제를 로컬에서 수정(커밋·배포 전)",
   "f1Progress": {
     "beforeBackup": "mind-color-f1-ai-quality-before-20261205-091502-903-KST-6ef6b2",
     "authorization": {
@@ -208,7 +208,7 @@
     "전체 통합 선행 실행에서 이전 Rules 검사가 남긴 가상 관리자 예약 문서 때문에 새 작업이 HTTP 409로 차단됐다. demo-mind-color의 예약 문서와 마지막 Rules fixture 구성을 대조했다. 기록은 test-results/admin-2b/firebase-20261203T234258Z/summary.json이다.",
     "교차 경합 보강과 겹친 이전 통합 실행에서 공유·제출·피드백·삭제 브라우저 시나리오가 제한 시간에 도달했다. 실행 중 코드가 달라져 현재 코드의 검증 증거로 사용하지 않는다. 기록은 test-results/admin-2b/firebase-20261203T234928Z/summary.json이다."
   ],
-  "nextTask": "운영에서 로그인한 흐름(가상 계정) 재확인은 별도 승인. 실제 스마트폰 확인. 배포 기록 커밋은 로컬만(푸시 전, origin/main보다 1개 앞섬). CODE_REVIEW_20261210.md의 고치지 않은 15개 중 진행할 항목 결정",
+  "nextTask": "사용자 결정: 배지 수정 로컬 커밋과 푸시·운영 배포(배포 커밋 메시지에 [skip netlify] 문자열을 쓰지 않음). 운영 쓰기 흐름·관리자 화면 확인은 별도 승인. 실제 스마트폰 확인",
   "applicationRegression": {
     "previous765": "preserved; not rerun",
     "thisTaskUnit": 38,
@@ -304,11 +304,11 @@
       "webkitEmulationMs": 59
     }
   },
-  "currentTaskStatus": "deployed",
+  "currentTaskStatus": "completed-local",
   "git": {
     "branch": "main",
-    "head": "2788380",
-    "aheadOfOriginMain": 1,
+    "head": "eb343f1",
+    "aheadOfOriginMain": 0,
     "behindOriginMain": 0,
     "localCommits": [
       {
@@ -349,19 +349,19 @@
         "pushed": true
       },
       {
-        "hash": "this commit (see git log)",
+        "hash": "eb343f1",
         "subject": "docs: record 2026-12-11 production deploy [skip netlify]",
         "approval": "응 로컬 커밋해줘 (2026-12-11)",
-        "pushed": false
+        "pushed": true
       }
     ],
     "pushed": true,
     "deployed": true,
     "approval": "로컬 커밋 각각 승인, 푸시·운영 배포는 2026-12-11 \"응 푸시해서 운영에 배포해줘\"",
     "statusPorcelain": [
-      "(clean after this commit)"
+      "Netlify 배지 수정(커밋 전)"
     ],
-    "updatedAt": "2026-12-11T05:08:06.229Z"
+    "updatedAt": "2026-12-11T05:50:22.113Z"
   },
   "currentBuild": {
     "status": "passed",
@@ -1230,7 +1230,7 @@
       "priorCompletedBackupRetained": true
     }
   },
-  "updatedAt": "2026-12-11T05:08:06.229Z",
+  "updatedAt": "2026-12-11T05:50:22.113Z",
   "releaseReadiness": {
     "status": "conditional-go",
     "reviewCompletedAt": "2026-12-05T10:52:52.982Z",
@@ -4856,5 +4856,32 @@
     ],
     "unchanged": "OpenAI 호출 0, 운영 Firebase 변경 0, Netlify 환경변수·설정 변경 0",
     "tools": ".tools/netlify-api-helper.mjs (netlify-cli api), 출력은 ID·상태·커밋·시각·오류 요약만"
+  },
+  "prodLoginCheck20261211": {
+    "date": "2026-12-11",
+    "approval": "응 가상 계정으로 운영 로그인 흐름 확인해줘",
+    "mode": "read-only",
+    "accounts": "가상 교사 A·가상 학생 B (@example.test, .tools/production-test-accounts.local.json, Git 제외). 가상 관리자 없음",
+    "blocked": "OpenAI 0건, chat/photo-analysis/research-search/record-delete/learning 요청 0건(차단 설정)",
+    "writes": 0,
+    "pageErrors": 0,
+    "summary": "test-results/production-login-check-20261211/summary.json (계정 정보·토큰 없음, Git 제외)",
+    "result": "통과: 학생 홈·기록·대화 순서·활동 화면(버리기)·PC 메뉴, 교사 현황(링크 규칙·빈 날·중립 막대)·학생 기록·휴대폰 메뉴, 가로 넘침 0",
+    "issue": "Netlify 배지 iframe#nl-badge-frame(오른쪽 아래 고정 197x64, z-index 최댓값)이 휴대폰에서 학생 AI 대화·내 학습지 탭, 교사 확인 필요 알림·맞춤 학습지 탭, 활동 화면 저장하고 홈으로 버튼을 가림(elementFromPoint 측정)",
+    "fix": {
+      "files": [
+        "src/theme.css",
+        "tests/e2e/ui-preview.spec.js",
+        "docs/PRODUCTION_DEPLOY_20261211.md",
+        "docs/UI_V4_DESIGN_20261211.md",
+        "AGENTS.md",
+        "docs/WORK_STATUS.json"
+      ],
+      "css": "760px 이하 배지 bottom 88px(!important), 배지 있을 때 본문 아래 여백 160px·알림 164px",
+      "test": "배지 재현 테스트 360·1440px. 수정 없이 실패 확인(배지 아래 1000 > 탭 위 918)",
+      "verified": "npm test 697, test:e2e 52, Rules 41, Emulator+Chrome 172 (8.8분), test:production 1, format 통과, build 성공 CSS 188.24 kB SHA-256 09460c04302f9e8dcae8924b2017af66926cc434c33942a7842e0c7f305dc3e0, 실제 앱 화면 HTML = 배포한 UI v4",
+      "committed": false,
+      "deployed": false
+    }
   }
 }

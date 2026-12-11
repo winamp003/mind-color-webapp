@@ -30,6 +30,7 @@
 - Vite + Vanilla JavaScript ES modules. React·Next.js·UI 프레임워크를 추가하지 않습니다. COSS는 토큰·상태 기준만 참고한 네이티브 구현이며, 공식 React 컴포넌트를 적용했다고 표시하지 않습니다.
 - 스타일은 `src/ui-preview.css`와 그 위에 덮는 `src/theme.css`(토큰)입니다. 글꼴은 OFL `@fontsource` 패키지로 직접 제공하며 외부 CDN을 쓰지 않습니다.
 - 휴대폰(760px 이하)은 메뉴를 하단 탭으로, 761px 이상은 위 메뉴로 보여 줍니다. 활동 편집 화면(`.activity-editor`)은 휴대폰에서 탭 대신 하단 고정 저장 바를 씁니다. 메뉴 항목 안은 `.nav-icon`·`.nav-text`이며, 예전 `src/style.css`가 휴대폰에서 숨기는 `.nav-label`은 쓰지 않습니다(`docs/UI_V4_DESIGN_20261211.md`).
+- 운영 사이트에는 Netlify가 오른쪽 아래에 "Powered by Netlify" 배지(`iframe#nl-badge-frame`, 197×64px, z-index 최댓값)를 붙입니다. 로컬·테스트에는 없으므로, 화면 아래에 고정되는 요소를 만들거나 옮기면 `tests/e2e/ui-preview.spec.js`의 배지 재현 테스트로 가려지지 않는지 확인합니다(`src/theme.css` 끝 "Netlify badge" 블록).
 - 화면은 `app.innerHTML`로 다시 그립니다. 입력 중 재렌더로 한글 조합이 끊기지 않도록 `inputOnly` 동기화와 composition 가드를 씁니다(학급 관리 참고). 입력할 때마다 다시 그리는 검색창은 조합 중(`event.isComposing`)에는 값만 기억하고 `compositionend`에서 반영합니다(`src/app/events.js`). 단, UID·역할 변경, 권한 거부, 잠금은 즉시 반영합니다.
 - 사용자 입력은 `escapeHtml`로 렌더링합니다.
 - 서식은 Prettier 3.10.2(`.prettierrc.json`, `.prettierignore`)로 맞춥니다. JS를 고친 뒤 `npm run format`을 실행하고 `npm run format:check`로 확인합니다. 문서·JSON·CSS·HTML과 `server/assets`는 서식 대상이 아닙니다(승인 문서는 해시로 확인하므로 건드리지 않습니다).
