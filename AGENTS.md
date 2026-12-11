@@ -4,11 +4,11 @@
 
 ## 1. 지금 상태 (2026-12-11)
 
-- 운영: https://mindcolorwebapp.netlify.app. GitHub `main`에 푸시하면 Netlify가 자동으로 빌드해 운영에 배포합니다. 마지막 운영 코드는 `eafb519`(2026-12-09)입니다.
-- 로컬 커밋(푸시·배포 전, `origin/main`보다 5개 앞섬): `b5e9cc7` UI v3 개편(학생 화면, 관리자 메뉴, 빈 학급 삭제)과 같은 날 기록 순서 수정, `33ec832` 동작을 바꾸지 않은 코드 가독성 정리(Prettier 서식, 긴 HTML 문자열 분할). 로컬 검증은 끝났고 운영에는 반영하지 않았습니다. → [docs/UI_V3_REDESIGN_20261210.md](docs/UI_V3_REDESIGN_20261210.md), [docs/CODE_READABILITY_20261210.md](docs/CODE_READABILITY_20261210.md)
-- 그 위의 세 번째 로컬 커밋(`[skip netlify]`, 푸시 전): `src/main.js` 나누기 0–4단계. 1,975줄이던 `main.js`는 시작 순서만 남은 28줄이 되고 나머지는 `src/app/` 13개 파일로 옮겼습니다. 동작, 실제 앱 화면 HTML, 리스너 등록 순서, 처리하는 이름 목록이 하위 단계마다 그대로임을 확인했습니다. 운영에는 반영하지 않았습니다. → [docs/MAIN_JS_SPLIT_PLAN_20261210.md](docs/MAIN_JS_SPLIT_PLAN_20261210.md)
-- 그 위의 네 번째 로컬 커밋 `7158fc1`(`[skip netlify]`, 푸시 전): 코드 전체 검토와 정리. 쓰지 않는 처리 코드 7개 삭제, 실제 앱 버그 5개(학급 전환 시 편집기 비움, 검색창 한글 조합, 오래 남는 오류, 교사 재연결 안내, 늦은 학급 응답), 서버 정리 4개, 학습지 실제 검증의 저장 비용 확인 조건, `npm test`가 `tests/*.test.js` 전체 실행. 결정이 필요한 15개는 고치지 않고 남겼습니다. → [docs/CODE_REVIEW_20261210.md](docs/CODE_REVIEW_20261210.md)
-- 그 위의 다섯 번째 로컬 커밋(`[skip netlify]`, 푸시 전): UI v4. 휴대폰(760px 이하) 하단 탭 메뉴, 휴대폰 학생 홈 압축, 휴대폰 활동 편집 화면의 고정 저장 바, AI 대화의 동의 → 입력 순서와 도움 연락처 위치, 교사 현황의 중립 막대·빈 날 표시·할 일 링크. 화면 배치와 스타일만 바꿨고 운영에는 반영하지 않았습니다. → [docs/UI_V4_DESIGN_20261211.md](docs/UI_V4_DESIGN_20261211.md)
+- 운영: https://mindcolorwebapp.netlify.app. GitHub `main`에 푸시하면 Netlify가 자동으로 빌드해 운영에 배포합니다. 마지막 운영 코드는 `2788380`(2026-12-11, Netlify 배포 `6b1b8329d12df7ba55847e06`)이며 로컬 `main`과 `origin/main`이 같습니다. 아래 다섯 커밋이 이 배포로 함께 운영에 반영됐습니다. → [docs/PRODUCTION_DEPLOY_20261211.md](docs/PRODUCTION_DEPLOY_20261211.md)
+- `b5e9cc7` UI v3 개편(학생 화면, 관리자 메뉴, 빈 학급 삭제)과 같은 날 기록 순서 수정, `33ec832` 동작을 바꾸지 않은 코드 가독성 정리(Prettier 서식, 긴 HTML 문자열 분할). → [docs/UI_V3_REDESIGN_20261210.md](docs/UI_V3_REDESIGN_20261210.md), [docs/CODE_READABILITY_20261210.md](docs/CODE_READABILITY_20261210.md)
+- `6aa811f` `src/main.js` 나누기 0–4단계. 1,975줄이던 `main.js`는 시작 순서만 남은 28줄이 되고 나머지는 `src/app/` 13개 파일로 옮겼습니다. 동작, 실제 앱 화면 HTML, 리스너 등록 순서, 처리하는 이름 목록이 하위 단계마다 그대로임을 확인했습니다. → [docs/MAIN_JS_SPLIT_PLAN_20261210.md](docs/MAIN_JS_SPLIT_PLAN_20261210.md)
+- `7158fc1` 코드 전체 검토와 정리. 쓰지 않는 처리 코드 7개 삭제, 실제 앱 버그 5개(학급 전환 시 편집기 비움, 검색창 한글 조합, 오래 남는 오류, 교사 재연결 안내, 늦은 학급 응답), 서버 정리 4개, 학습지 실제 검증의 저장 비용 확인 조건, `npm test`가 `tests/*.test.js` 전체 실행. 결정이 필요한 15개는 고치지 않고 남겼습니다. → [docs/CODE_REVIEW_20261210.md](docs/CODE_REVIEW_20261210.md)
+- `6bc48f5` UI v4. 휴대폰(760px 이하) 하단 탭 메뉴, 휴대폰 학생 홈 압축, 휴대폰 활동 편집 화면의 고정 저장 바, AI 대화의 동의 → 입력 순서와 도움 연락처 위치, 교사 현황의 중립 막대·빈 날 표시·할 일 링크. 화면 배치와 스타일만 바꿨습니다. → [docs/UI_V4_DESIGN_20261211.md](docs/UI_V4_DESIGN_20261211.md)
 - 진행 상태와 실제 검증 수치: [docs/WORK_STATUS.json](docs/WORK_STATUS.json)의 최신 항목.
 - Firestore Rules SHA-256 `88a250585b9e85fb3100e3034f79e7b11e79ce82033197ff39bb36b9e0daa323`: 로컬 파일과 2026-12-09 운영 readback이 같습니다.
 
@@ -16,7 +16,7 @@
 
 아래 작업은 **이번 작업에서 사용자가 명시적으로 승인한 범위 안에서만** 실행합니다. 과거 승인(운영 배포, 비용 한도, 호출 횟수 등)을 새 작업에 다시 쓰지 않습니다.
 
-- Git Commit, GitHub Push. `main` 푸시는 곧 운영 배포입니다. 배포하지 않을 기록용 커밋은 메시지에 `[skip netlify]`를 넣습니다.
+- Git Commit, GitHub Push. `main` 푸시는 곧 운영 배포입니다. 배포하지 않을 기록용 커밋은 메시지에 `[skip netlify]`를 넣습니다. Netlify는 푸시의 마지막 커밋 메시지 전체(본문 포함)를 보므로, 배포할 커밋은 본문에도 이 문자열을 쓰지 않습니다(2026-12-11에 본문에 적었다가 빌드가 건너뛰어져 Netlify 빌드 요청으로 배포함).
 - Netlify 배포, 환경변수·사이트 설정 변경.
 - 운영 Firebase 변경: Rules, 인덱스, Auth 설정·허용 도메인, 계정 역할·상태, 학급·기록 데이터, IAM.
 - 실제 OpenAI 호출(대화, 사진, 연구 검색, 학습지 생성)과 Vector Store 생성·업로드·삭제. 호출 수·예상 비용·한도를 먼저 제시합니다. 요금이나 한도를 확인할 수 없거나 넘을 수 있으면 중단하고 보고합니다. 자동 재시도는 승인 범위에 포함될 때만 합니다.
@@ -204,7 +204,7 @@
 
 - 시작과 실행: [README.md](README.md)
 - 현재 상태: [docs/WORK_STATUS.json](docs/WORK_STATUS.json), 화면 개편 v4 [docs/UI_V4_DESIGN_20261211.md](docs/UI_V4_DESIGN_20261211.md), 코드 검토 [docs/CODE_REVIEW_20261210.md](docs/CODE_REVIEW_20261210.md), main.js 나누기 [docs/MAIN_JS_SPLIT_PLAN_20261210.md](docs/MAIN_JS_SPLIT_PLAN_20261210.md), 가독성 정리 [docs/CODE_READABILITY_20261210.md](docs/CODE_READABILITY_20261210.md), 화면 개편 [docs/UI_V3_REDESIGN_20261210.md](docs/UI_V3_REDESIGN_20261210.md)
-- 운영 배포 기록: [docs/PRODUCTION_SUBMISSION_20261209.md](docs/PRODUCTION_SUBMISSION_20261209.md), [docs/CLASS_MANAGEMENT_PRODUCTION_20261209.md](docs/CLASS_MANAGEMENT_PRODUCTION_20261209.md), [docs/CLASS_MANAGEMENT_UX_20261209.md](docs/CLASS_MANAGEMENT_UX_20261209.md)
+- 운영 배포 기록: [docs/PRODUCTION_DEPLOY_20261211.md](docs/PRODUCTION_DEPLOY_20261211.md), [docs/PRODUCTION_SUBMISSION_20261209.md](docs/PRODUCTION_SUBMISSION_20261209.md), [docs/CLASS_MANAGEMENT_PRODUCTION_20261209.md](docs/CLASS_MANAGEMENT_PRODUCTION_20261209.md), [docs/CLASS_MANAGEMENT_UX_20261209.md](docs/CLASS_MANAGEMENT_UX_20261209.md)
 - 계정과 권한: [docs/STUDENT_START.md](docs/STUDENT_START.md), [docs/USER_APPROVAL.md](docs/USER_APPROVAL.md), [docs/ADMIN_BOOTSTRAP.md](docs/ADMIN_BOOTSTRAP.md), [docs/GOOGLE_LOGIN.md](docs/GOOGLE_LOGIN.md)
 - Firebase: [docs/FIREBASE_SETUP.md](docs/FIREBASE_SETUP.md), [docs/FIRESTORE_DEPLOYMENT.md](docs/FIRESTORE_DEPLOYMENT.md), [docs/FIREBASE_CONNECTION_CHECK.md](docs/FIREBASE_CONNECTION_CHECK.md)
 - AI 서버와 로컬 실행: [docs/OPENAI_SETUP.md](docs/OPENAI_SETUP.md), [docs/PHASE3_LOCAL_VERCEL.md](docs/PHASE3_LOCAL_VERCEL.md), [docs/SINGLE_AGENT.md](docs/SINGLE_AGENT.md), [docs/API_OBSERVABILITY_20261205.md](docs/API_OBSERVABILITY_20261205.md)

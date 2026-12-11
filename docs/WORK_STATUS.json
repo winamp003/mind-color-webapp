@@ -1,7 +1,7 @@
 {
-  "stage": "ui-v4-design-committed-local",
+  "stage": "production-deployed-20261211",
   "developmentStatus": "production-published-real-ai-e2e-verified",
-  "currentTask": "UI v4(디자인 제안 1–5) 로컬 커밋 완료([skip netlify], 푸시 전). 운영에는 반영하지 않음",
+  "currentTask": "로컬 커밋 5개(UI v3, 가독성, main.js 나누기, 검토 정리, UI v4)를 운영에 배포 완료. 운영 코드 2788380, Netlify 6b1b8329d12df7ba55847e06",
   "f1Progress": {
     "beforeBackup": "mind-color-f1-ai-quality-before-20261205-091502-903-KST-6ef6b2",
     "authorization": {
@@ -208,7 +208,7 @@
     "전체 통합 선행 실행에서 이전 Rules 검사가 남긴 가상 관리자 예약 문서 때문에 새 작업이 HTTP 409로 차단됐다. demo-mind-color의 예약 문서와 마지막 Rules fixture 구성을 대조했다. 기록은 test-results/admin-2b/firebase-20261203T234258Z/summary.json이다.",
     "교차 경합 보강과 겹친 이전 통합 실행에서 공유·제출·피드백·삭제 브라우저 시나리오가 제한 시간에 도달했다. 실행 중 코드가 달라져 현재 코드의 검증 증거로 사용하지 않는다. 기록은 test-results/admin-2b/firebase-20261203T234928Z/summary.json이다."
   ],
-  "nextTask": "실제 스마트폰(iOS Safari, Android Chrome)에서 하단 탭 메뉴·고정 저장 바·화면 키보드 확인. 푸시는 운영 배포이므로 별도 승인(로컬 커밋 5개가 함께 배포됨). CODE_REVIEW_20261210.md의 고치지 않은 15개 중 진행할 항목 결정",
+  "nextTask": "운영에서 로그인한 흐름(가상 계정) 재확인은 별도 승인. 실제 스마트폰 확인. 배포 기록 커밋은 로컬만(푸시 전, origin/main보다 1개 앞섬). CODE_REVIEW_20261210.md의 고치지 않은 15개 중 진행할 항목 결정",
   "applicationRegression": {
     "previous765": "preserved; not rerun",
     "thisTaskUnit": 38,
@@ -304,58 +304,73 @@
       "webkitEmulationMs": 59
     }
   },
-  "currentTaskStatus": "completed-local",
+  "currentTaskStatus": "deployed",
   "git": {
     "branch": "main",
-    "head": "7158fc14ac2440fb060a05de275dc80557dd4c9d",
-    "aheadOfOriginMain": 5,
+    "head": "2788380",
+    "aheadOfOriginMain": 1,
     "behindOriginMain": 0,
     "localCommits": [
       {
         "hash": "b5e9cc72ed31c8a4f1a3746aade0033dd3b4775a",
         "subject": "feat: redesign student, teacher and admin screens (UI v3)",
         "source": "tree built from backup mind-color-readability-before-20261210-065123-281-KST-369459 (38 changed paths, none redacted); working tree untouched",
-        "checkedAlone": "git worktree at b5e9cc7: npm test 614 passed, npm run build succeeded"
+        "checkedAlone": "git worktree at b5e9cc7: npm test 614 passed, npm run build succeeded",
+        "pushed": true
       },
       {
         "hash": "33ec832de959d5a5676dad70247ab7ce2fdd01e1",
         "subject": "style: format JavaScript with Prettier and split long HTML templates",
-        "contents": "Prettier formatting, template splitting, readability tools, docs, backup allowlist for Prettier configs, research panel CSS fix, split plan"
+        "contents": "Prettier formatting, template splitting, readability tools, docs, backup allowlist for Prettier configs, research panel CSS fix, split plan",
+        "pushed": true
       },
       {
         "hash": "6aa811f36dcf6cbc71df5d4b78a5601adf61d70b",
         "subject": "refactor: split src/main.js into src/app modules [skip netlify]",
         "approval": "응 로컬 커밋해줘 (2026-12-10)",
-        "pushed": false
+        "pushed": true
       },
       {
         "hash": "7158fc14ac2440fb060a05de275dc80557dd4c9d",
         "subject": "chore: review cleanup, Korean IME search guard and app fixes [skip netlify]",
         "approval": "응 로컬 커밋하고 1번부터 진행해줘 (2026-12-11)",
-        "pushed": false
+        "pushed": true
+      },
+      {
+        "hash": "6bc48f5",
+        "subject": "feat: phone tab bar, sticky activity save bar, chat order and teacher overview (UI v4) [skip netlify]",
+        "approval": "응 로컬 커밋해줘 (2026-12-11)",
+        "pushed": true
+      },
+      {
+        "hash": "2788380",
+        "subject": "chore: deploy UI v3, readability, app split, review cleanup and UI v4",
+        "approval": "응 푸시해서 운영에 배포해줘 (2026-12-11)",
+        "pushed": true
       },
       {
         "hash": "this commit (see git log)",
-        "subject": "feat: phone tab bar, sticky activity save bar, chat order and teacher overview (UI v4) [skip netlify]",
+        "subject": "docs: record 2026-12-11 production deploy [skip netlify]",
         "approval": "응 로컬 커밋해줘 (2026-12-11)",
         "pushed": false
       }
     ],
-    "pushed": false,
-    "deployed": false,
-    "approval": "로컬 커밋만 승인됨(각 커밋마다 따로). 푸시 승인 없음",
+    "pushed": true,
+    "deployed": true,
+    "approval": "로컬 커밋 각각 승인, 푸시·운영 배포는 2026-12-11 \"응 푸시해서 운영에 배포해줘\"",
     "statusPorcelain": [
       "(clean after this commit)"
     ],
-    "updatedAt": "2026-12-11T03:31:24.053Z"
+    "updatedAt": "2026-12-11T05:08:06.229Z"
   },
   "currentBuild": {
     "status": "passed",
     "productionDeployed": true,
-    "productionDeployId": "6b18c8f6b5bc5b7aea9ea959",
-    "productionCommit": "a730eeab6498285714ee3444df7a6853622104cd",
+    "productionDeployId": "6b1b8329d12df7ba55847e06",
+    "productionCommit": "2788380",
     "tokenFixTests": 21,
-    "pdfTests": 7
+    "pdfTests": 7,
+    "productionDeployedAt": "2026-12-11T05:00:08.158Z"
   },
   "backups": {
     "base": "C:/Dev/mind-color-backups",
@@ -1215,7 +1230,7 @@
       "priorCompletedBackupRetained": true
     }
   },
-  "updatedAt": "2026-12-11T03:31:24.053Z",
+  "updatedAt": "2026-12-11T05:08:06.229Z",
   "releaseReadiness": {
     "status": "conditional-go",
     "reviewCompletedAt": "2026-12-05T10:52:52.982Z",
@@ -4727,7 +4742,7 @@
   },
   "uiV4Design20261211": {
     "date": "2026-12-11",
-    "status": "committed-local",
+    "status": "deployed",
     "request": "디자인 제안 5개(비공개 디자인 캔버스)를 1번부터 구현, 더 바꾸고 싶은 것도 바꿔도 됨",
     "baseCommit": "7158fc1",
     "doc": "docs/UI_V4_DESIGN_20261211.md",
@@ -4793,6 +4808,53 @@
       "mind-color-ui-v4-firebase-run1-failed-20261211-121249-438-KST-fb8c1a",
       "mind-color-ui-v4-design-completed-20261211-122526-528-KST-77bb6b (커밋 전 작업본, 333개 파일, 재검증 통과)"
     ],
-    "commit": "이 커밋(git log 참고), 사용자 \"응 로컬 커밋해줘\" (2026-12-11). [skip netlify], 푸시·배포 없음"
+    "commit": "6bc48f5 로컬 커밋 후 2026-12-11 운영 배포(2788380, Netlify 6b1b8329d12df7ba55847e06)"
+  },
+  "productionDeploy20261211": {
+    "date": "2026-12-11",
+    "approval": "응 푸시해서 운영에 배포해줘 (2026-12-11)",
+    "doc": "docs/PRODUCTION_DEPLOY_20261211.md",
+    "push": "f9e6181..2788380 (main)",
+    "productionCommit": "2788380 (빈 배포 커밋, 파일은 6bc48f5와 같음)",
+    "netlifyDeploy": {
+      "id": "6b1b8329d12df7ba55847e06",
+      "context": "production",
+      "state": "ready",
+      "publishedAt": "2026-12-11T05:00:08.158Z"
+    },
+    "previousDeploy": {
+      "id": "6b195fe01c230e46d79a7765",
+      "commit": "eafb519"
+    },
+    "includedCommits": [
+      "b5e9cc7",
+      "33ec832",
+      "6aa811f",
+      "7158fc1",
+      "6bc48f5",
+      "2788380"
+    ],
+    "mistake": "배포 커밋 본문에 [skip netlify] 문자열을 적어 푸시 빌드가 건너뛰어짐(15분 무변화, 배포 목록에 항목 없음, stop_builds=false). Netlify API createSiteBuild 1회로 main 최신 커밋을 빌드, 재시도 없음. AGENTS.md §2에 재발 방지 문구",
+    "preflight": {
+      "envNamesSameAsEafb519": true,
+      "rulesIndexesNetlifyTomlUnchanged": true,
+      "newDependencies": [
+        "@fontsource-variable/noto-sans-kr 5.3.2",
+        "@fontsource/gowun-dodum 5.3.1",
+        "prettier 3.10.2 (dev)"
+      ]
+    },
+    "postDeployChecks": {
+      "css": "main-D-dgqWdj.css SHA-256 612497e21099b23dbfa8d03205441a042a8e16d8abce03d69570b697eb2c876a = 로컬 빌드",
+      "markers": "nav-text, nav-icon, stat-card-link, 피드백 쓰러 가기, is-empty, help-contacts--compact 있음 (main-x7eHqvho.js)",
+      "functions": "student-start·class-management: 같은 출처·토큰 없음 401 AUTH_REQUIRED, 출처 헤더 없음 403(기존과 같은 출처 검사)",
+      "publicBrowser": "Chrome 360·1440px, / 와 /?demo=student: 로그인 화면, 메뉴 0, 체험 안내 없음, 페이지 오류 0, 가로 넘침 0, localStorage 0"
+    },
+    "notVerified": [
+      "운영에서 로그인한 흐름(학생·교사·관리자) 재확인",
+      "실제 스마트폰"
+    ],
+    "unchanged": "OpenAI 호출 0, 운영 Firebase 변경 0, Netlify 환경변수·설정 변경 0",
+    "tools": ".tools/netlify-api-helper.mjs (netlify-cli api), 출력은 ID·상태·커밋·시각·오류 요약만"
   }
 }
