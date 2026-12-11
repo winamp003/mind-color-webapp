@@ -1118,3 +1118,101 @@ for (const width of [360, 768, 1440])
       }
     },
   );
+
+// 2026-12-12: in production an administrator could not tell that an assignment worked. The
+// preview and its confirm button appeared below the fold and refusals and the saved notice at
+// the top of the long page, all off-screen. Each result must now be in sight, focused and not
+// under the phone tab bar or the live Netlify badge (recreated here; it exists only in production).
+async function addNetlifyBadge(page) {
+  await page.evaluate(() => {
+    const frame = document.createElement('iframe');
+    frame.id = 'nl-badge-frame';
+    frame.title = 'Powered by Netlify';
+    frame.setAttribute(
+      'style',
+      'position: fixed; bottom: 0px; right: 0px; border: 0px; margin: 0px; padding: 0px; background: none; ' +
+        'z-index: 2147483645; width: 197px; height: 64px; clip-path: path("M 3 3 H 184 V 51 H 3 Z");',
+    );
+    document.body.append(frame);
+  });
+}
+async function expectInSight(page, selector) {
+  const target = page.locator(selector);
+  await expect(target).toBeInViewport({ ratio: 1 });
+  await expect(target).toBeFocused();
+  expect(
+    await target.evaluate(node => {
+      const box = node.getBoundingClientRect();
+      const hit = document.elementFromPoint(
+        box.x + Math.min(box.width / 2, 40),
+        box.y + box.height / 2,
+      );
+      return node === hit || node.contains(hit);
+    }),
+  ).toBe(true);
+}
+for (const width of [390, 1440])
+  test(
+    'assignment results stay in sight next to the assignment form at ' + width + 'px',
+    async ({ page }) => {
+      const classId = prefix + 'visible-' + width,
+        now = Timestamp.now();
+      generatedClasses.add(classId);
+      await db.doc('classes/' + classId).set({
+        name: prefix + 'visible-' + width,
+        year: 2027,
+        grade: 3,
+        section: 'V' + width,
+        status: 'active',
+        version: 1,
+        consentEpoch: 0,
+        createdAt: now,
+        updatedAt: now,
+      });
+      await page.setViewportSize({ width, height: 900 });
+      await login(page);
+      await addNetlifyBadge(page);
+      await page.locator('#class-list-query').fill(prefix + 'visible-' + width);
+      await page.locator('#class-list-search-form').evaluate(form => form.requestSubmit());
+      await page.locator('[data-action="class-select"][data-class-id="' + classId + '"]').click();
+      await expect(page.locator('#class-detail')).toBeVisible();
+      const search = async (role, query) => {
+        await page.locator('[data-action="class-assign-' + role + '"]').click();
+        await page.locator('#class-candidate-query').fill(query);
+        await page.locator('#class-candidate-search').click();
+        await expect(page.locator('#class-candidate-search')).toBeEnabled();
+      };
+      // Pending or unknown accounts are not offered; the list says so instead of staying silent.
+      await search('student', prefix + 'no-such-account');
+      await expect(page.locator('.class-candidates')).toContainText(
+        '조건에 맞는 승인된 학생 계정이 없어요',
+      );
+      // A refusal (the student already has a class) appears beside the button that was pressed.
+      await search('student', account('student-a').email);
+      await page.locator('[data-class-candidate="' + account('student-a').uid + '"]').check();
+      await expect(page.locator('#class-candidate-' + account('student-a').uid)).toBeFocused();
+      await page.locator('#class-membership-preview').click();
+      await expect(page.locator('#class-change-error')).toContainText('학급 이동');
+      await expectInSight(page, '#class-change-error');
+      // A preview brings its confirm button into sight; applying shows the saved notice there.
+      await search('teacher', account('teacher-old').email);
+      await page.locator('[data-class-candidate="' + account('teacher-old').uid + '"]').check();
+      await page.locator('#class-membership-preview').click();
+      await expectInSight(page, '#class-open-confirm');
+      await page.keyboard.press('Enter');
+      await expect(page.locator('#class-change-confirm-dialog')).toBeVisible();
+      const saved = page.waitForResponse(
+        r => r.url().endsWith(endpoint) && r.request().postDataJSON()?.action === 'apply',
+      );
+      await page.locator('#class-change-apply').click();
+      expect((await saved).status()).toBe(200);
+      await expect(page.locator('#class-change-notice')).toContainText('배정 변경을 적용했습니다');
+      await expectInSight(page, '#class-change-notice');
+      await expect(page.locator('#class-roster')).toContainText(account('teacher-old').displayName);
+      expect(
+        (
+          await db.doc('users/' + account('teacher-old').uid + '/enrollments/' + classId).get()
+        ).data()?.status,
+      ).toBe('active');
+    },
+  );

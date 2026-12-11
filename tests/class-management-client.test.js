@@ -712,3 +712,148 @@ test('server refusal of a non-empty class keeps the class and explains closing i
   assert.equal(controller.state.preview, null);
   assert.equal(controller.state.classroom.id, room.id);
 });
+
+// 2026-12-12: in production a preview, its error and the saved notice appeared off-screen
+// (the confirm button below the fold, messages at the top of a long page), so assignments
+// looked ignored. Results now sit next to the form that was used and are brought into sight once.
+function fakeDocument(ids) {
+  const nodes = Object.fromEntries(
+    ids.map(name => [
+      name,
+      {
+        id: name,
+        isConnected: true,
+        scrolls: [],
+        focused: 0,
+        scrollIntoView(options) {
+          this.scrolls.push(options.block);
+        },
+        focus() {
+          this.focused++;
+        },
+      },
+    ]),
+  );
+  return { nodes, getElementById: name => nodes[name] || null };
+}
+function withDocument(document, run) {
+  const original = globalThis.document;
+  globalThis.document = document;
+  try {
+    return run();
+  } finally {
+    if (original === undefined) delete globalThis.document;
+    else globalThis.document = original;
+  }
+}
+async function prepareAssignment(controller, uid = 'student-two') {
+  await controller.selectClass(room.id);
+  await tick();
+  controller.setReason('class-setup');
+  await controller.searchCandidates();
+  controller.toggleCandidate(uid, true);
+}
+
+test('an assignment preview appears after the assignment form and its confirm button is focused once', async () => {
+  const { controller } = fixture();
+  await prepareAssignment(controller);
+  assert.equal(controller.state.reveal, 0);
+  // A checked box keeps an id, so keyboard focus survives the re-render that follows a check.
+  assert.match(
+    renderClassManagement(controller.state),
+    /<input id="class-candidate-student-two" type="checkbox" data-class-candidate="student-two" checked/,
+  );
+  assert.equal(await controller.previewMembership(), true);
+  assert.equal(controller.state.reveal, 1);
+  const html = renderClassManagement(controller.state);
+  assert.ok(html.indexOf('id="class-membership"') < html.indexOf('id="class-change-preview"'));
+  const document = fakeDocument(['class-change-preview', 'class-open-confirm']);
+  withDocument(document, () => {
+    syncClassManagementDialog(controller.state);
+    syncClassManagementDialog(controller.state);
+  });
+  assert.equal(document.nodes['class-open-confirm'].focused, 1);
+  assert.deepEqual(document.nodes['class-change-preview'].scrolls, ['nearest']);
+  assert.deepEqual(document.nodes['class-open-confirm'].scrolls, ['nearest']);
+});
+
+test('a refused assignment shows its error next to the assignment form, not at the top of the page', async () => {
+  const { controller } = fixture(body =>
+    body.action === 'preview'
+      ? Response.json({ code: 'STUDENT_ALREADY_ASSIGNED' }, { status: 409 })
+      : null,
+  );
+  await prepareAssignment(controller);
+  assert.equal(await controller.previewMembership(), false);
+  assert.match(controller.state.error, /학급 이동/);
+  const html = renderClassManagement(controller.state);
+  assert.equal([...html.matchAll(/id="class-change-error"/g)].length, 1);
+  assert.ok(html.indexOf('id="class-change-error"') > html.indexOf('id="class-membership"'));
+  assert.ok(html.indexOf('id="class-change-error"') > html.indexOf('id="class-list-search-form"'));
+  assert.match(html, /id="class-change-error" tabindex="-1"/);
+  const document = fakeDocument(['class-change-error']);
+  withDocument(document, () => syncClassManagementDialog(controller.state));
+  assert.equal(document.nodes['class-change-error'].focused, 1);
+  assert.deepEqual(document.nodes['class-change-error'].scrolls, ['center']);
+});
+
+test('the saved notice is brought into sight after the class reloads, next to the assignment form', async () => {
+  const { controller } = fixture();
+  await prepareAssignment(controller);
+  await controller.previewMembership();
+  withDocument(fakeDocument([]), () => syncClassManagementDialog(controller.state));
+  assert.equal(controller.openConfirmation(), true);
+  assert.equal(await controller.apply(), true);
+  // The class detail is still reloading: nothing is moved yet.
+  assert.equal(controller.state.detailLoading, true);
+  const early = fakeDocument(['class-change-notice']);
+  withDocument(early, () => syncClassManagementDialog(controller.state));
+  assert.equal(early.nodes['class-change-notice'].focused, 0);
+  await tick();
+  await tick();
+  assert.equal(controller.state.detailLoading, false);
+  assert.equal(controller.state.classroom.id, room.id);
+  assert.match(controller.state.notice, /배정 변경을 적용했습니다/);
+  const html = renderClassManagement(controller.state);
+  assert.ok(html.indexOf('id="class-change-notice"') > html.indexOf('id="class-membership"'));
+  const late = fakeDocument(['class-change-notice']);
+  withDocument(late, () => {
+    syncClassManagementDialog(controller.state);
+    syncClassManagementDialog(controller.state);
+  });
+  assert.equal(late.nodes['class-change-notice'].focused, 1);
+  assert.deepEqual(late.nodes['class-change-notice'].scrolls, ['center']);
+});
+
+test('class form errors stay next to the class form and page-level errors stay at the top', async () => {
+  const { controller } = fixture(body =>
+    body.action === 'preview' ? Response.json({ code: 'DUPLICATE_CLASS' }, { status: 409 }) : null,
+  );
+  await prepareCreate(controller);
+  let html = renderClassManagement(controller.state);
+  assert.ok(html.indexOf('id="class-change-error"') > html.indexOf('id="class-editor-form"'));
+  assert.ok(html.indexOf('id="class-change-error"') < html.indexOf('id="class-list-search-form"'));
+  const { controller: other } = fixture();
+  other.state.error = '가상 오류';
+  html = renderClassManagement(other.state);
+  assert.ok(html.indexOf('id="class-change-error"') < html.indexOf('id="class-list-search-form"'));
+});
+
+test('an empty candidate search says that only approved accounts can be assigned', async () => {
+  const { controller } = fixture(body =>
+    body.action === 'candidates' ? Response.json({ users: [], classes: [] }) : null,
+  );
+  await controller.selectClass(room.id);
+  await tick();
+  let html = renderClassManagement(controller.state);
+  assert.match(html, /대상 계정을 조회한 뒤 선택해 주세요/);
+  assert.match(html, /가입을 승인한 계정만 배정할 수 있어요/);
+  await controller.searchCandidates();
+  html = renderClassManagement(controller.state);
+  assert.match(html, /조건에 맞는 승인된 학생 계정이 없어요/);
+  assert.match(html, /학생으로 승인해 주세요/);
+  controller.setCandidateRole('teacher');
+  assert.match(renderClassManagement(controller.state), /대상 계정을 조회한 뒤 선택해 주세요/);
+  await controller.searchCandidates();
+  assert.match(renderClassManagement(controller.state), /교사로 승인해 주세요/);
+});

@@ -196,6 +196,8 @@ const initial = () => ({
   candidateClasses: [],
   candidatesLoading: false,
   candidatesError: '',
+  // True once a candidate search has answered, so an empty answer can say "none found".
+  candidatesLoaded: false,
   selectedUids: [],
   membershipMode: 'assign',
   fromClassId: '',
@@ -208,6 +210,9 @@ const initial = () => ({
   busy: false,
   error: '',
   notice: '',
+  // Counts finished previews and applies. The view brings each new result into sight once
+  // (syncClassManagementDialog), because the page is long and results used to appear off-screen.
+  reveal: 0,
   requestId: '',
   uncertain: false,
   operation: null,
@@ -352,11 +357,14 @@ export function createClassManagementController({
     if (!editable()) return false;
     if (!change || !reasons.includes(state.reason)) {
       state.error = messages.INVALID_REQUEST;
+      state.reveal++;
       changed();
       return false;
     }
     invalidate();
     state.previewChange = copy(change);
+    // Shown when the request finishes: the view waits until nothing is loading.
+    state.reveal++;
     return run(
       'preview',
       { action: 'preview', change, reason: state.reason },
@@ -397,7 +405,9 @@ export function createClassManagementController({
           state.notice =
             result.type === 'delete'
               ? '빈 학급을 삭제했습니다. 변경 이력은 남아 있습니다.'
-              : '학급 변경 결과를 서버에서 확인했습니다.';
+              : result.type === 'membership'
+                ? '배정 변경을 적용했습니다. 위 구성원 목록에서 확인해 주세요.'
+                : '학급 변경 결과를 서버에서 확인했습니다.';
           state.selectedUids = [];
         } else if (result.status === 'rejected') {
           state.uncertain = false;
@@ -428,12 +438,19 @@ export function createClassManagementController({
         state.reason = '';
         void api.loadList({ page: 1 });
         void api.loadHistory();
+        // Counted after the reloads start, so the notice is shown where it finally lands.
+        state.reveal++;
         return true;
       }
       void api.loadList({ page: state.page });
       if (result.classId) void api.selectClass(result.classId, { preserveResult: true });
       else void api.loadHistory();
+      state.reveal++;
       return true;
+    }
+    if (stamp === epoch) {
+      state.reveal++;
+      changed();
     }
     return false;
   }
@@ -502,6 +519,7 @@ export function createClassManagementController({
       state.deleting = false;
       state.deleteName = '';
       state.candidates = [];
+      state.candidatesLoaded = false;
       state.selectedUids = [];
       state.operations = [];
       state.historyLoaded = false;
@@ -531,6 +549,7 @@ export function createClassManagementController({
       state.classroom = null;
       state.members = [];
       state.candidates = [];
+      state.candidatesLoaded = false;
       state.selectedUids = [];
       state.deleting = false;
       state.deleteName = '';
@@ -626,11 +645,13 @@ export function createClassManagementController({
       if (!state.deleting || !room || !editable()) return Promise.resolve(false);
       if (!deleteReasons.includes(state.reason)) {
         state.error = messages.INVALID_REASON;
+        state.reveal++;
         changed();
         return Promise.resolve(false);
       }
       if (name !== room.name.trim().normalize('NFC')) {
         state.error = messages.CLASS_NAME_MISMATCH;
+        state.reveal++;
         changed();
         return Promise.resolve(false);
       }
@@ -646,6 +667,7 @@ export function createClassManagementController({
       invalidate();
       state.candidateRole = value;
       state.candidates = [];
+      state.candidatesLoaded = false;
       state.selectedUids = [];
       changed();
     },
@@ -654,6 +676,7 @@ export function createClassManagementController({
       invalidate();
       state.selectedUids = [];
       state.candidates = [];
+      state.candidatesLoaded = false;
       state.candidateClasses = [];
       return run(
         'candidates',
@@ -663,6 +686,7 @@ export function createClassManagementController({
           const users = data.users.map(person);
           if (users.some(value => !value || value.role !== state.candidateRole)) throw Error();
           state.candidates = users;
+          state.candidatesLoaded = true;
           state.candidateClasses = Array.isArray(data.classes)
             ? data.classes.map(classroom).filter(Boolean)
             : [];

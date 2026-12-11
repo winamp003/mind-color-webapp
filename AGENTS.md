@@ -9,6 +9,7 @@
 - `6aa811f` `src/main.js` 나누기 0–4단계. 1,975줄이던 `main.js`는 시작 순서만 남은 28줄이 되고 나머지는 `src/app/` 13개 파일로 옮겼습니다. 동작, 실제 앱 화면 HTML, 리스너 등록 순서, 처리하는 이름 목록이 하위 단계마다 그대로임을 확인했습니다. → [docs/MAIN_JS_SPLIT_PLAN_20261210.md](docs/MAIN_JS_SPLIT_PLAN_20261210.md)
 - `7158fc1` 코드 전체 검토와 정리. 쓰지 않는 처리 코드 7개 삭제, 실제 앱 버그 5개(학급 전환 시 편집기 비움, 검색창 한글 조합, 오래 남는 오류, 교사 재연결 안내, 늦은 학급 응답), 서버 정리 4개, 학습지 실제 검증의 저장 비용 확인 조건, `npm test`가 `tests/*.test.js` 전체 실행. 결정이 필요한 15개는 고치지 않고 남겼습니다. → [docs/CODE_REVIEW_20261210.md](docs/CODE_REVIEW_20261210.md)
 - `6bc48f5` UI v4. 휴대폰(760px 이하) 하단 탭 메뉴, 휴대폰 학생 홈 압축, 휴대폰 활동 편집 화면의 고정 저장 바, AI 대화의 동의 → 입력 순서와 도움 연락처 위치, 교사 현황의 중립 막대·빈 날 표시·할 일 링크. 화면 배치와 스타일만 바꿨습니다. → [docs/UI_V4_DESIGN_20261211.md](docs/UI_V4_DESIGN_20261211.md)
+- 2026-12-12 로컬 수정(아직 배포 전): 학급 배정 결과(미리보기·확인 버튼·거절·완료 안내)가 화면 밖에 나타나 운영에서 "배정을 못 한다"는 신고가 있었습니다. 서버 배정은 정상이었습니다. 결과를 방금 쓴 양식 옆에 두고 화면 안으로 옮기게 고쳤습니다. → [docs/CLASS_ASSIGNMENT_VISIBILITY_20261212.md](docs/CLASS_ASSIGNMENT_VISIBILITY_20261212.md)
 - 진행 상태와 실제 검증 수치: [docs/WORK_STATUS.json](docs/WORK_STATUS.json)의 최신 항목.
 - Firestore Rules SHA-256 `88a250585b9e85fb3100e3034f79e7b11e79ce82033197ff39bb36b9e0daa323`: 로컬 파일과 2026-12-09 운영 readback이 같습니다.
 
@@ -30,7 +31,7 @@
 - Vite + Vanilla JavaScript ES modules. React·Next.js·UI 프레임워크를 추가하지 않습니다. COSS는 토큰·상태 기준만 참고한 네이티브 구현이며, 공식 React 컴포넌트를 적용했다고 표시하지 않습니다.
 - 스타일은 `src/ui-preview.css`와 그 위에 덮는 `src/theme.css`(토큰)입니다. 글꼴은 OFL `@fontsource` 패키지로 직접 제공하며 외부 CDN을 쓰지 않습니다.
 - 휴대폰(760px 이하)은 메뉴를 하단 탭으로, 761px 이상은 위 메뉴로 보여 줍니다. 활동 편집 화면(`.activity-editor`)은 휴대폰에서 탭 대신 하단 고정 저장 바를 씁니다. 메뉴 항목 안은 `.nav-icon`·`.nav-text`이며, 예전 `src/style.css`가 휴대폰에서 숨기는 `.nav-label`은 쓰지 않습니다(`docs/UI_V4_DESIGN_20261211.md`).
-- 운영 사이트에는 Netlify가 오른쪽 아래에 "Powered by Netlify" 배지(`iframe#nl-badge-frame`, 197×64px, z-index 최댓값)를 붙입니다. 로컬·테스트에는 없으므로, 화면 아래에 고정되는 요소를 만들거나 옮기면 `tests/e2e/ui-preview.spec.js`의 배지 재현 테스트로 가려지지 않는지 확인합니다(`src/theme.css` 끝 "Netlify badge" 블록).
+- 운영 사이트에는 Netlify가 오른쪽 아래에 "Powered by Netlify" 배지(`iframe#nl-badge-frame`, 197×64px, z-index 최댓값)를 붙입니다. 로컬·테스트에는 없으므로, 화면 아래에 고정되는 요소를 만들거나 옮기면 `tests/e2e/ui-preview.spec.js`의 배지 재현 테스트로 가려지지 않는지 확인합니다(`src/theme.css` 끝 "Netlify badge" 블록). 휴대폰에서 포커스·`scrollIntoView`는 `html`의 `scroll-padding-bottom`으로 하단 탭(운영은 배지까지) 위에서 멈춥니다.
 - 화면은 `app.innerHTML`로 다시 그립니다. 입력 중 재렌더로 한글 조합이 끊기지 않도록 `inputOnly` 동기화와 composition 가드를 씁니다(학급 관리 참고). 입력할 때마다 다시 그리는 검색창은 조합 중(`event.isComposing`)에는 값만 기억하고 `compositionend`에서 반영합니다(`src/app/events.js`). 단, UID·역할 변경, 권한 거부, 잠금은 즉시 반영합니다.
 - 사용자 입력은 `escapeHtml`로 렌더링합니다.
 - 서식은 Prettier 3.10.2(`.prettierrc.json`, `.prettierignore`)로 맞춥니다. JS를 고친 뒤 `npm run format`을 실행하고 `npm run format:check`로 확인합니다. 문서·JSON·CSS·HTML과 `server/assets`는 서식 대상이 아닙니다(승인 문서는 해시로 확인하므로 건드리지 않습니다).
@@ -138,6 +139,7 @@
 - 역할·계정 상태 변경(`account-management`): 학생·교사·관리자·승인 대기 전환은 최신 관리자 인증과 명시적 확인을 거칩니다. 자기 자신을 대상으로 한 변경과 마지막 활성 관리자를 잃는 변경을 막습니다. 역할과 계정 상태를 한 번에 바꾸지 않습니다. 계정 차단은 차단 → Auth 변경 → 세션 취소 → 최종 읽기 확인을 거쳐 접근 상태와 감사 결과를 함께 확정합니다. 확인되지 않은 RPC를 자동 재시도하지 않고, 대상의 기록·피드백·학급은 바꾸지 않습니다.
 - 학급 관리(`class-management`, `VITE_CLASS_MANAGEMENT_ENABLED`·`CLASS_MANAGEMENT_ENABLED`):
   - 미리보기 → 검토 해시 → 확인창 → 적용 순서, 요청 ID 재실행, 계정 변경과 같은 전역 잠금을 씁니다.
+  - 학급 화면은 깁니다. 미리보기·오류·완료 안내는 방금 쓴 양식 바로 아래에 그리고, `syncClassManagementDialog`가 새 결과를 한 번 화면 안으로 옮겨 포커스를 줍니다(상태 `reveal`). 화면 맨 위에 두면 보이지 않아 배정이 안 되는 것처럼 보입니다(2026-12-12). `tests/firebase-e2e/class-management.spec.js`의 390·1440px 회귀 테스트가 확인합니다.
   - 학급 이동·배정 해제 전에 활성 공유·제출 동의를 철회해야 합니다. membership과 enrollment를 함께 바꾸고 원본·피드백·제출 사본을 보존합니다.
   - 담당 교사 변경과 학급 재활성화는 동의 버전(`consentEpoch`)을 올려, 기존 사본이 새 담당자에게 자동으로 보이지 않게 합니다.
   - enrollment에 `classId`를 기록합니다. 그 필드가 없는 예전 자료만 문서 경로로 읽고, member·class 대조는 유지합니다.

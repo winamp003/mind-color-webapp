@@ -11,7 +11,7 @@ const option = (value, label, actual) =>
   `<option value="${esc(value)}" ${chosen(actual, value)}>${esc(label)}</option>`;
 const error = (value, id = '') =>
   value
-    ? `<p ${id ? `id="${id}"` : ''} class="access-note access-error" role="alert">` +
+    ? `<p ${id ? `id="${id}" tabindex="-1"` : ''} class="access-note access-error" role="alert">` +
       `${esc(value)}</p>`
     : '';
 const time = value =>
@@ -149,7 +149,8 @@ function candidateRow(user, state) {
   );
   return (
     `<li class="class-candidate-row"><label class="check-option">` +
-    `<input type="checkbox" data-class-candidate="${esc(user.uid)}" ${checked ? 'checked' : ''} ${disabled ? 'disabled' : ''}>` +
+    // The id lets the page keep keyboard focus on this box when it re-renders after a check.
+    `<input id="class-candidate-${esc(user.uid)}" type="checkbox" data-class-candidate="${esc(user.uid)}" ${checked ? 'checked' : ''} ${disabled ? 'disabled' : ''}>` +
     `<span><strong>${esc(user.displayName || '이름 없음')}</strong>` +
     `<span class="record-meta">${esc(user.email || '이메일 없음')}</span><code>` +
     `${esc(user.uid)}</code><span class="record-meta">` +
@@ -179,6 +180,7 @@ export function renderClassManagement(state = {}) {
     candidateClasses = [],
     candidatesLoading = false,
     candidatesError = '',
+    candidatesLoaded = false,
     selectedUids = [],
     membershipMode = 'assign',
     fromClassId = '',
@@ -223,6 +225,22 @@ export function renderClassManagement(state = {}) {
       `</article>`
     : '';
   const selectableMembers = members.filter(item => item.role === candidateRole);
+  // Errors, notices and progress appear next to the form the administrator just used. The page
+  // is long, and at the top of the section they were off-screen, so a change looked ignored.
+  const resultArea =
+    error(changeError, 'class-change-error') +
+    (notice
+      ? `<p id="class-change-notice" class="access-note" role="status" tabindex="-1">` +
+        `${esc(notice)}</p>`
+      : '') +
+    (busy ? '<p role="status" class="record-meta">학급 변경 내용을 확인하고 있습니다.</p>' : '');
+  const resultPlace = editor ? 'editor' : classroom && !detailLoading ? 'class' : 'top';
+  const roleWithParticle = candidateRole === 'teacher' ? '교사로' : '학생으로';
+  const emptyCandidates =
+    candidatesLoaded && !candidatesLoading && !candidatesError
+      ? `<li class="muted">조건에 맞는 승인된 ${roleLabel(candidateRole)} 계정이 없어요. ` +
+        `가입을 기다리는 계정은 사용자 화면에서 먼저 ${roleWithParticle} 승인해 주세요.</li>`
+      : '<li class="muted">대상 계정을 조회한 뒤 선택해 주세요.</li>';
   return (
     `<section id="class-management-section" class="panel class-management" aria-labelledby="class-management-title">\n` +
     `  <div class="panel-heading"><div>` +
@@ -230,13 +248,7 @@ export function renderClassManagement(state = {}) {
     `<p class="muted">학급 정보를 확인하고 교사와 학생의 배정을 관리합니다.</p></div>` +
     `<button id="class-create" class="button secondary small" type="button" data-action="class-create" aria-controls="class-editor-form" aria-expanded="${editor?.kind === 'create'}" ${locked ? 'disabled' : ''}>새 학급 만들기</button>` +
     `</div>\n` +
-    `  ${error(changeError, 'class-change-error')}${
-      notice
-        ? `<p id="class-change-notice" class="access-note" role="status">${esc(notice)}` + `</p>`
-        : ''
-    }${
-      busy ? '<p role="status" class="record-meta">학급 변경 내용을 확인하고 있습니다.</p>' : ''
-    }\n` +
+    `  ${resultPlace === 'top' ? resultArea : ''}\n` +
     `  ${
       editor
         ? `<form id="class-editor-form" class="class-editor"><h3>` +
@@ -268,7 +280,7 @@ export function renderClassManagement(state = {}) {
           `</div></form>`
         : ''
     }\n` +
-    `  ${editor ? previewContent : ''}\n` +
+    `  ${editor ? resultArea + previewContent : ''}\n` +
     `  <form id="class-list-search-form" class="class-management-search" role="search" aria-label="학급 검색">` +
     `<label class="field" for="class-list-query"><span>학급명 검색</span>` +
     `<input id="class-list-query" type="search" value="${esc(listQuery)}" maxlength="120" autocomplete="off">` +
@@ -371,7 +383,8 @@ export function renderClassManagement(state = {}) {
           `<input id="class-candidate-query" type="search" maxlength="120" autocomplete="off" value="${esc(candidateQuery)}" ${locked ? 'disabled' : ''}>` +
           `</label>` +
           `<button id="class-candidate-search" type="submit" class="button secondary" ${locked || candidatesLoading ? 'disabled' : ''}>배정 대상 조회</button>` +
-          `</form>\n` +
+          `</form>` +
+          `<p class="record-meta">사용자 화면에서 가입을 승인한 계정만 배정할 수 있어요.</p>\n` +
           `    ${error(candidatesError)}${
             candidatesLoading
               ? '<p role="status" class="record-meta">배정 대상 계정을 확인하고 있습니다.</p>'
@@ -400,7 +413,7 @@ export function renderClassManagement(state = {}) {
               : candidates
             )
               .map(item => candidateRow(item, { ...state, selectedUids, membershipMode }))
-              .join('') || '<li class="muted">대상 계정을 조회한 뒤 선택해 주세요.</li>'
+              .join('') || emptyCandidates
           }` +
           `</ul>` +
           `<button id="class-membership-preview" type="submit" class="button secondary" ${
@@ -410,7 +423,7 @@ export function renderClassManagement(state = {}) {
           `   </section>`
         : ''
     }\n` +
-    `  ${!editor ? previewContent : ''}\n` +
+    `  ${resultPlace === 'class' ? resultArea : ''}${!editor ? previewContent : ''}\n` +
     `  ${
       operation
         ? `<p class="record-meta">최근 요청 · ${
@@ -509,8 +522,41 @@ export function renderClassManagement(state = {}) {
   );
 }
 
+// The last result brought into sight for each controller state (state.reveal counts results).
+const revealed = new WeakMap();
+// Brings a finished preview or apply into sight once: the confirm button after a preview,
+// otherwise the error or the notice. It waits for the render that shows the final result
+// (nothing loading), and runs on the next frame so that it comes after the app has
+// restored focus to the button that was pressed.
+function revealClassChangeResult(state) {
+  const document = globalThis.document;
+  if (!document || !state || typeof state !== 'object') return;
+  if (!state.reveal) {
+    revealed.set(state, 0);
+    return;
+  }
+  if (revealed.get(state) === state.reveal) return;
+  if (state.busy || state.confirming || state.detailLoading || state.listLoading) return;
+  revealed.set(state, state.reveal);
+  const later = globalThis.requestAnimationFrame || (callback => callback());
+  later(() => {
+    const target =
+      document.getElementById('class-change-error') ||
+      document.getElementById('class-open-confirm') ||
+      document.getElementById('class-change-notice');
+    if (!target?.isConnected) return;
+    if (target.id === 'class-open-confirm') {
+      document.getElementById('class-change-preview')?.scrollIntoView?.({ block: 'nearest' });
+      target.scrollIntoView?.({ block: 'nearest' });
+    } else target.scrollIntoView?.({ block: 'center' });
+    target.focus?.({ preventScroll: true });
+  });
+}
+
 const dialogs = new WeakSet();
+// Called after every administrator render. It also brings a new class change result into sight.
 export function syncClassManagementDialog(state, { onCancel = () => {} } = {}) {
+  revealClassChangeResult(state);
   const dialog = globalThis.document?.getElementById('class-change-confirm-dialog');
   if (!dialog) return;
   if (!dialogs.has(dialog)) {

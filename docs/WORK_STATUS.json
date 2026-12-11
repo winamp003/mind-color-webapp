@@ -1243,7 +1243,7 @@
       "priorCompletedBackupRetained": true
     }
   },
-  "updatedAt": "2026-12-11T06:00:18.668Z",
+  "updatedAt": "2026-12-12",
   "releaseReadiness": {
     "status": "conditional-go",
     "reviewCompletedAt": "2026-12-05T10:52:52.982Z",
@@ -4912,5 +4912,50 @@
       "blocked": 0,
       "summary": "test-results/production-login-check-20261211-badge-fix/summary.json (Git 제외)"
     }
+  },
+  "classAssignmentVisibility20261212": {
+    "date": "2026-12-12",
+    "report": "학생 학급배정 및 교사 학급배정을 못하는데?",
+    "status": "local-verified-not-deployed",
+    "cause": "서버 배정은 정상(12-09 이후 학급 관리 로직 변화 없음). 미리보기·확인 버튼이 화면 아래 밖(1440px 위치 907·1396, 화면 900), 거절·완료 안내가 긴 화면 맨 위(390px 위치 -2742)에 그려져 배정이 안 되는 것처럼 보임. 가입 승인 전 계정은 후보에 없는데 빈 결과 안내가 조회 전 문구와 같았음",
+    "reproduction": "output/repro/assign.spec.js(Git 제외): 에뮬레이터·가상 계정·배지 재현, 1440·390px 단계별 화면 위치 기록",
+    "notChecked": "운영 실제 데이터(계정 수·역할): 운영 Auth 읽기 집계가 권한 정책에서 거부되어 실행하지 않음. 운영 관리자 화면: 가상 관리자 없음",
+    "files": [
+      "src/class-management.js",
+      "src/views/class-management.js",
+      "src/theme.css",
+      "tests/class-management-client.test.js",
+      "tests/firebase-e2e/class-management.spec.js",
+      "docs/CLASS_ASSIGNMENT_VISIBILITY_20261212.md",
+      "AGENTS.md",
+      "README.md",
+      "docs/WORK_STATUS.json"
+    ],
+    "fix": "결과(오류·완료 안내·진행 중)를 방금 쓴 양식 아래에 배치, reveal 상태로 새 결과를 한 번 화면 안으로 옮기고 포커스, 빈 후보 조회 안내, 후보 체크박스 id(키보드 포커스 유지), 배정 완료 문구, 휴대폰 scroll-padding-bottom, 결과 요소 scroll-margin 24px",
+    "failures": [
+      {
+        "run": "test:firebase 1회차",
+        "result": "Rules 41 통과, 브라우저 173 통과·1 실패",
+        "test": "assignment results stay in sight ... 1440px",
+        "error": "toBeInViewport ratio 0.9957 (확인 버튼이 화면 아래 끝에 붙음)",
+        "fix": "scroll-margin 24px, 테스트 조건 유지",
+        "backup": "C:/Dev/mind-color-backups/mind-color-class-assignment-firebase-run1-failed-20261212-005933-812-KST-e72853"
+      }
+    ],
+    "verified": {
+      "unit": 702,
+      "newUnitFailOnOldCode": "5/5 실패(기존 23 통과)",
+      "e2e": 52,
+      "rules": 41,
+      "firebaseE2e": 174,
+      "firebaseMinutes": 5.4,
+      "classManagementSpecOnly": 21,
+      "testProduction": 1,
+      "formatCheck": "passed",
+      "domSnapshot": "19 identical(학급 선택 전 화면만 담김)",
+      "build": "CSS main-Bulppsy6.css 188.57 kB SHA-256 1e2755c2da7f5543c52a8603c6648d896784893d99ff39df852b82895597f123",
+      "rulesSha256": "88a250585b9e85fb3100e3034f79e7b11e79ce82033197ff39bb36b9e0daa323 (변경 없음)"
+    },
+    "next": "커밋·푸시(운영 배포) 승인 요청. 배포 뒤 운영자가 실제 관리자 계정으로 배정 확인"
   }
 }

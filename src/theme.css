@@ -502,3 +502,14 @@ body:has(.ui-preview) dialog .button.danger { border-color: #8f2d1c; background:
   body:has(#nl-badge-frame) .ui-preview .ui-layout { padding-bottom: calc(160px + env(safe-area-inset-bottom)); }
   body:has(#nl-badge-frame):has(.ui-preview .ui-topbar > .main-nav) #toast { bottom: calc(164px + env(safe-area-inset-bottom)); }
 }
+
+/* ===== Scrolling something into sight on phones (2026-12-12) =====
+   The fixed tab bar (and on the live site the Netlify badge above it) covers the bottom of the
+   screen. Focus and scrollIntoView, such as a class assignment result being brought into sight,
+   stop above them instead of underneath. */
+@media (max-width: 760px) {
+  html:has(.ui-preview .ui-topbar > .main-nav) { scroll-padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
+  html:has(#nl-badge-frame):has(.ui-preview .ui-topbar > .main-nav) { scroll-padding-bottom: calc(160px + env(safe-area-inset-bottom)); }
+}
+/* A class change result brought into sight keeps some room instead of touching the screen edge. */
+#class-change-preview, #class-open-confirm, #class-change-error, #class-change-notice { scroll-margin: 24px; }
