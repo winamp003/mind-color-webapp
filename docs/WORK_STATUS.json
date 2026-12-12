@@ -307,7 +307,7 @@
   "currentTaskStatus": "deployed",
   "git": {
     "branch": "main",
-    "head": "4513baf",
+    "head": "38dd5f3",
     "aheadOfOriginMain": 0,
     "behindOriginMain": 0,
     "localCommits": [
@@ -379,11 +379,11 @@
   "currentBuild": {
     "status": "passed",
     "productionDeployed": true,
-    "productionDeployId": "6b1b90d3132773502cb7ca8b",
-    "productionCommit": "4513baf",
+    "productionDeployId": "6b1c248dc88d32e17bbc7082",
+    "productionCommit": "38dd5f3",
     "tokenFixTests": 21,
     "pdfTests": 7,
-    "productionDeployedAt": "2026-12-11T05:58:23.030Z"
+    "productionDeployedAt": "2026-12-11T16:28:40.649Z"
   },
   "backups": {
     "base": "C:/Dev/mind-color-backups",
@@ -4916,7 +4916,7 @@
   "classAssignmentVisibility20261212": {
     "date": "2026-12-12",
     "report": "학생 학급배정 및 교사 학급배정을 못하는데?",
-    "status": "local-verified-not-deployed",
+    "status": "deployed",
     "cause": "서버 배정은 정상(12-09 이후 학급 관리 로직 변화 없음). 미리보기·확인 버튼이 화면 아래 밖(1440px 위치 907·1396, 화면 900), 거절·완료 안내가 긴 화면 맨 위(390px 위치 -2742)에 그려져 배정이 안 되는 것처럼 보임. 가입 승인 전 계정은 후보에 없는데 빈 결과 안내가 조회 전 문구와 같았음",
     "reproduction": "output/repro/assign.spec.js(Git 제외): 에뮬레이터·가상 계정·배지 재현, 1440·390px 단계별 화면 위치 기록",
     "notChecked": "운영 실제 데이터(계정 수·역할): 운영 Auth 읽기 집계가 권한 정책에서 거부되어 실행하지 않음. 운영 관리자 화면: 가상 관리자 없음",
@@ -4956,6 +4956,28 @@
       "build": "CSS main-Bulppsy6.css 188.57 kB SHA-256 1e2755c2da7f5543c52a8603c6648d896784893d99ff39df852b82895597f123",
       "rulesSha256": "88a250585b9e85fb3100e3034f79e7b11e79ce82033197ff39bb36b9e0daa323 (변경 없음)"
     },
-    "next": "커밋·푸시(운영 배포) 승인 요청. 배포 뒤 운영자가 실제 관리자 계정으로 배정 확인"
+    "next": "운영자가 실제 관리자 계정으로 학생·교사 배정 확인",
+    "committed": "38dd5f3",
+    "deployed": {
+      "approval": "응",
+      "push": "048e776..38dd5f3",
+      "id": "6b1c248dc88d32e17bbc7082",
+      "state": "ready",
+      "publishedAt": "2026-12-11T16:28:40.649Z",
+      "skipStringInMessage": false
+    },
+    "afterDeploy": {
+      "mode": "read-only, 공개 파일과 비로그인 요청만",
+      "css": "main-Bulppsy6.css = 로컬 빌드 SHA-256 1e2755c2da7f5543c52a8603c6648d896784893d99ff39df852b82895597f123",
+      "jsMarkers": "새 안내 문구·class-candidate- id·tabindex 모두 있음",
+      "cssMarkers": "scroll-padding-bottom, scroll-margin:24px 있음",
+      "classManagementNoAuth": "same-origin 401 AUTH_REQUIRED, no-origin 403 ADMIN_REQUIRED",
+      "notChecked": "운영 관리자 화면 실제 배정(가상 관리자 없음)"
+    },
+    "recordCommit": {
+      "approval": "이어서 진행",
+      "message": "docs: record class assignment fix deploy [skip netlify]",
+      "deploys": false
+    }
   }
 }
