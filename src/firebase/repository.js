@@ -164,8 +164,14 @@ export function createFirebaseRepository({
     feedbackUnsubs.clear();
     feedbacks.clear();
   }
+  // Releases the class load that is waiting for its first snapshots. Its listeners are about to be
+  // stopped and ignore anything for an older version, so without this the wait never ended: a
+  // class picked while the first class was still loading left the app on "기록을 준비하고 있어요"
+  // forever (2026-12-22, teacher-dashboard.spec.js).
+  let releaseClassWait = () => {};
   function clearClass() {
     classVersion++;
+    releaseClassWait();
     stopGroup(classUnsubs);
     stopFeedback();
     automatic.clear();
@@ -519,13 +525,21 @@ export function createFirebaseRepository({
         true,
       ),
     );
-    await Promise.all([
-      classReady,
-      membershipReady,
-      sharedReady,
-      automaticReady,
-      rosterReady,
-      ...submissionReady,
+    // A newer class load (or a cleared class) ends this wait; the version check below
+    // keeps onClassReady for the newer load.
+    const superseded = new Promise(resolve => {
+      releaseClassWait = resolve;
+    });
+    await Promise.race([
+      Promise.all([
+        classReady,
+        membershipReady,
+        sharedReady,
+        automaticReady,
+        rosterReady,
+        ...submissionReady,
+      ]),
+      superseded,
     ]);
     if (!stopped && version === classVersion && selectedClass === id && selectedClassActive)
       onClassReady();
