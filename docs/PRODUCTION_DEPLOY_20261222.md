@@ -56,3 +56,6 @@ Netlify 배포 `6b1c248dc88d32e17bbc7082`(코드 `38dd5f3`)와 Rules `88a250585b
 - 수정: 학급을 비우거나 새로 고를 때(`clearClass`) 기다리던 이전 불러오기를 풀어 줍니다(`releaseClassWait`, `Promise.race`). 버전 확인은 그대로라 이전 불러오기는 아무것도 바꾸지 않습니다. 구조 확인 단위 테스트 `tests/repository-class-wait.test.js`.
 - 검증: 작업본에서 수정 뒤 같은 테스트 20번 모두 통과(수정 전 4~6번 멈춤), 작업본 전체 통합 검사 236/236. 배포본: 단위 834/834, Rules 54/54, Emulator 통합 212/213(남은 1개는 배포본에 로컬 비밀 설정 파일이 없어 생기는 Vite 파일 제공 검사, 수정 전과 같음), 학급 현황 20번 반복 20/20, 운영 빌드 검사·빌드 통과.
 - Rules·인덱스·환경변수 변경 없음.
+- 배포: 커밋 `bfc8562`를 푸시(`f4d642d..bfc8562`, 15:38:29 KST, 커밋 메시지에 건너뛰기 표시 없음 확인), Netlify 배포 `6b2a1ae5566632c54ab452e7` `ready`, 게시 15:39:10 KST. 되돌릴 때는 `6b29eeb6bbf76fa02ca02093`(코드 `69c3cef`)을 다시 게시합니다(Rules는 같음, 승인 필요).
+- 배포 뒤 확인(로그인 없이): `/` 200, 번들 `index-BNOLNNIH.js`(본문 `main-JH8dGAty.js`, 이전 `main-DYmxIn5V.js`보다 `Promise.race` 1개 많음 = 이번 수정), 안내 문구 유지, `auto-sharing`·`class-requests`·`student-start` 같은 출처·토큰 없음 401, Chrome 360·1440px `/`·`/?demo=student` 로그인 화면·체험 없음·오류 0·넘침 0, 운영 Rules readback 배포본과 같음(릴리스 12:29:28 그대로).
+- 확인하지 않은 것: 운영에서 실제 교사 계정으로 학급을 바꿔 보는 확인.

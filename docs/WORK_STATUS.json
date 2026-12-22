@@ -52,7 +52,24 @@
       "운영에서 로그인한 흐름(동의 → 저장 → 공유·제출 → 교사 열람) 재확인",
       "운영 실제 OpenAI 호출(0회)"
     ],
-    "rollback": "Netlify 6b1c248dc88d32e17bbc7082 + Rules 88a25058…a323 (승인 필요)"
+    "rollback": "Netlify 6b1c248dc88d32e17bbc7082 + Rules 88a25058…a323 (승인 필요)",
+    "hotfix": {
+      "commit": "bfc8562",
+      "push": "f4d642d..bfc8562 (15:38:29 KST)",
+      "netlifyDeploy": {
+        "id": "6b2a1ae5566632c54ab452e7",
+        "state": "ready",
+        "publishedAt": "2026-12-22T06:39:10.447Z"
+      },
+      "approval": "응, 검사 통과하면 운영에 반영해 줘 (2026-12-22)",
+      "fix": "src/firebase/repository.js releaseClassWait + Promise.race; tests/repository-class-wait.test.js",
+      "deployCopyChecks": "unit 834/834, rules 54/54, emulator 212/213 (env-only Vite file test), teacher-dashboard x5 20/20, production 1/1, build",
+      "postDeploy": "bundle index-BNOLNNIH.js / main-JH8dGAty.js (+1 Promise.race), functions 401 same-origin no token, Chrome 360/1440 login only, Rules readback unchanged",
+      "rollback": "republish 6b29eeb6bbf76fa02ca02093 (approval)",
+      "notVerified": [
+        "real teacher account class switch on production"
+      ]
+    }
   },
   "empathyAndLeaveGuard": {
     "date": "2026-12-19",
@@ -2627,7 +2644,7 @@
       "priorCompletedBackupRetained": true
     }
   },
-  "updatedAt": "2026-12-22T12:40:00+09:00",
+  "updatedAt": "2026-12-22T15:45:00+09:00",
   "releaseReadiness": {
     "status": "conditional-go",
     "reviewCompletedAt": "2026-12-05T10:52:52.982Z",
