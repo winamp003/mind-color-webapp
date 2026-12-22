@@ -1,4 +1,59 @@
 {
+  "productionDeploy20261222": {
+    "date": "2026-12-22",
+    "approval": "동의는 사용자가 따로 받음, 공감 지침 그대로, 인덱스·Rules는 사용자가 CLI로, 오늘 바로 / \"응, 커밋하고 푸시까지 진행해 줘\" (2026-12-22)",
+    "doc": "docs/PRODUCTION_DEPLOY_20261222.md",
+    "deployCopy": "C:/Dev/mind-color-deploy-1to6 (branch deploy-stage1-6)",
+    "push": "1e89525..69c3cef (main), 12:29:58 KST",
+    "productionCommit": "69c3cef",
+    "netlifyDeploy": {
+      "id": "6b29eeb6bbf76fa02ca02093",
+      "context": "production",
+      "state": "ready",
+      "publishedAt": "2026-12-22T03:30:47.476Z"
+    },
+    "previousDeploy": {
+      "id": "6b1c248dc88d32e17bbc7082",
+      "commit": "38dd5f3"
+    },
+    "indexes": {
+      "by": "user (firebase CLI)",
+      "allReadyAt": "2026-12-22 12:27:56 KST",
+      "created": [
+        "classRequests(ownerKey asc, createdAt desc)",
+        "members(role asc, status asc)",
+        "submissions(active asc, teacherEpoch asc)",
+        "sharedRecords.authorUid",
+        "submissions.authorUid",
+        "sharedRecords.recordId",
+        "submissions.recordId",
+        "autoRecords.recordId"
+      ],
+      "kept": [
+        "classOperations(classId asc, createdAt desc)"
+      ],
+      "deleted": []
+    },
+    "rules": {
+      "by": "user (firebase CLI)",
+      "releaseUpdateTime": "2026-12-22T03:29:28.425978Z",
+      "deployedSha256Raw": "756083c0dbe13e0a55663a9163c821cf709cc22078edf553d14710003c404149",
+      "deployedSha256Lf": "64739c8736253046b76720bb81e46ed39800340a138755673d62319b467fed6c",
+      "identicalToDeployCopy": true,
+      "previous": "88a250585b9e85fb3100e3034f79e7b11e79ce82033197ff39bb36b9e0daa323"
+    },
+    "rulesToPublishGapSeconds": 80,
+    "postDeployChecks": {
+      "bundle": "index-Bm1IKQIA.js, 세 안내 문구 있음, demo=student 문자열 없음, 교사 업무 문구 없음",
+      "functions": "출처 없음 403(auto-sharing, class-requests, chat, photo-analyze, research-search); 같은 출처·토큰 없음 401 AUTH_REQUIRED(auto-sharing, class-requests, student-start); staff-access·help-requests 404",
+      "publicBrowser": "Chrome 360·1440px, / 와 /?demo=student: 로그인 화면, 메뉴 0, 체험 안내 없음, 페이지 오류 0, 가로 넘침 0, localStorage 0"
+    },
+    "notVerified": [
+      "운영에서 로그인한 흐름(동의 → 저장 → 공유·제출 → 교사 열람) 재확인",
+      "운영 실제 OpenAI 호출(0회)"
+    ],
+    "rollback": "Netlify 6b1c248dc88d32e17bbc7082 + Rules 88a25058…a323 (승인 필요)"
+  },
   "empathyAndLeaveGuard": {
     "date": "2026-12-19",
     "status": "completed-local-human-empathy-guidance-live-recheck-needs-approval",
@@ -2572,7 +2627,7 @@
       "priorCompletedBackupRetained": true
     }
   },
-  "updatedAt": "2026-12-19T22:16:43+09:00",
+  "updatedAt": "2026-12-22T12:40:00+09:00",
   "releaseReadiness": {
     "status": "conditional-go",
     "reviewCompletedAt": "2026-12-05T10:52:52.982Z",
