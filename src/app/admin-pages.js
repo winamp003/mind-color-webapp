@@ -13,6 +13,8 @@ export function adminOverviewState({ directoryCounts, approvals, classList }) {
         error: Boolean(approvals.error),
       };
   if (!classList) return { pending, counts, classes: null };
+  if (classList.summary && !classList.listError && !classList.listLoading)
+    return { pending, counts, classes: { ...classList.summary, error: false } };
   const list = classList,
     unfiltered =
       !list.listQuery &&

@@ -3,6 +3,7 @@ import { getAuth } from 'firebase-admin/auth';
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 import { createHmac } from 'node:crypto';
 import { ChatError, FIREBASE_DIAGNOSTIC_CODES as safeFirebaseCodes } from './server-errors.mjs';
+import { isConsentActive } from '../src/consent-policy.js';
 import { verifyAccountAccess } from './account-access.mjs';
 export function validateAdminEnvironment(env) {
   const projectId = env.FIREBASE_PROJECT_ID?.trim();
@@ -103,11 +104,58 @@ export async function verifyFirebaseToken(
     );
   }
 }
-export async function consumeFirestoreQuota(uid, now = Date.now(), identity) {
+async function requireStudentConsent(db, identity, scope, transaction) {
+  const ref = db.collection('studentConsents').doc(identity.uid);
+  let snapshot;
+  try {
+    snapshot = await (transaction ? transaction.get(ref) : ref.get());
+  } catch {
+    throw new ChatError(503, 'SERVER_UNAVAILABLE');
+  }
+  if (!snapshot.exists || !isConsentActive(snapshot.data(), scope))
+    throw new ChatError(403, 'CONSENT_REQUIRED');
+}
+
+// The endpoint chooses the purpose. No request field or browser preference can grant it.
+export function studentAiAccess(scope, { servicesFactory = getFirebaseAdminServices } = {}) {
+  if (!['text', 'photo', 'research'].includes(scope)) throw new ChatError(503, 'NOT_CONFIGURED');
+  return {
+    async verifyToken(token) {
+      const identity = await verifyFirebaseToken(token, { servicesFactory });
+      if (identity.role !== 'student') throw new ChatError(403, 'FORBIDDEN');
+      const { auth, db } = servicesFactory();
+      let account;
+      try {
+        account = await auth.getUser(identity.uid);
+      } catch {
+        throw new ChatError(503, 'SERVER_UNAVAILABLE');
+      }
+      if (
+        account.uid !== identity.uid ||
+        account.disabled ||
+        account.customClaims?.role !== 'student'
+      )
+        throw new ChatError(403, 'FORBIDDEN');
+      // Includes research cache hits and the existing chat/photo response rechecks.
+      await requireStudentConsent(db, identity, scope);
+      return identity;
+    },
+    consumeQuota(uid, now, identity) {
+      return consumeFirestoreQuota(uid, now, identity, { servicesFactory, scope });
+    },
+  };
+}
+
+export async function consumeFirestoreQuota(
+  uid,
+  now = Date.now(),
+  identity,
+  { servicesFactory = getFirebaseAdminServices, scope } = {},
+) {
   const secret = process.env.CHAT_SESSION_SECRET;
   if (!secret) throw new ChatError(503, 'NOT_CONFIGURED');
   const id = createHmac('sha256', secret).update('quota:v1:').update(uid).digest('hex');
-  const db = getFirebaseAdminServices().db,
+  const db = servicesFactory().db,
     ref = db.doc(`aiUsage/${id}`),
     minute = Math.floor(now / 60000),
     day = Math.floor(now / 86400000);
@@ -119,6 +167,8 @@ export async function consumeFirestoreQuota(uid, now = Date.now(), identity) {
       if (error?.status === 401) throw new ChatError(401, 'AUTH_REQUIRED');
       throw error;
     }
+    // Recheck in the quota transaction, after parsing or catalog lookup.
+    if (scope) await requireStudentConsent(db, identity, scope, tx);
     const snapshot = await tx.get(ref),
       old = snapshot.data() || {},
       minuteCount = old.minute === minute ? Number(old.minuteCount) || 0 : 0,

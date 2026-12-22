@@ -6,9 +6,11 @@ const actions = new Set([
   'research-search',
   'research-admin',
   'record-delete',
+  'auto-sharing',
   'admin-directory',
   'account-management',
   'class-management',
+  'class-requests',
   'learning-worksheets',
 ]);
 const providers = new Set(['netlify', 'vercel']);

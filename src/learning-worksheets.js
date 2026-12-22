@@ -74,6 +74,7 @@ export function worksheetFormDefaults() {
   };
 }
 export function createLearningWorksheetController({
+  canGrantLearning = () => true,
   getToken,
   endpoint = apiEndpoint('learning-worksheets'),
   fetchImpl = (...args) => globalThis.fetch(...args),
@@ -661,6 +662,7 @@ export function createLearningWorksheetController({
       return true;
     }
     if (action === 'worksheet-consent') {
+      if (button.dataset.enabled === 'true' && !canGrantLearning()) return true;
       await request('consent', {
         enabled: button.dataset.enabled === 'true',
         sourceId: document.querySelector('#worksheet-consent-source')?.value || '',

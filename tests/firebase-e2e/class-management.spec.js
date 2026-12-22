@@ -25,6 +25,7 @@ const accounts = [
   ['student-a', 'student'],
   ['student-b', 'student'],
   ['student-consent', 'student'],
+  ['student-ui-move', 'student'],
   ['student-disabled', 'student'],
   ['teacher-old', 'teacher'],
   ['teacher-new', 'teacher'],
@@ -1007,7 +1008,8 @@ for (const width of [360, 768, 1440])
       await expect(page.locator('#class-change-reason')).toHaveValue('class-setup');
       const title = '신재생에너지 한글 학급 ' + width;
       await enterKoreanComposition(page, name, title, { interrupt: true });
-      await page.locator('#class-editor-grade').fill('10');
+      await page.locator('#class-editor-grade').selectOption({ label: '고등학교 1학년' });
+      await expect(page.locator('#class-editor-grade')).toHaveValue('10');
       await enterKoreanComposition(page, page.locator('#class-editor-section'), '한글-' + width);
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
@@ -1045,6 +1047,8 @@ for (const width of [360, 768, 1440])
       generatedClasses.add(classId);
       await expect(page.locator('#class-detail')).toContainText(title + ' 수정');
       expect((await db.doc('classes/' + classId).get()).data().name).toBe(title + ' 수정');
+      await expect(page.locator('#class-detail')).toContainText('고등학교 1학년');
+      expect((await db.doc('classes/' + classId).get()).data().grade).toBe(10);
       if (width !== 1440) return;
       const context = await browser.newContext(),
         teacher = await context.newPage();
@@ -1216,3 +1220,116 @@ for (const width of [390, 1440])
       ).toBe('active');
     },
   );
+
+// Dedicated emulator fixtures make this independent of the earlier transfer and assignment tests.
+test('mobile grade filters, transfer, closure and guarded deletion preserve the selected grades', async ({
+  page,
+}) => {
+  test.setTimeout(90000);
+  const admin = await token('admin'),
+    learner = account('student-ui-move'),
+    ids = new Map();
+  const group = prefix + 'grade-ui-';
+  for (const grade of [10, 11, 12]) {
+    const result = await apply(
+      admin,
+      {
+        kind: 'create',
+        name: group + grade,
+        year: 2029,
+        grade,
+        section: 'grade-ui',
+      },
+      'class-setup',
+    );
+    const id = result.data.operation.classId;
+    generatedClasses.add(id);
+    ids.set(grade, id);
+  }
+  const source = ids.get(10),
+    destination = ids.get(11),
+    empty = ids.get(12);
+  await apply(
+    admin,
+    await changeFor(admin, source, {
+      kind: 'membership',
+      role: 'student',
+      uids: [learner.uid],
+      mode: 'assign',
+    }),
+    'class-setup',
+  );
+  await page.setViewportSize({ width: 360, height: 900 });
+  await login(page);
+  await addNetlifyBadge(page);
+  await page.locator('#class-list-query').fill(group);
+  const selectGrade = async grade => {
+    const label = '고등학교 ' + (grade - 9) + '학년';
+    await page.locator('#class-filter-grade').selectOption({ label });
+    const row = page.locator(
+      '[data-action="class-select"][data-class-id="' + ids.get(grade) + '"]',
+    );
+    await expect(row).toContainText(label);
+    await expect(page.locator('[data-action="class-select"]')).toHaveCount(1);
+    await row.click();
+    await expect(page.locator('#class-detail')).toContainText(label);
+    await expect(page.locator('#class-detail')).toContainText(group + grade);
+  };
+  const confirm = async (detail, notice) => {
+    await expect(page.locator('#class-change-preview')).toContainText(detail);
+    await expectInSight(page, '#class-open-confirm');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#class-change-confirm-dialog')).toContainText(detail);
+    await page.locator('#class-change-apply').click();
+    await expect(page.locator('#class-change-notice')).toContainText(notice);
+    await expectInSight(page, '#class-change-notice');
+  };
+  await selectGrade(11);
+  await page.locator('[data-action="class-assign-student"]').click();
+  await expect(page.locator('#class-candidate-search')).toBeEnabled();
+  await page.locator('#class-candidate-query').fill(learner.email);
+  await page.locator('#class-candidate-search').click();
+  await expect(page.locator('#class-candidate-' + learner.uid)).toBeVisible();
+  await page.locator('#class-membership-mode').selectOption('move');
+  await page.locator('#class-membership-source').selectOption(source);
+  await page.locator('#class-change-reason').selectOption('student-transfer');
+  await page.locator('#class-candidate-' + learner.uid).check();
+  await page.locator('#class-membership-preview').click();
+  await expect(page.locator('#class-change-preview')).toContainText('고등학교 1학년');
+  await confirm('고등학교 2학년', '배정 변경을 적용했습니다');
+  await expect(page.locator('#class-roster')).toContainText(learner.displayName);
+  for (const [classId, status] of [
+    [source, 'inactive'],
+    [destination, 'active'],
+  ]) {
+    const [membership, enrollment] = await db.getAll(
+      db.doc('classes/' + classId + '/members/' + learner.uid),
+      db.doc('users/' + learner.uid + '/enrollments/' + classId),
+    );
+    for (const row of [membership, enrollment]) expect(row.data()?.status).toBe(status);
+  }
+  await selectGrade(10);
+  await expect(page.locator('#class-delete-start')).toBeDisabled();
+  await page.locator('#class-close').click();
+  await expect(page.locator('#class-editor-grade')).toHaveValue('10');
+  await expect(page.locator('#class-editor-status')).toHaveValue('inactive');
+  await page.locator('#class-editor-preview').click();
+  await confirm('운영 종료', '학급 변경 결과를 서버에서 확인했습니다');
+  expect((await db.doc('classes/' + source).get()).data()).toMatchObject({
+    grade: 10,
+    status: 'inactive',
+  });
+  await selectGrade(12);
+  await page.locator('#class-delete-start').click();
+  await page.locator('#class-delete-reason').selectOption('created-by-mistake');
+  await page.locator('#class-delete-name').fill(group + '11');
+  await expect(page.locator('#class-delete-preview')).toBeDisabled();
+  await page.locator('#class-delete-name').fill(group + '12');
+  await page.locator('#class-delete-preview').click();
+  await confirm('고등학교 3학년', '빈 학급을 삭제했습니다');
+  expect((await db.doc('classes/' + empty).get()).exists).toBe(false);
+  expect((await db.doc('classes/' + destination).get()).data()).toMatchObject({
+    grade: 11,
+    status: 'active',
+  });
+});

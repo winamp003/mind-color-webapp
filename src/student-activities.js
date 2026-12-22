@@ -35,7 +35,11 @@ export function activityFingerprint(draft, activity, photoDescription = '') {
           ? [value.photo || '', photoDescription]
           : activity === 'write'
             ? [value.title || '', value.body || '']
-            : [];
+            : activity === 'chat'
+              ? [JSON.stringify(value.mindSummary ?? null)]
+              : [];
+  if (value.privateOnly === true && (activity === 'color' || activity === 'emotion'))
+    fields.push(true);
   return JSON.stringify(fields);
 }
 
@@ -48,11 +52,16 @@ export function activityHasContent(draft, activity) {
     );
   if (activity === 'photo') return typeof draft?.photo === 'string' && Boolean(draft.photo);
   if (activity === 'write') return Boolean(draft?.title?.trim() || draft?.body?.trim());
+  // A conversation itself is never saved; only the summary the student confirmed.
+  if (activity === 'chat') return draft?.mindSummary !== undefined;
   return false;
 }
 
 export function validateActivity(draft, activity) {
-  if (!ACTIVITY_PAGES.includes(activity) || activity === 'chat')
+  if (
+    !ACTIVITY_PAGES.includes(activity) ||
+    (activity === 'chat' && !activityHasContent(draft, activity))
+  )
     return '이 활동은 기록으로 저장하지 않아요.';
   // Removing one field from a mixed existing record may keep the other original
   // fields. A new record must contain this activity's own expression.
@@ -61,22 +70,32 @@ export function validateActivity(draft, activity) {
   return validateDraft(draft);
 }
 
-export function renderActivityLeaveDialog({ activity = 'color', error = '' } = {}) {
-  const temporary = activity === 'photo' || activity === 'chat';
+export function renderActivityLeaveDialog({
+  activity = 'color',
+  error = '',
+  summaryConfirmed = false,
+} = {}) {
+  // A summary the student confirmed is saved by the save button, unlike the conversation.
+  const savesSummary = activity === 'chat' && summaryConfirmed;
+  const temporary = activity === 'photo' || (activity === 'chat' && !savesSummary);
   const save =
     activity === 'photo'
       ? '이 탭에 보관하고 홈으로'
-      : activity === 'chat'
-        ? '대화 마치고 홈으로'
-        : '저장하고 홈으로';
+      : savesSummary
+        ? '마음 정리 저장하고 홈으로'
+        : activity === 'chat'
+          ? '대화 마치고 홈으로'
+          : '저장하고 홈으로';
   return (
     `<dialog id="activity-leave-dialog" aria-labelledby="activity-leave-title">` +
     `<h2 id="activity-leave-title">작성 중인 ${esc(labels[activity] || '내용')}을 어떻게 할까요?</h2>` +
     `<p>` +
     `${
-      temporary
-        ? '이 활동은 서버에 영구 저장하지 않아요. 이 탭에서만 이용할 수 있어요.'
-        : '저장하지 않고 나가면 이번에 바꾼 내용은 남지 않아요. 이전에 저장한 기록은 그대로예요.'
+      savesSummary
+        ? '확인한 마음 정리는 저장해야 기록에 남아요. 대화 원문은 저장하지 않아요.'
+        : temporary
+          ? '이 활동은 서버에 영구 저장하지 않아요. 이 탭에서만 이용할 수 있어요.'
+          : '저장하지 않고 나가면 이번에 바꾼 내용은 남지 않아요. 이전에 저장한 기록은 그대로예요.'
     }` +
     `</p>${error ? `<p class="form-error" role="alert">${esc(error)}</p>` : ''}` +
     `<div class="dialog-actions">` +

@@ -100,7 +100,8 @@ function projectedCopy(source, ids) {
   if (!source || !ids.has(source.studentId) || source.active === false || source.temporary === true)
     return null;
   if (source.shared !== true && source.submitted !== true) return null;
-  if (source.sourceType && !['shared', 'submission'].includes(source.sourceType)) return null;
+  if (source.sourceType && !['shared', 'submission', 'auto'].includes(source.sourceType))
+    return null;
   if (source.sharedForCurrentTeacher === false && source.submittedForCurrentTeacher !== true)
     return null;
   const id = text(source.id, 500),
@@ -115,6 +116,36 @@ function projectedCopy(source, ids) {
     ),
   ].slice(0, 7);
   const color = hex(source.color);
+  // Automatic copies are read-only projections. Even an accidentally enlarged
+  // response must never populate the manual-copy fields, feedback or photos.
+  if (source.sourceType === 'auto' || source.autoShared === true) {
+    if (
+      source.sourceType !== 'auto' ||
+      source.autoShared !== true ||
+      source.shared !== true ||
+      source.submitted !== false ||
+      (!color && !emotions.length)
+    )
+      return null;
+    return {
+      id,
+      sourceId,
+      studentId: source.studentId,
+      date: source.date,
+      sourceType: 'auto',
+      autoShared: true,
+      shared: true,
+      submitted: false,
+      color,
+      emotions,
+      statistics: source.statistics === true,
+      title: '',
+      body: '',
+      colorName: '',
+      feedback: '',
+      feedbackEditable: false,
+    };
+  }
   return {
     id,
     sourceId,
@@ -168,7 +199,7 @@ function groupCopies(copies) {
         key,
         shared: ordered.some(copy => copy.shared),
         submitted: ordered.some(copy => copy.submitted),
-        feedbackPending: ordered.some(copy => !copy.feedback),
+        feedbackPending: ordered.some(copy => !copy.autoShared && !copy.feedback),
         copies: ordered,
       };
     })
@@ -218,10 +249,12 @@ export function buildTeacherDashboard({
     .map(record => projectedCopy(record, ids))
     .filter(Boolean);
   const currentCopies = copies.filter(copy => isDateInTeacherPeriod(copy.date, range));
-  const current = groupCopies(currentCopies);
+  // Keep the authorized reading list separate from both aggregation periods.
+  const countable = copy => !copy.autoShared || copy.statistics;
+  const current = groupCopies(currentCopies.filter(countable));
   const previousRange = { ...range, start: range.previousStart, end: range.previousEnd };
   const previous = groupCopies(
-    copies.filter(copy => isDateInTeacherPeriod(copy.date, previousRange)),
+    copies.filter(copy => countable(copy) && isDateInTeacherPeriod(copy.date, previousRange)),
   );
   const participants = new Set(current.map(record => record.studentId)),
     previousParticipants = new Set(previous.map(record => record.studentId));
@@ -285,6 +318,10 @@ export function buildTeacherDashboard({
       participantDelta: participants.size - previousParticipants.size,
     },
     privacyNote:
-      '학생이 공유·제출에 동의한 현재 학급의 사본만 집계합니다. 공유 기록이 없다는 이유로 참여나 위험 여부를 판단하지 않습니다.',
+      '학생이 공유·제출에 동의한 현재 학급의 사본만 집계합니다. ' +
+      (currentCopies.some(copy => copy.autoShared)
+        ? '자동 공유는 학생이 통계 활용에도 동의한 경우에만 포함합니다. '
+        : '') +
+      '공유 기록이 없다는 이유로 참여나 위험 여부를 판단하지 않습니다.',
   };
 }

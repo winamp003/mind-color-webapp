@@ -43,7 +43,7 @@ export function renderClassPicker(classes, selectedId) {
 export function renderPrivacyNotice({ role, page, noticeRead }) {
   return role === 'student' && page !== 'settings' && !noticeRead
     ? '<aside class="access-note privacy-notice" aria-label="개인정보 이용 안내">' +
-        '<p>내 기록은 기본 비공개예요. AI를 사용할 때는 텍스트와 사진 전송을 각각 선택할 수 있어요.</p>' +
+        '<p>내 기록은 기본 비공개예요. 별도로 동의한 새 마음색과 감정은 저장할 때 담당 선생님께 공유돼요. AI를 사용할 때는 텍스트와 사진 전송을 각각 선택할 수 있어요.</p>' +
         '<a class="text-link" href="#/student/settings">개인정보와 AI 이용 안내</a>' +
         '<button type="button" class="button secondary small" data-action="dismiss-consent-notice">확인</button>' +
         '</aside>'
@@ -101,10 +101,13 @@ export function renderGuideDialog() {
     `${icon('close')}</button></form><span class="tiny-icon">${icon('leaf')}</span>` +
     `<h2 id="guide-title">내 마음의 주인은 나예요</h2>` +
     `<p>사진이나 색으로 감정을 단정하지 않아요. 나의 감정은 직접 선택하고 언제든 바꿀 수 있어요.</p>` +
-    `<p>기록은 기본 비공개예요. 공유와 수행평가 제출은 각각 동의한 기록에만 적용되며, 두 항목을 모두 해제하면 현재 선택한 학급의 교사 화면에서 숨겨져요. 다른 학급의 동의는 학급을 바꿔 각각 확인해요.</p>` +
+    `<p>기록은 기본 비공개예요. 별도로 동의하면 새 마음색과 감정만 자동 공유돼요. 공유·제출 관리에서 자동 공유, 개별 공유, 수행평가 제출을 모두 해제하면 현재 학급의 선생님께 보이지 않아요. 다른 학급의 동의는 학급을 바꿔 각각 확인해요.</p>` +
     `<p>감정의 종류나 긍정적인 정도로 점수를 매기지 않아요. 관찰하고 표현하며 돌아보는 과정을 함께 살펴봐요.</p>` +
     `<div class="principle-note"><strong>현재는 테스트 계정으로 이용해요.</strong>` +
-    `<p>인증된 계정과 승인된 학급에 따라 접근을 제한합니다. 실제 학생 정보는 입력하지 마세요. 글·색·감정은 Firestore에 저장하며 사진 설명을 요청할 때 별도로 동의한 사진만 OpenAI로 보내요. 사진과 설명은 기록에 자동으로 저장되지 않아요. 사진 미리보기와 작성 중인 초안은 새로고침이나 로그아웃 시 사라집니다.</p>` +
+    `<p>인증된 계정과 승인된 학급에 따라 접근을 제한합니다. 실제 학생 정보는 입력하지 마세요. 글·색·감정과 저장한 마음 정리는 Firestore에 저장해요.</p>` +
+    // Everything that can reach OpenAI, each behind its own consent (docs/DEPLOY_PREP_20261219.md 1-2 #5).
+    `<p>OpenAI에는 기능마다 따로 동의한 것만 보내요. AI 대화에 입력한 말과 고른 표현(마음 정리를 만들 때는 그 대화도), 설명을 요청한 사진, 연구 자료 검색 주제, 맞춤 학습지에 감정 활용을 동의하고 고른 기록의 감정·학습 선호예요.</p>` +
+    `<p>사진과 설명은 기록에 자동으로 저장되지 않아요. 사진 미리보기와 작성 중인 초안은 새로고침이나 로그아웃 시 사라집니다.</p>` +
     `</div></dialog>`
   );
 }

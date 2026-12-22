@@ -1,3 +1,4 @@
+import { studentConsentFixture } from '../fixtures/student-consent.js';
 import { test, expect } from '@playwright/test';
 import { initializeApp, deleteApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
@@ -78,6 +79,8 @@ test.beforeAll(async () => {
       emailVerified: true,
     });
     await auth.setCustomUserClaims(account.uid, { role: account.role });
+    if (account.uid === studentUid)
+      await db.doc('studentConsents/' + studentUid).set(studentConsentFixture({ learning: true }));
   }
   await db
     .doc('classes/' + cid)
@@ -92,6 +95,7 @@ test.beforeAll(async () => {
       .set({ role: account.role, status: 'active' });
   }
   await db.doc('classes/' + cid + '/sharedRecords/shared-source').set({
+    createdAt: new Date(),
     authorUid: studentUid,
     teacherEpoch: 0,
     emotions: ['가상 학생 직접 선택 감정'],
@@ -124,6 +128,7 @@ test.afterAll(async () => {
       await db.doc('accountAccess/' + account.uid).delete();
     }
     await db.doc('classes/' + cid + '/sharedRecords/shared-source').delete();
+    await db.doc('studentConsents/' + studentUid).delete();
     await db.doc('privateRecords/' + studentUid + '/records/private-only').delete();
     await db.doc('classes/' + cid).delete();
   }

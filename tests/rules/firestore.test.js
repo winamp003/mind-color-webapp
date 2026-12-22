@@ -1,4 +1,5 @@
 import test, { before, beforeEach, after } from 'node:test';
+import { randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
@@ -30,6 +31,38 @@ const sharePath = (rid = 'private-a', cid = CID) => `classes/${cid}/sharedRecord
 const submissionPath = (rid = 'private-a', cid = CID) =>
   `classes/${cid}/activities/${AID}/submissions/${rid}`;
 const feedbackPath = (fid = 'shared_private-a', cid = CID) => `classes/${cid}/feedback/${fid}`;
+const consentPath = uid => 'studentConsents/' + uid;
+const historyPath = (uid, row) => consentPath(uid) + '/events/' + row.eventId;
+function schoolConsent(revision = 1, choices = {}, fields = {}) {
+  const now = new Date(Date.now() + 9 * 3600000);
+  const schoolYear = now.getUTCFullYear() - (now.getUTCMonth() < 2 ? 1 : 0);
+  const eventId = randomUUID();
+  return {
+    version: 1,
+    schoolYear,
+    revision,
+    eventId,
+    expiresAt: Timestamp.fromMillis(Date.UTC(schoolYear + 1, 2, 1) - 9 * 3600000),
+    updatedAt: serverTimestamp(),
+    choices: {
+      service: true,
+      text: false,
+      photo: false,
+      research: false,
+      teacher: false,
+      learning: false,
+      ...choices,
+    },
+    learningGrant: choices.learning ? eventId : '',
+    ...fields,
+  };
+}
+function consentBatch(db, uid, current, history = current) {
+  const batch = writeBatch(db);
+  batch.set(doc(db, consentPath(uid)), current);
+  batch.set(doc(db, historyPath(uid, current)), history);
+  return batch;
+}
 function content(uid = 'student-a', overrides = {}) {
   return {
     authorUid: uid,
@@ -111,6 +144,12 @@ beforeEach(async () => {
       description: '자신의 말로 표현해요.',
       dueDate: '2026-12-05',
     });
+    // Existing record tests exercise students who have explicitly opted into saving and sharing.
+    for (const uid of ['student-a', 'student-b', 'unassigned-student']) {
+      const consent = schoolConsent(1, { teacher: true });
+      batch.set(doc(db, consentPath(uid)), consent);
+      batch.set(doc(db, historyPath(uid, consent)), consent);
+    }
     batch.set(doc(db, privatePath('student-a')), content());
     batch.set(
       doc(db, privatePath('student-a', 'private-only')),
@@ -882,4 +921,537 @@ test('account operations and the global administration lock remain server-only f
       await batch.commit();
     });
   }
+});
+
+test('a first choice requires matching immutable history and may decline all optional uses', async () => {
+  const uid = 'first-choice',
+    db = dbFor(uid, 'student'),
+    first = schoolConsent();
+  const current = doc(db, consentPath(uid)),
+    event = doc(db, historyPath(uid, first));
+  await assertFails(setDoc(doc(db, privatePath(uid)), fresh({ authorUid: uid })));
+  await assertFails(setDoc(current, first));
+  await assertFails(setDoc(event, first));
+  await assertFails(
+    consentBatch(db, uid, first, { ...first, choices: { ...first.choices, text: true } }).commit(),
+  );
+  await assertSucceeds(consentBatch(db, uid, first).commit());
+  const saved = await assertSucceeds(getDoc(current));
+  assert.deepEqual(saved.data(), (await assertSucceeds(getDoc(event))).data());
+  assert.deepEqual(saved.data().choices, first.choices);
+  await assertSucceeds(setDoc(doc(db, privatePath(uid)), fresh({ authorUid: uid })));
+  await assertFails(updateDoc(event, { 'choices.photo': true }));
+  await assertFails(deleteDoc(event));
+  await assertFails(deleteDoc(current));
+  await assertFails(
+    consentBatch(db, uid, schoolConsent(2, {}, { eventId: first.eventId })).commit(),
+  );
+  await assertSucceeds(consentBatch(db, uid, schoolConsent(2, { text: true })).commit());
+  await assertFails(consentBatch(db, uid, schoolConsent(2, { photo: true })).commit());
+  await assertFails(consentBatch(db, uid, schoolConsent(4)).commit());
+  assert.equal((await getDocs(collection(db, consentPath(uid) + '/events'))).size, 2);
+  assert.equal((await getDoc(event)).data().choices.text, false);
+});
+
+test('only the active student owner can read or write a decision or see its history', async () => {
+  const uid = 'student-a',
+    path = consentPath(uid),
+    own = a();
+  const first = (await assertSucceeds(getDoc(doc(own, path)))).data();
+  const event = historyPath(uid, first);
+  await assertSucceeds(getDoc(doc(own, event)));
+  await assertFails(getDocs(collection(own, 'studentConsents')));
+  for (const db of [
+    b(),
+    teacher(),
+    dbFor('admin', 'admin'),
+    dbFor(uid, 'teacher'),
+    dbFor(uid),
+    env.unauthenticatedContext().firestore(),
+  ]) {
+    await assertFails(getDoc(doc(db, path)));
+    await assertFails(getDoc(doc(db, event)));
+    await assertFails(getDocs(collection(db, path + '/events')));
+    await assertFails(consentBatch(db, uid, schoolConsent(2)).commit());
+  }
+  await gate(uid, openGate('student', { blocked: true }));
+  const blocked = managedDb(uid, 'student');
+  await assertFails(getDoc(doc(blocked, path)));
+  await assertFails(getDoc(doc(blocked, event)));
+  await assertFails(consentBatch(blocked, uid, schoolConsent(2)).commit());
+});
+
+test('consent rejects forged attestations, unsupported scopes, client dates and non-current school years', async () => {
+  const db = a(),
+    uid = 'student-a',
+    base = schoolConsent(2);
+  for (const patch of [
+    { paperConfirmed: true },
+    { guardianVerified: true },
+    { version: 2 },
+    { eventId: 'invalid' },
+    { updatedAt: Timestamp.fromMillis(1) },
+    { schoolYear: base.schoolYear + 1 },
+    { expiresAt: Timestamp.fromMillis(base.expiresAt.toMillis() + 1) },
+    { choices: { ...base.choices, help: true } },
+    { choices: { ...base.choices, text: 1 } },
+    { choices: { ...base.choices, service: false, teacher: true } },
+    { choices: { service: true } },
+    { learningGrant: base.eventId },
+    { choices: { ...base.choices, learning: true }, learningGrant: randomUUID() },
+  ])
+    await assertFails(consentBatch(db, uid, { ...base, ...patch }).commit());
+  await assertSucceeds(consentBatch(db, uid, base).commit());
+});
+
+test('withdrawal takes effect in the same batch, preserves the owner read and permits revocation', async () => {
+  const db = a(),
+    uid = 'student-a';
+  const stopSharing = schoolConsent(2);
+  const createShare = { ...fresh({ title: '나만의 비공개' }), recordId: 'private-only' };
+  const forbidden = consentBatch(db, uid, stopSharing);
+  forbidden.set(doc(db, sharePath('private-only')), createShare);
+  await assertFails(forbidden.commit());
+  await assertSucceeds(consentBatch(db, uid, stopSharing).commit());
+  await assertSucceeds(setDoc(doc(db, privatePath(uid, 'still-private')), fresh()));
+  await assertFails(setDoc(doc(db, sharePath('private-only')), createShare));
+  await assertFails(updateDoc(doc(db, sharePath()), { updatedAt: serverTimestamp() }));
+  await assertSucceeds(consentBatch(db, uid, schoolConsent(3, { service: false })).commit());
+  await assertFails(setDoc(doc(db, privatePath(uid, 'denied')), fresh()));
+  await assertFails(updateDoc(doc(db, privatePath(uid)), { updatedAt: serverTimestamp() }));
+  await assertSucceeds(getDoc(doc(db, privatePath(uid))));
+  await assertSucceeds(deleteDoc(doc(db, sharePath())));
+  await assertSucceeds(
+    updateDoc(doc(db, submissionPath()), { active: false, updatedAt: serverTimestamp() }),
+  );
+});
+
+test('an expired school year blocks new records and sharing and cannot carry over a worksheet grant', async () => {
+  const db = a(),
+    uid = 'student-a',
+    old = schoolConsent(2, { teacher: true, learning: true });
+  old.schoolYear--;
+  old.expiresAt = Timestamp.fromMillis(Date.UTC(old.schoolYear + 1, 2, 1) - 9 * 3600000);
+  old.updatedAt = Timestamp.fromMillis(old.expiresAt.toMillis() - 1000);
+  await env.withSecurityRulesDisabled(ctx => consentBatch(ctx.firestore(), uid, old).commit());
+  await assertFails(setDoc(doc(db, privatePath(uid, 'expired')), fresh()));
+  await assertFails(updateDoc(doc(db, sharePath()), { updatedAt: serverTimestamp() }));
+  await assertFails(
+    consentBatch(
+      db,
+      uid,
+      schoolConsent(3, { learning: true }, { learningGrant: old.learningGrant }),
+    ).commit(),
+  );
+  await assertSucceeds(consentBatch(db, uid, schoolConsent(3, { learning: true })).commit());
+});
+
+test('a worksheet grant survives unrelated changes but rotates on withdrawal and a fresh opt-in', async () => {
+  const db = a(),
+    uid = 'student-a',
+    grant = schoolConsent(2, { learning: true });
+  await assertSucceeds(consentBatch(db, uid, grant).commit());
+  await assertFails(
+    consentBatch(db, uid, schoolConsent(3, { learning: true, text: true })).commit(),
+  );
+  await assertSucceeds(
+    consentBatch(
+      db,
+      uid,
+      schoolConsent(3, { learning: true, text: true }, { learningGrant: grant.learningGrant }),
+    ).commit(),
+  );
+  await assertSucceeds(consentBatch(db, uid, schoolConsent(4)).commit());
+  await assertFails(
+    consentBatch(
+      db,
+      uid,
+      schoolConsent(5, { learning: true }, { learningGrant: grant.learningGrant }),
+    ).commit(),
+  );
+  await assertSucceeds(consentBatch(db, uid, schoolConsent(5, { learning: true })).commit());
+});
+
+const autoUid = 'student-a';
+const autoPath = (rid, cid = CID) => 'classes/' + cid + '/autoRecords/' + rid;
+const feedPath = (cid = CID) => 'classes/' + cid + '/autoFeed/status';
+function signal(db, batch, cid = CID) {
+  return batch.set(doc(db, feedPath(cid)), { updatedAt: serverTimestamp() });
+}
+// feedChanged accepts the class signal when its updatedAt equals request.time. A request that
+// writes no signal, sent right after one that did, can receive the same Emulator time, so the
+// previous signal looks fresh and a write the Rules must deny is allowed (seen twice in full
+// runs). Before each "no signal" case, wait until the clock has passed the stored signal, so
+// the case always tests a stale signal. The Rules and the expected outcome are unchanged.
+async function afterStoredSignal(cid = CID) {
+  let stored = null;
+  await env.withSecurityRulesDisabled(async context => {
+    stored = (await getDoc(doc(context.firestore(), feedPath(cid)))).data()?.updatedAt ?? null;
+  });
+  assert.ok(stored instanceof Timestamp, 'a previous signal must exist for a stale-signal case');
+  const until = stored.toMillis() + 5;
+  while (Date.now() <= until)
+    await new Promise(resolve => setTimeout(resolve, until - Date.now() + 1));
+}
+function automaticPolicy(fields = {}, revision = 2) {
+  const consent = schoolConsent(revision, { teacher: true });
+  consent.autoShare = {
+    classId: CID,
+    teacherEpoch: 0,
+    memberSince: null,
+    grant: consent.eventId,
+    color: true,
+    emotions: false,
+    statistics: false,
+    ...fields,
+  };
+  return consent;
+}
+function applyChoice(db, consent, cid = CID) {
+  return signal(db, consentBatch(db, autoUid, consent), cid).commit();
+}
+function newAutomatic(db, policy, rid, options = {}) {
+  const batch = writeBatch(db),
+    cid = options.cid ?? CID;
+  const original = fresh(options.original);
+  batch.set(doc(db, privatePath(autoUid, rid)), original);
+  batch.set(doc(db, autoPath(rid, cid)), {
+    authorUid: autoUid,
+    recordId: rid,
+    date: original.date,
+    teacherEpoch: policy.autoShare.teacherEpoch,
+    grant: policy.autoShare.grant,
+    statistics: policy.autoShare.statistics,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+    ...(policy.autoShare.color ? { color: original.color } : {}),
+    ...(policy.autoShare.emotions ? { emotions: original.emotions } : {}),
+    ...options.copy,
+  });
+  if (options.signal !== false) signal(db, batch, cid);
+  return batch;
+}
+
+test('manual consent alone cannot authorize automatic projection and the new grant requires active membership', async () => {
+  const db = a(),
+    policy = automaticPolicy();
+  await assertFails(newAutomatic(db, policy, 'legacy').commit());
+  await assertFails(consentBatch(db, autoUid, policy).commit());
+  await assertFails(applyChoice(db, { ...policy, choices: { ...policy.choices, teacher: false } }));
+  for (const patch of [
+    { color: false, statistics: true },
+    { statistics: 'yes' },
+    { teacherEpoch: 1 },
+    { classId: 'class-other' },
+    { memberSince: Timestamp.fromMillis(1) },
+    { grant: randomUUID() },
+    { summary: true },
+    { body: true },
+  ])
+    await assertFails(applyChoice(db, automaticPolicy(patch)));
+  await assertSucceeds(applyChoice(db, policy));
+  const saved = (await getDoc(doc(db, historyPath(autoUid, policy)))).data();
+  assert.deepEqual(saved.autoShare, policy.autoShare);
+  const unchanged = schoolConsent(
+    3,
+    { teacher: true, text: true },
+    { autoShare: policy.autoShare },
+  );
+  await assertSucceeds(consentBatch(db, autoUid, unchanged).commit());
+  const changed = automaticPolicy({ statistics: true }, 4);
+  await assertFails(
+    applyChoice(db, { ...changed, autoShare: { ...changed.autoShare, grant: policy.eventId } }),
+  );
+  await afterStoredSignal();
+  await assertFails(consentBatch(db, autoUid, changed).commit());
+  await assertSucceeds(applyChoice(db, changed));
+  await assertFails(newAutomatic(db, policy, 'old-grant').commit());
+  await assertSucceeds(newAutomatic(db, changed, 'after-new-grant').commit());
+});
+
+test('automatic color copies are atomic, cannot disclose prose and are not directly readable by teachers', async () => {
+  const db = a(),
+    policy = automaticPolicy(),
+    rid = 'new-color';
+  await assertSucceeds(applyChoice(db, policy));
+  await afterStoredSignal();
+  await assertFails(newAutomatic(db, policy, rid, { signal: false }).commit());
+  for (const copy of [
+    { title: '제목' },
+    { body: '본문' },
+    { photo: '사진' },
+    { photoName: '이름' },
+    { chat: '대화' },
+    { aiSummary: '분석' },
+    { mindSummary: confirmedSummary() },
+    { colorName: '내가 고른 색' },
+    { emotions: ['편안해요'] },
+    { color: '#FF1122' },
+    { date: '2026-01-01' },
+    { authorUid: 'student-b' },
+    { recordId: 'private-a' },
+    { teacherEpoch: 2 },
+    { statistics: true },
+    { grant: randomUUID() },
+    { createdAt: Timestamp.fromMillis(1) },
+    { updatedAt: Timestamp.fromMillis(1) },
+  ])
+    await assertFails(newAutomatic(db, policy, rid, { copy }).commit());
+  await assertFails(
+    newAutomatic(db, policy, rid, {
+      original: { colorName: '\uE000mind-color:no-color' },
+    }).commit(),
+  );
+  assert.equal((await getDoc(doc(db, privatePath(autoUid, rid)))).exists(), false);
+  await assertSucceeds(newAutomatic(db, policy, rid).commit());
+  const source = (await getDoc(doc(db, privatePath(autoUid, rid)))).data();
+  const copy = (await assertSucceeds(getDoc(doc(db, autoPath(rid))))).data();
+  assert.equal(copy.color, source.color);
+  assert.equal(copy.statistics, false);
+  assert.deepEqual(Object.keys(copy).sort(), [
+    'authorUid',
+    'color',
+    'createdAt',
+    'date',
+    'grant',
+    'recordId',
+    'statistics',
+    'teacherEpoch',
+    'updatedAt',
+  ]);
+  const collectionPath = 'classes/' + CID + '/autoRecords';
+  await assertSucceeds(
+    getDocs(query(collection(db, collectionPath), where('authorUid', '==', autoUid))),
+  );
+  await assertFails(getDocs(collection(db, collectionPath)));
+  for (const other of [
+    b(),
+    teacher(),
+    dbFor('admin', 'admin'),
+    dbFor('teacher-other', 'teacher'),
+    env.unauthenticatedContext().firestore(),
+  ]) {
+    await assertFails(getDoc(doc(other, autoPath(rid))));
+    await assertFails(
+      getDocs(query(collection(other, collectionPath), where('authorUid', '==', autoUid))),
+    );
+    await assertFails(signal(other, writeBatch(other).delete(doc(other, autoPath(rid)))).commit());
+  }
+  await assertSucceeds(getDoc(doc(teacher(), feedPath())));
+  await assertFails(getDoc(doc(dbFor('teacher-other', 'teacher'), feedPath())));
+  await assertFails(getDoc(doc(db, feedPath())));
+  await assertFails(
+    setDoc(doc(db, feedPath()), { authorUid: autoUid, updatedAt: serverTimestamp() }),
+  );
+  await assertFails(setDoc(doc(db, feedPath('class-other')), { updatedAt: serverTimestamp() }));
+});
+
+test('an old private record or a withdrawn copy never becomes an automatic copy on edit', async () => {
+  const db = a(),
+    policy = automaticPolicy({ emotions: true, color: false, statistics: true });
+  await assertSucceeds(applyChoice(db, policy));
+  await assertFails(
+    newAutomatic(db, policy, 'only-emotion', { copy: { color: '#A8BFCF' } }).commit(),
+  );
+  await assertFails(
+    newAutomatic(db, policy, 'only-emotion', {
+      original: { emotions: ['\uE000mind-color:omitted'] },
+    }).commit(),
+  );
+  await assertFails(
+    newAutomatic(db, policy, 'only-emotion', { copy: { emotions: ['다른 내용'] } }).commit(),
+  );
+  const original = doc(db, privatePath(autoUid, 'only-emotion')),
+    copy = doc(db, autoPath('only-emotion'));
+  await assertSucceeds(newAutomatic(db, policy, 'only-emotion').commit());
+  const snapshot = (await getDoc(copy)).data();
+  assert.deepEqual(snapshot.emotions, ['편안해요']);
+  assert.equal(snapshot.statistics, true);
+  assert.equal('color' in snapshot, false);
+  const changes = { emotions: ['기대돼요'], updatedAt: serverTimestamp() };
+  await assertFails(signal(db, writeBatch(db).update(copy, changes)).commit());
+  await assertSucceeds(
+    signal(db, writeBatch(db).update(original, changes).update(copy, changes)).commit(),
+  );
+  await afterStoredSignal();
+  await assertFails(deleteDoc(copy));
+  await assertSucceeds(signal(db, writeBatch(db).delete(copy)).commit());
+  for (const rid of ['private-only', 'only-emotion']) {
+    const batch = writeBatch(db);
+    batch.update(doc(db, privatePath(autoUid, rid)), changes);
+    batch.set(doc(db, autoPath(rid)), {
+      ...snapshot,
+      ...changes,
+      recordId: rid,
+      createdAt: serverTimestamp(),
+    });
+    await assertFails(signal(db, batch).commit());
+  }
+});
+
+test('automatic withdrawal signals the former class and disables the old grant immediately', async () => {
+  const db = a(),
+    policy = automaticPolicy(),
+    revoked = schoolConsent(3, { teacher: true });
+  await assertSucceeds(applyChoice(db, policy));
+  await assertSucceeds(newAutomatic(db, policy, 'former').commit());
+  await afterStoredSignal();
+  await assertFails(consentBatch(db, autoUid, revoked).commit());
+  const raced = newAutomatic(db, policy, 'race');
+  raced.set(doc(db, consentPath(autoUid)), revoked);
+  raced.set(doc(db, historyPath(autoUid, revoked)), revoked);
+  await assertFails(raced.commit());
+  await assertSucceeds(applyChoice(db, revoked));
+  await assertFails(newAutomatic(db, policy, 'forbidden').commit());
+  await assertFails(applyChoice(db, automaticPolicy({ grant: policy.eventId }, 4)));
+  const renewed = automaticPolicy({}, 4);
+  await assertSucceeds(applyChoice(db, renewed));
+  await assertSucceeds(newAutomatic(db, renewed, 'ok').commit());
+  const update = writeBatch(db);
+  update.update(doc(db, privatePath(autoUid, 'former')), { updatedAt: serverTimestamp() });
+  update.update(doc(db, autoPath('former')), {
+    grant: renewed.eventId,
+    updatedAt: serverTimestamp(),
+  });
+  await assertFails(signal(db, update).commit());
+  await assertSucceeds(applyChoice(db, schoolConsent(5, { service: false })));
+});
+
+test('teacher replacement and enrollment changes invalidate automatic writes but allow withdrawal', async () => {
+  const db = a(),
+    first = automaticPolicy();
+  const member = 'classes/' + CID + '/members/' + autoUid,
+    enrollment = 'users/' + autoUid + '/enrollments/' + CID;
+  const asAdmin = (path, fields) =>
+    env.withSecurityRulesDisabled(ctx => updateDoc(doc(ctx.firestore(), path), fields));
+  await assertSucceeds(applyChoice(db, first));
+  await assertSucceeds(newAutomatic(db, first, 'prior').commit());
+  await asAdmin('classes/' + CID, { consentEpoch: 1 });
+  await assertFails(newAutomatic(db, first, 'after-teacher').commit());
+  await assertFails(applyChoice(db, automaticPolicy({}, 3)));
+  const second = automaticPolicy({ teacherEpoch: 1 }, 3);
+  await assertSucceeds(applyChoice(db, second));
+  await assertSucceeds(newAutomatic(db, second, 'reconfirmed').commit());
+  const joined = Timestamp.fromMillis(5);
+  await asAdmin(member, { updatedAt: joined });
+  await assertFails(newAutomatic(db, second, 'after-rejoining').commit());
+  const third = automaticPolicy({ teacherEpoch: 1, memberSince: joined }, 4);
+  await assertSucceeds(applyChoice(db, third));
+  await assertSucceeds(newAutomatic(db, third, 'after-third').commit());
+  await asAdmin(enrollment, { status: 'inactive' });
+  await assertFails(newAutomatic(db, third, 'after-transfer').commit());
+  await asAdmin(member, { status: 'inactive' });
+  await assertFails(applyChoice(db, automaticPolicy({ teacherEpoch: 1, memberSince: joined }, 5)));
+  await assertSucceeds(applyChoice(db, schoolConsent(5, { teacher: true })));
+  await assertSucceeds(signal(db, writeBatch(db).delete(doc(db, autoPath('prior')))).commit());
+});
+
+test('application documents and reservations are server-only even for a browser with admin claims', async () => {
+  for (const path of ['classRequests/request-a', 'classRequestLocks/student-a']) {
+    await env.withSecurityRulesDisabled(async context =>
+      setDoc(doc(context.firestore(), path), { uid: 'student-a', status: 'pending' }),
+    );
+    for (const db of [
+      env.unauthenticatedContext().firestore(),
+      dbFor('unapproved'),
+      a(),
+      b(),
+      teacher(),
+      dbFor('admin', 'admin'),
+    ]) {
+      await assertFails(getDoc(doc(db, path)));
+      await assertFails(getDocs(collection(db, path.split('/')[0])));
+      await assertFails(setDoc(doc(db, path), { uid: 'student-a', status: 'approved' }));
+      await assertFails(deleteDoc(doc(db, path)));
+    }
+  }
+});
+
+// Stage 6: "오늘의 마음 정리" that the student confirmed.
+function confirmedSummary(patch = {}) {
+  return {
+    v: 1,
+    origin: 'edited',
+    mainEmotions: ['후련해요'],
+    otherEmotions: ['걱정돼요'],
+    situation: '시험이 끝났어요',
+    wish: '',
+    summary: '시험이 끝나서 후련했어요',
+    ...patch,
+  };
+}
+test('a confirmed mind summary is validated, stays private by default and is copied only unchanged', async () => {
+  const db = a(),
+    rid = 'with-summary',
+    value = fresh({ mindSummary: confirmedSummary() });
+  await assertSucceeds(setDoc(doc(db, privatePath('student-a', rid)), value));
+  for (const origin of ['confirmed', 'manual'])
+    await assertSucceeds(
+      setDoc(
+        doc(db, privatePath('student-a', 'summary-' + origin)),
+        fresh({ mindSummary: confirmedSummary({ origin }) }),
+      ),
+    );
+  const { wish, ...withoutWish } = confirmedSummary();
+  assert.equal(wish, '');
+  for (const mindSummary of [
+    confirmedSummary({ extra: true }),
+    confirmedSummary({ v: 2 }),
+    confirmedSummary({ origin: 'ai' }),
+    confirmedSummary({ mainEmotions: ['가', '나', '다', '라'] }),
+    confirmedSummary({ otherEmotions: ['가'.repeat(21)] }),
+    confirmedSummary({ mainEmotions: [''] }),
+    confirmedSummary({ mainEmotions: [3] }),
+    confirmedSummary({ situation: 'x'.repeat(201) }),
+    confirmedSummary({ wish: 'x'.repeat(201) }),
+    confirmedSummary({ summary: 'x'.repeat(301) }),
+    confirmedSummary({ wish: 3 }),
+    confirmedSummary({ mainEmotions: [], otherEmotions: [], situation: '', summary: '' }),
+    withoutWish,
+    '정리',
+  ])
+    await assertFails(
+      setDoc(doc(db, privatePath('student-a', 'bad-summary')), fresh({ mindSummary })),
+    );
+  await assertFails(getDoc(doc(teacher(), privatePath('student-a', rid))));
+  // A share copy carries exactly the original's summary: never dropped, altered or added.
+  const { mindSummary: _omitted, ...withoutSummary } = value;
+  await assertFails(setDoc(doc(db, sharePath(rid)), { ...withoutSummary, recordId: rid }));
+  await assertFails(
+    setDoc(doc(db, sharePath(rid)), {
+      ...value,
+      mindSummary: confirmedSummary({ summary: '바꾼 요약' }),
+      recordId: rid,
+    }),
+  );
+  // A summary the original does not have cannot be added; the same copy without it is allowed.
+  const privateOnly = { ...fresh({ title: '나만의 비공개' }), recordId: 'private-only' };
+  await assertFails(
+    setDoc(doc(db, sharePath('private-only')), {
+      ...privateOnly,
+      mindSummary: confirmedSummary(),
+    }),
+  );
+  await assertSucceeds(setDoc(doc(db, sharePath('private-only')), privateOnly));
+  await assertSucceeds(setDoc(doc(db, sharePath(rid)), { ...value, recordId: rid }));
+  const shared = await assertSucceeds(getDoc(doc(teacher(), sharePath(rid))));
+  assert.deepEqual(shared.data().mindSummary, confirmedSummary());
+  await assertFails(
+    setDoc(doc(db, submissionPath(rid)), {
+      ...value,
+      mindSummary: confirmedSummary({ origin: 'confirmed' }),
+      recordId: rid,
+      active: true,
+    }),
+  );
+  await assertSucceeds(
+    setDoc(doc(db, submissionPath(rid)), { ...value, recordId: rid, active: true }),
+  );
+  await assertFails(
+    updateDoc(doc(db, submissionPath(rid)), {
+      mindSummary: confirmedSummary({ summary: '제출본 덮어쓰기' }),
+      updatedAt: serverTimestamp(),
+    }),
+  );
+  await assertFails(getDoc(doc(b(), sharePath(rid))));
 });

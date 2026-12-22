@@ -44,6 +44,26 @@ service cloud.firestore {
     && (v.size() < 4 || emotion(v[3])) && (v.size() < 5 || emotion(v[4]))
     && (v.size() < 6 || emotion(v[5])) && (v.size() < 7 || emotion(v[6]));
   }
+  // Stage 6: the "오늘의 마음 정리" a student confirmed. Optional, never in automatic copies.
+  function summaryWord(v) { return v is string && v.size() > 0 && v.size() <= 20; }
+  function summaryWords(v, n) {
+   return v is list && v.size() <= n && (v.size() < 1 || summaryWord(v[0]))
+    && (v.size() < 2 || summaryWord(v[1])) && (v.size() < 3 || summaryWord(v[2]))
+    && (v.size() < 4 || summaryWord(v[3])) && (v.size() < 5 || summaryWord(v[4]));
+  }
+  function mindSummary(m) {
+   return m is map
+    && m.keys().hasAll(['v','origin','mainEmotions','otherEmotions','situation','wish','summary'])
+    && m.keys().hasOnly(['v','origin','mainEmotions','otherEmotions','situation','wish','summary'])
+    && m.v == 1 && m.origin in ['confirmed','edited','manual']
+    && summaryWords(m.mainEmotions, 3) && summaryWords(m.otherEmotions, 5)
+    && m.situation is string && m.situation.size() <= 200
+    && m.wish is string && m.wish.size() <= 200
+    && m.summary is string && m.summary.size() <= 300
+    && (m.mainEmotions.size() > 0 || m.otherEmotions.size() > 0 || m.situation.size() > 0
+     || m.wish.size() > 0 || m.summary.size() > 0);
+  }
+  function optionalSummary(d) { return !('mindSummary' in d) || mindSummary(d.mindSummary); }
   function content(d) {
    return d.authorUid is string
     && d.title is string && d.title.size() > 0 && d.title.size() <= 80
@@ -55,23 +75,25 @@ service cloud.firestore {
   }
   function privateShape(d) {
    return d.keys().hasAll(['authorUid','title','body','color','colorName','emotions','date','createdAt','updatedAt'])
-    && d.keys().hasOnly(['authorUid','title','body','color','colorName','emotions','date','createdAt','updatedAt']) && content(d);
+    && d.keys().hasOnly(['authorUid','title','body','color','colorName','emotions','date','createdAt','updatedAt','mindSummary'])
+    && content(d) && optionalSummary(d);
   }
   function sharedShape(d) {
    return d.keys().hasAll(['authorUid','recordId','title','body','color','colorName','emotions','date','createdAt','updatedAt'])
-    && d.keys().hasOnly(['authorUid','recordId','title','body','color','colorName','emotions','date','createdAt','updatedAt','teacherEpoch'])
-    && d.recordId is string && content(d);
+    && d.keys().hasOnly(['authorUid','recordId','title','body','color','colorName','emotions','date','createdAt','updatedAt','teacherEpoch','mindSummary'])
+    && d.recordId is string && content(d) && optionalSummary(d);
   }
   function submissionShape(d) {
    return d.keys().hasAll(['authorUid','recordId','title','body','color','colorName','emotions','date','createdAt','updatedAt','active'])
-    && d.keys().hasOnly(['authorUid','recordId','title','body','color','colorName','emotions','date','createdAt','updatedAt','active','teacherEpoch'])
-    && d.recordId is string && d.active is bool && content(d);
+    && d.keys().hasOnly(['authorUid','recordId','title','body','color','colorName','emotions','date','createdAt','updatedAt','active','teacherEpoch','mindSummary'])
+    && d.recordId is string && d.active is bool && content(d) && optionalSummary(d);
   }
   function source(d, rid) {
    let p = getAfter(/databases/$(database)/documents/privateRecords/$(request.auth.uid)/records/$(rid)).data;
    return d.authorUid == request.auth.uid && d.recordId == rid && p.authorUid == request.auth.uid
     && d.title == p.title && d.body == p.body && d.color == p.color && d.colorName == p.colorName
-    && d.emotions == p.emotions && d.date == p.date;
+    && d.emotions == p.emotions && d.date == p.date
+    && d.get('mindSummary', null) == p.get('mindSummary', null);
   }
   function feedbackShape(d) {
    return d.keys().hasAll(['authorUid','studentUid','targetType','recordId','activityId','text','createdAt','updatedAt'])
@@ -108,11 +130,116 @@ service cloud.firestore {
    allow write: if false;
    match /enrollments/{cid} { allow read: if signed() && request.auth.uid == uid; allow write: if false; }
   }
+  // A school year starts at 00:00 on March 1 in Korea. A client clock cannot extend it.
+  function schoolYearStart(year) {
+   return timestamp.date(year, 3, 1) - duration.value(9, 'h');
+  }
+  function currentPolicy(d) {
+   return d.version is int && d.version == 1 && d.schoolYear is int
+    && schoolYearStart(d.schoolYear) <= request.time
+    && d.expiresAt == schoolYearStart(d.schoolYear + 1) && request.time < d.expiresAt;
+  }
+  function consentChoices(c) {
+   return c is map && c.keys().hasOnly(['service','text','photo','research','teacher','learning'])
+    && c['service'] is bool && c.text is bool && c.photo is bool && c.research is bool
+    && c.teacher is bool && c.learning is bool
+    && (c['service'] || !(c.text || c.photo || c.research || c.teacher || c.learning));
+  }
+  // An auto-share grant is distinct from permission to manually share a full copy.
+  // It is specific to this enrollment and the current set of class teachers.
+  function autoAudience(cid, a) {
+   let m = get(/databases/$(database)/documents/classes/$(cid)/members/$(request.auth.uid)).data;
+   let e = get(/databases/$(database)/documents/users/$(request.auth.uid)/enrollments/$(cid)).data;
+   let room = get(/databases/$(database)/documents/classes/$(cid)).data;
+   return m.role == 'student' && m.status == 'active' && a.memberSince == m.get('updatedAt', null)
+    && e.role == 'student' && e.status == 'active' && e.get('classId', cid) == cid
+    && room.get('status', 'active') == 'active' && a.teacherEpoch == room.get('consentEpoch', 0);
+  }
+  // One timestamp invalidates old teacher views. No student identifier or content is broadcast.
+  function feedChanged(cid) {
+   return getAfter(/databases/$(database)/documents/classes/$(cid)/autoFeed/status).data.updatedAt == request.time;
+  }
+  function canSignal(cid) {
+   let policy = /databases/$(database)/documents/studentConsents/$(request.auth.uid);
+   let enrollment = /databases/$(database)/documents/users/$(request.auth.uid)/enrollments/$(cid);
+   return (exists(policy) && get(policy).data.get('autoShare', {}).get('classId', '') == cid)
+    || (exists(enrollment) && retainedStudent(cid));
+  }
+  function newAutoGrant(a, eventId) {
+   return a is map && a.keys().hasOnly(['classId','teacherEpoch','memberSince','grant','color','emotions','statistics'])
+    && a.classId is string && a.classId.size() > 0 && a.classId.size() <= 128
+    && !a.classId.matches('.*[/].*') && !(a.classId in ['.', '..'])
+    && a.teacherEpoch is int && a.teacherEpoch >= 0 && (a.memberSince == null || a.memberSince is timestamp)
+    && a.color is bool && a.emotions is bool && a.statistics is bool && (a.color || a.emotions)
+    && a.grant == eventId && autoAudience(a.classId, a) && feedChanged(a.classId);
+  }
+  function autoChoice(previous, d) {
+   let old = previous.get('autoShare', null);
+   let next = d.get('autoShare', null);
+   return (old == null || old == next || feedChanged(old.classId))
+    && (!('autoShare' in d) || (next is map && d.choices['service'] && d.choices.teacher
+     && ((old == next && currentPolicy(previous)) || newAutoGrant(next, d.eventId))));
+  }
+  function autoFields(a, d, p) {
+   return d.keys().hasOnly(['authorUid','recordId','teacherEpoch','grant','date','createdAt','updatedAt','statistics','color','emotions'])
+    && d.keys().hasAny(['color','emotions']) && d.date == p.date && d.statistics == a.statistics
+    && (!('color' in d) || (a.color && d.color == p.color && p.colorName != 'mind-color:no-color'))
+    && (!('emotions' in d) || (a.emotions && d.emotions == p.emotions
+     && !p.emotions.hasAny(['mind-color:omitted','mind-color:no-color'])));
+  }
+  function autoCopy(cid, rid, d) {
+   let uid = request.auth.uid;
+   let policy = getAfter(/databases/$(database)/documents/studentConsents/$(uid)).data;
+   let a = policy.autoShare;
+   let p = getAfter(/databases/$(database)/documents/privateRecords/$(uid)/records/$(rid)).data;
+   return currentPolicy(policy) && policy.choices['service'] && policy.choices.teacher
+    && a.classId == cid && a.grant == d.grant && a.teacherEpoch == d.teacherEpoch && autoAudience(cid, a)
+    && d.authorUid == uid && d.recordId == rid && p.authorUid == uid
+    && d.createdAt == p.createdAt && p.updatedAt == request.time && d.updatedAt == request.time
+    && autoFields(a, d, p) && feedChanged(cid);
+  }
+  function consentWrite(uid, d, revision, grant) {
+   let eventPath = /databases/$(database)/documents/studentConsents/$(uid)/events/$(d.eventId);
+   return d.keys().hasOnly(['version','schoolYear','expiresAt','updatedAt','revision','eventId','choices','learningGrant','autoShare'])
+    && currentPolicy(d) && d.updatedAt == request.time
+    && d.revision is int && d.revision == revision
+    && d.eventId is string && d.eventId.matches('^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
+    && consentChoices(d.choices)
+    && d.learningGrant == (d.choices.learning ? grant : '')
+    && !exists(eventPath) && getAfter(eventPath).data == d;
+  }
+  // A new grant must not reactivate a previous worksheet permission.
+  function nextLearningGrant(previous, eventId) {
+   return currentPolicy(previous) && previous.choices.learning
+    ? previous.learningGrant : eventId;
+  }
+  function canSaveRecord(sharing) {
+   let d = getAfter(/databases/$(database)/documents/studentConsents/$(request.auth.uid)).data;
+   return currentPolicy(d) && d.choices['service'] == true && (!sharing || d.choices.teacher == true);
+  }
+  match /studentConsents/{uid} {
+   allow get: if student() && request.auth.uid == uid;
+   allow create: if student() && request.auth.uid == uid
+    && consentWrite(uid, request.resource.data, 1, request.resource.data.eventId)
+    && autoChoice({}, request.resource.data);
+   allow update: if student() && request.auth.uid == uid
+    && consentWrite(uid, request.resource.data, resource.data.revision + 1,
+     nextLearningGrant(resource.data, request.resource.data.eventId))
+    && autoChoice(resource.data, request.resource.data);
+   allow list, delete: if false;
+   match /events/{eventId} {
+    allow get, list: if student() && request.auth.uid == uid;
+    allow create: if student() && request.auth.uid == uid
+     && request.resource.data.eventId == eventId && request.resource.data.updatedAt == request.time
+     && getAfter(/databases/$(database)/documents/studentConsents/$(uid)).data == request.resource.data;
+    allow update, delete: if false;
+   }
+  }
   match /privateRecords/{uid}/records/{rid} {
    allow get, list: if student() && request.auth.uid == uid;
-   allow create: if student() && request.auth.uid == uid && privateShape(request.resource.data)
+   allow create: if student() && request.auth.uid == uid && canSaveRecord(false) && privateShape(request.resource.data)
     && request.resource.data.authorUid == uid && request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time;
-   allow update: if student() && request.auth.uid == uid && privateShape(request.resource.data)
+   allow update: if student() && request.auth.uid == uid && canSaveRecord(false) && privateShape(request.resource.data)
     && resource.data.authorUid == uid && request.resource.data.authorUid == resource.data.authorUid
     && request.resource.data.createdAt == resource.data.createdAt && request.resource.data.updatedAt == request.time;
    // Cross-class shares and submissions are checked by the trusted record-delete
@@ -125,11 +252,30 @@ service cloud.firestore {
     allow get: if signed() && (request.auth.uid == uid || tm(cid) || admin());
     allow list: if tm(cid) || admin(); allow write: if false;
    }
+   match /autoFeed/status {
+    allow get: if tm(cid);
+    allow create, update: if student() && request.resource.data.keys().hasOnly(['updatedAt'])
+     && request.resource.data.updatedAt == request.time && canSignal(cid);
+    allow list, delete: if false;
+   }
+   // Teachers read only the verified server projection. Direct queries cannot
+   // expose a stale grant, a previous class or fields outside the selected scope.
+   match /autoRecords/{rid} {
+    allow get, list: if student() && resource.data.authorUid == request.auth.uid;
+    allow create: if student() && request.resource.data.createdAt == request.time
+     && !exists(/databases/$(database)/documents/privateRecords/$(request.auth.uid)/records/$(rid))
+     && autoCopy(cid, rid, request.resource.data);
+    allow update: if student() && resource.data.authorUid == request.auth.uid
+     && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['color','emotions','updatedAt'])
+     && request.resource.data.keys().hasOnly(resource.data.keys())
+     && autoCopy(cid, rid, request.resource.data);
+    allow delete: if student() && resource.data.authorUid == request.auth.uid && feedChanged(cid);
+   }
    match /sharedRecords/{rid} {
     allow get, list: if teacherCopy(cid, resource.data) || (student() && resource.data.authorUid == request.auth.uid);
-    allow create: if sm(cid) && currentConsent(cid, request.resource.data) && sharedShape(request.resource.data) && source(request.resource.data, rid)
+    allow create: if sm(cid) && canSaveRecord(true) && currentConsent(cid, request.resource.data) && sharedShape(request.resource.data) && source(request.resource.data, rid)
      && request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time;
-    allow update: if sm(cid) && currentConsent(cid, request.resource.data) && resource.data.authorUid == request.auth.uid && sharedShape(request.resource.data)
+    allow update: if sm(cid) && canSaveRecord(true) && currentConsent(cid, request.resource.data) && resource.data.authorUid == request.auth.uid && sharedShape(request.resource.data)
      && source(request.resource.data, rid) && request.resource.data.createdAt == resource.data.createdAt && request.resource.data.updatedAt == request.time;
     allow delete: if student() && resource.data.authorUid == request.auth.uid;
    }

@@ -13,9 +13,16 @@ import {
 import { dataErrorMessage } from './messages.js';
 import { deletePrivateRecord } from '../record-delete.js';
 import { getStudentToken } from './session.js';
-import { finishDraft, navigateActivity } from './student-activity.js';
+import {
+  finishDraft,
+  navigateActivity,
+  commitEmotionInput,
+  forgetExpressionRecord,
+  prepareSummarySave,
+  closeChatAfterSummary,
+} from './student-activity.js';
 import { go, toast, syncMutationLock, render, renderPreservingFocus } from './render.js';
-import { photoAnalysis } from './controllers.js';
+import { photoAnalysis, aiConsent } from './controllers.js';
 export function visibleRecords() {
   const records = (appState.repository?.records || []).map(record => ({
     ...record,
@@ -35,6 +42,7 @@ function persistenceMessage(persisted, success) {
 export async function submitRecordMutation(event, form) {
   event.preventDefault();
   if (!appState.session.user || !appState.repository || appState.mutationBusy) return;
+  if (form.id === 'journal-save-form' && !commitEmotionInput()) return;
   const version = appState.sessionVersion;
   appState.mutationBusy = true;
   const savedEditor = ['journal-save-form', 'record-delete-form'].includes(form.id)
@@ -50,10 +58,16 @@ export async function submitRecordMutation(event, form) {
   try {
     if (form.id === 'journal-save-form') {
       const kind = appState.activityPage || form.dataset.activity || 'write';
+      // Stage 6: the chat activity saves only the summary the student confirmed.
+      if (kind === 'chat' && !prepareSummarySave()) {
+        toast('확인한 마음 정리가 있을 때만 저장할 수 있어요.');
+        return;
+      }
       const removingPhoto = kind === 'photo' && appState.draft.id && !appState.draft.photo;
       const validation = removingPhoto ? '' : validateActivity(appState.draft, kind);
       if (validation) {
         appState.draftError = validation;
+        if (kind === 'chat') toast(validation);
         renderPreservingFocus();
         return;
       }
@@ -108,17 +122,40 @@ export async function submitRecordMutation(event, form) {
         toast('이 탭에서만 사진을 볼 수 있어요.');
         return;
       }
-      const result = await appState.repository.save({
-        ...savedDraft,
-        id: savedDraft.temporary ? '' : savedDraft.id,
-      });
+      if (!aiConsent.state.service) {
+        appState.draftError =
+          '기록을 저장하려면 개인정보와 AI 이용에서 기본 기록 저장에 동의해 주세요.';
+        renderPreservingFocus();
+        return;
+      }
+      const plan = appState.repository.sharingPlan(kind, savedDraft);
+      const privacy = form.elements.privateOnly;
+      const result = await appState.repository.save(
+        {
+          ...savedDraft,
+          id: savedDraft.temporary ? '' : savedDraft.id,
+        },
+        {
+          activity: kind,
+          shownGrant: privacy ? form.displayedAutoGrant : null,
+          privateOnly: !privacy || privacy.checked || savedDraft.privateOnly === true,
+        },
+      );
       if (version !== appState.sessionVersion) return;
       if (savedDraft.temporary) temporaryRecords.delete(savedDraft.id);
       if (savedDraft.photo) photoPreviews.set(result.record.id, savedDraft.photo);
       else photoPreviews.delete(result.record.id);
+      if (kind === 'chat') closeChatAfterSummary();
       finishDraft();
       navigateActivity('#/student/home');
-      persistenceMessage(result.persisted, '나만 볼 수 있는 기록으로 저장했어요.');
+      persistenceMessage(
+        result.persisted,
+        result.autoShared
+          ? '저장하고 선택한 항목만 담당 선생님께 공유했어요.'
+          : plan.manual || (plan.existingAuto && !plan.field)
+            ? '기록을 저장했어요. 기존 공유·제출은 별도로 관리해요.'
+            : '나만 볼 수 있는 기록으로 저장했어요.',
+      );
     }
     if (form.id === 'sharing-form') {
       const current = appState.repository.records.find(
@@ -127,6 +164,8 @@ export async function submitRecordMutation(event, form) {
       if (!current) throw new Error('기록을 찾을 수 없어요.');
       const result = await appState.repository.setVisibility(current.id, {
         shared: form.elements.shared.checked,
+        revokeAutomatic: form.elements.automatic?.checked === false,
+        keepExistingShare: !aiConsent.state.teacher,
         submitted: form.elements.submitted.checked,
       });
       if (version !== appState.sessionVersion) return;
@@ -139,7 +178,7 @@ export async function submitRecordMutation(event, form) {
         record => record.id === recordId && record.studentId === appState.session.user.uid,
       );
       if (!current) throw new Error('삭제할 개인 기록을 찾을 수 없어요.');
-      if (current.shared || current.submitted)
+      if (current.shared || current.autoShared || current.submitted)
         throw new Error('모든 공유와 제출을 먼저 철회해 주세요.');
       await deletePrivateRecord({ recordId, getToken: getStudentToken });
       if (version !== appState.sessionVersion) return;
@@ -147,6 +186,7 @@ export async function submitRecordMutation(event, form) {
       if (version !== appState.sessionVersion) return;
       photoPreviews.delete(recordId);
       photoDescriptions.delete(recordId);
+      forgetExpressionRecord(recordId);
       temporaryRecords.delete(recordId);
       feedbackDrafts.delete(recordId);
       if (appState.draft.id === recordId) finishDraft();
@@ -155,12 +195,12 @@ export async function submitRecordMutation(event, form) {
       toast('개인 기록을 삭제했어요. 삭제한 기록은 복구할 수 없어요.');
     }
     if (form.id === 'feedback-form') {
-      const persisted = await appState.repository.feedback(
-        form.dataset.id,
-        form.elements.feedback.value,
-      );
+      const id = form.dataset.id,
+        submitted = form.elements.feedback.value;
+      const persisted = await appState.repository.feedback(id, submitted);
       if (version !== appState.sessionVersion) return;
-      feedbackDrafts.delete(form.dataset.id);
+      // The first save may finish after the next edit has already started.
+      if (feedbackDrafts.get(id) === submitted) feedbackDrafts.delete(id);
       render();
       persistenceMessage(persisted, '학생에게 피드백을 전했어요.');
     }
@@ -178,8 +218,8 @@ export async function submitRecordMutation(event, form) {
     if (version === appState.sessionVersion) {
       appState.savingRoute = '';
       appState.mutationBusy = false;
-      syncMutationLock();
       if (submitButton?.isConnected) submitButton.disabled = false;
+      syncMutationLock();
     }
   }
 }

@@ -64,7 +64,6 @@ export function firebaseAccountManagementDependencies({
   env = process.env,
 } = {}) {
   function services() {
-    const result = servicesFactory();
     const local =
       env.NODE_ENV === 'test' &&
       env.CHAT_ALLOW_EMULATORS === 'true' &&
@@ -75,7 +74,7 @@ export function firebaseAccountManagementDependencies({
       env.VERCEL !== '1' &&
       env.NETLIFY !== 'true';
     if (!local && env.ACCOUNT_MANAGEMENT_ENABLED !== 'true') throw unavailable();
-    return result;
+    return servicesFactory();
   }
   const operationRef = (db, id) => db.collection('accountOperations').doc(id);
   return {

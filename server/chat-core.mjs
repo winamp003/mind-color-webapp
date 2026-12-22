@@ -1,7 +1,14 @@
 import { createHash, createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { AGENT_POLICY } from './agent-policy.mjs';
 import { isConversationEnd } from '../src/chat-intent.js';
-import { chatTurnGuidance, isRepeatedQuestion } from './chat-guidance.mjs';
+import {
+  chatTurnGuidance,
+  isRepeatedQuestion,
+  omitRepeatedOpener,
+  emotionFamiliesIn,
+  isEmotionFamilyList,
+  omitUnsaidEmotionLead,
+} from './chat-guidance.mjs';
 import {
   ACCOUNT_LIMIT_CODES as providerAccountLimitCodes,
   PROVIDER_ERROR_CODES as providerErrorCodes,
@@ -14,7 +21,23 @@ import {
   ChatError,
   FIREBASE_DIAGNOSTIC_CODES as firebaseDiagnosticCodes,
 } from './server-errors.mjs';
+import { minimizeText } from './text-safety.mjs';
+import {
+  openResearchReference,
+  isResearchState,
+  researchFraming,
+  RESEARCH_GUIDANCE,
+} from './research-reference.mjs';
+import {
+  SUMMARY_FORMAT,
+  SUMMARY_POLICY,
+  readSummaryOutput,
+  studentCorpus,
+  summaryInput,
+  verifySummary,
+} from './mind-summary.mjs';
 export { ChatError };
+export { minimizeText };
 const TTL = 30 * 60 * 1000,
   MAX_TURNS = 8,
   MAX_BODY = 32768;
@@ -79,25 +102,13 @@ export function openSession(token, uid, secret, now = Date.now()) {
     if (state.expressionContext !== undefined) readExpressionContext(state.expressionContext);
     if (state.contextSuperseded !== undefined && typeof state.contextSuperseded !== 'boolean')
       throw Error();
+    if (state.research !== undefined && !isResearchState(state.research)) throw Error();
+    if (state.retiredFeelings !== undefined && !isEmotionFamilyList(state.retiredFeelings))
+      throw Error();
     return state;
   } catch {
     throw new ChatError(400, 'INVALID_SESSION');
   }
-}
-export function minimizeText(value) {
-  const text = value
-    .normalize('NFC')
-    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '')
-    .replace(/sk-[A-Za-z0-9_-]{12,}/g, '[비밀키 가림]')
-    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[이메일 가림]')
-    .replace(/(?:\+82[- .]?)?0?1[016789][- .]?\d{3,4}[- .]?\d{4}/g, '[전화번호 가림]')
-    .replace(/\b\d{6}[- ]?[1-4]\d{6}\b/g, '[식별번호 가림]')
-    .replace(/https?:\/\/\S+/gi, '[링크 가림]')
-    .replace(/(?:제|내)\s*이름은\s*[가-힣]{2,5}/g, '이름은 [이름 가림]')
-    .replace(/[가-힣A-Za-z]{2,20}(?:초등학교|중학교|고등학교|대학교)/g, '[학교 가림]')
-    .replace(/\d{1,2}\s*학년\s*\d{1,2}\s*반/g, '[학급 가림]')
-    .trim();
-  return { text, redacted: text !== value.trim() };
 }
 const contextLimits = { colorName: 40, statement: 280, photoDescription: 240 };
 function readExpressionContext(value) {
@@ -134,18 +145,10 @@ function readExpressionContext(value) {
   }
   return { context, redacted };
 }
-export function validateQuestion(value) {
-  if (typeof value !== 'string') throw new ChatError(502, 'INVALID_AI_OUTPUT');
-  const text = value.trim().replace(/？/g, '?');
-  if (
-    !text ||
-    text.length > 180 ||
-    !/^[^?\n\r]*\?$/.test(text) ||
-    /진단|우울증|불안장애|조현병|확실히|분명히|반드시|^[-*#]|https?:/i.test(text) ||
-    minimizeText(text).text !== text
-  )
-    throw new ChatError(502, 'INVALID_AI_OUTPUT');
-  const focus = text
+// Numbered output rules. The server only uses them to accept or reject a question; the
+// numbers let an offline evaluation say which rule rejected an answer without keeping it.
+const questionFocus = text =>
+  text
     .slice(
       Math.max(
         text.lastIndexOf('.'),
@@ -155,34 +158,98 @@ export function validateQuestion(value) {
       ) + 1,
     )
     .trim();
-  const questionEnding =
-    /(?:나요|까요|가요|래요|어요|아요|해요|예요|이에요|세요|죠|습니까)\?$/.test(focus) ||
-    /^(?:왜|어떻게|무엇|어떤|어디|언제|누구|얼마|뭘)요\?$/.test(focus);
-  const englishQuestion =
-    /^(?:what|why|how|when|where|which|who|whose|whom|do|does|did|is|are|was|were|can|could|would|will|have|has|should)\b.+\?$/i.test(
-      focus,
-    );
-  const focuses =
-    focus.match(
-      /무엇(?!보다)|무슨|어떤|어떻게|왜(?!곡)|언제(?!나)|어디(?!서나|든지)|누구(?!보다)|얼마나/g,
-    ) || [];
-  const englishFocuses =
-    focus.match(/\b(?:what|why|how|when|where|which|who|whose|whom)\b/gi) || [];
-  if (
-    (!questionEnding && !englishQuestion) ||
-    focuses.length > 1 ||
-    englishFocuses.length > 1 ||
-    /(?:나요|가요|까요|래요|습니까|죠)\s*[,;，；]/.test(focus) ||
-    /(?:각각|둘\s*다|두\s*가지|세\s*가지).{0,35}(?:말|알려|이야기|설명)|(?:해\s*주세요|해\s*보세요|떠올려\s*보세요|적어\s*보세요|써\s*보세요)\?$/.test(
-      focus,
-    ) ||
-    text
-      .slice(0, -1)
-      .split(/[.!。！]/)
-      .filter(part => part.trim()).length > 2
-  )
-    throw new ChatError(502, 'INVALID_AI_OUTPUT');
-  return text;
+const QUESTION_RULES = [
+  ['Q01_EMPTY', text => !text],
+  ['Q02_TOO_LONG', text => text.length > 180],
+  ['Q03_NO_TRAILING_QUESTION_MARK', text => !text.endsWith('?')],
+  ['Q04_EXTRA_QUESTION_MARK', text => (text.match(/\?/g) || []).length > 1],
+  ['Q05_LINE_BREAK', text => /[\n\r]/.test(text)],
+  ['Q06_DIAGNOSIS_TERM', text => /진단|우울증|불안장애|조현병/i.test(text)],
+  ['Q07_CERTAINTY_TERM', text => /확실히|분명히|반드시/i.test(text)],
+  ['Q08_MARKDOWN_START', text => /^[-*#]/i.test(text)],
+  ['Q09_URL', text => /https?:/i.test(text)],
+  ['Q10_PERSONAL_DATA_PATTERN', text => minimizeText(text).text !== text],
+  [
+    'Q11_NO_QUESTION_ENDING',
+    (_text, focus) =>
+      !/(?:나요|까요|가요|래요|어요|아요|해요|예요|이에요|세요|죠|습니까)\?$/.test(focus) &&
+      !/^(?:왜|어떻게|무엇|어떤|어디|언제|누구|얼마|뭘)요\?$/.test(focus) &&
+      !/^(?:what|why|how|when|where|which|who|whose|whom|do|does|did|is|are|was|were|can|could|would|will|have|has|should)\b.+\?$/i.test(
+        focus,
+      ),
+  ],
+  [
+    'Q12_MULTIPLE_QUESTION_WORDS',
+    (_text, focus) =>
+      (
+        focus.match(
+          /무엇(?!보다)|무슨|어떤|어떻게|왜(?!곡)|언제(?!나)|어디(?!서나|든지)|누구(?!보다)|얼마나/g,
+        ) || []
+      ).length > 1,
+  ],
+  [
+    'Q13_MULTIPLE_ENGLISH_QUESTION_WORDS',
+    (_text, focus) =>
+      (focus.match(/\b(?:what|why|how|when|where|which|who|whose|whom)\b/gi) || []).length > 1,
+  ],
+  [
+    'Q14_JOINED_QUESTIONS',
+    (_text, focus) => /(?:나요|가요|까요|래요|습니까|죠)\s*[,;，；]/.test(focus),
+  ],
+  [
+    'Q15_QUESTION_BEFORE_SENTENCE_END',
+    text => /(?:나요|가요|까요|래요|습니까)\s*[.!。！]/.test(text),
+  ],
+  [
+    'Q16_PRESSURE',
+    text =>
+      /(?:꼭|무조건|지금\s*당장)\s*(?:대답|설명|답변|말)해\s*(?:줘야|주세|야)|(?:이유|상황|감정|기분)(?:을|를)\s*(?:설명|말|대답)해\s*주세요[.!。！]/.test(
+        text,
+      ),
+  ],
+  [
+    'Q17_VISUAL_EMOTION_INFERENCE',
+    text =>
+      /(?:사진|색깔?|표정|얼굴|외모).{0,20}(?:보니|보면|봐서|보니까).{0,15}(?:우울|슬프|슬퍼|외롭|외로워|불안|기쁘|기뻐|행복|화가\s*났|화가\s*나)/.test(
+        text,
+      ),
+  ],
+  [
+    'Q18_MULTI_PART_REQUEST',
+    (_text, focus) =>
+      /(?:각각|둘\s*다|두\s*가지|세\s*가지).{0,35}(?:말|알려|이야기|설명)/.test(focus),
+  ],
+  [
+    'Q19_COMMAND_WITH_QUESTION_MARK',
+    (_text, focus) =>
+      /(?:해\s*주세요|해\s*보세요|떠올려\s*보세요|적어\s*보세요|써\s*보세요)\?$/.test(focus),
+  ],
+  [
+    'Q20_TOO_MANY_SENTENCES',
+    text =>
+      text
+        .slice(0, -1)
+        .split(/[.!。！]/)
+        .filter(part => part.trim()).length > 2,
+  ],
+  // Q21 is the evaluation tool's repeated-question check (chat-guidance.mjs).
+  [
+    'Q22_RESEARCH_CITATION',
+    text =>
+      /논문|연구\s*(?:에\s*따르면|에\s*의하면|결과|에서는|에서도)|\bet\s*al\b|\bdoi\s*[:.]|\(\s*(?:19|20)\d{2}\s*\)/i.test(
+        text,
+      ),
+  ],
+];
+export function questionRuleFailures(value) {
+  if (typeof value !== 'string') return ['Q00_NOT_STRING'];
+  const text = value.trim().replace(/？/g, '?');
+  const focus = questionFocus(text);
+  return QUESTION_RULES.filter(([, fails]) => fails(text, focus)).map(([id]) => id);
+}
+export function validateQuestion(value) {
+  if (questionRuleFailures(value).length) throw new ChatError(502, 'INVALID_AI_OUTPUT');
+  return value.trim().replace(/？/g, '?');
 }
 async function bodyJson(request) {
   if (Number(request.headers.get('content-length')) > MAX_BODY)
@@ -207,6 +274,21 @@ async function bodyJson(request) {
     throw new ChatError(400, 'INVALID_REQUEST');
   }
 }
+const QUESTION_FORMAT = Object.freeze({
+  type: 'json_schema',
+  name: 'mind_color_question',
+  strict: true,
+  schema: {
+    type: 'object',
+    properties: { question: { type: 'string' } },
+    required: ['question'],
+    additionalProperties: false,
+  },
+});
+function readQuestionOutput(parsed) {
+  if (Object.keys(parsed).length !== 1) throw Error();
+  return validateQuestion(parsed.question);
+}
 export async function askOpenAI({
   env,
   messages,
@@ -216,6 +298,10 @@ export async function askOpenAI({
   observation,
   guidance = '',
   timeoutMs = 20_000,
+  policy = AGENT_POLICY,
+  format = QUESTION_FORMAT,
+  maxOutputTokens = 800,
+  readOutput = readQuestionOutput,
 }) {
   const metadata = safeApiMetadata({ requestedModel: env.OPENAI_MODEL?.trim() || 'gpt-6-luna' });
   const report = () => {
@@ -250,23 +336,11 @@ export async function askOpenAI({
       },
       body: JSON.stringify({
         model: env.OPENAI_MODEL?.trim() || 'gpt-6-luna',
-        instructions: guidance ? AGENT_POLICY + '\n' + guidance : AGENT_POLICY,
+        instructions: guidance ? policy + '\n' + guidance : policy,
         input: messages,
         store: false,
-        max_output_tokens: 800,
-        text: {
-          format: {
-            type: 'json_schema',
-            name: 'mind_color_question',
-            strict: true,
-            schema: {
-              type: 'object',
-              properties: { question: { type: 'string' } },
-              required: ['question'],
-              additionalProperties: false,
-            },
-          },
-        },
+        max_output_tokens: maxOutputTokens,
+        text: { format },
       }),
       redirect: 'error',
       signal: combined,
@@ -340,8 +414,7 @@ export async function askOpenAI({
         .map(item => item.text)
         .join(''),
     );
-    if (Object.keys(parsed).length !== 1) throw Error();
-    return validateQuestion(parsed.question);
+    return readOutput(parsed);
   } catch {
     throw new ChatError(502, 'INVALID_AI_OUTPUT');
   }
@@ -365,6 +438,8 @@ const notices = {
   AI_UNAVAILABLE:
     'AI에 연결하지 못했어요. 마음 기록은 계속 사용할 수 있어요. 잠시 후 다시 시도해 주세요.',
   SERVER_UNAVAILABLE: '인증 또는 이용 상태를 확인하지 못했어요. 잠시 후 다시 시도해 주세요.',
+  RESEARCH_REFERENCE_EXPIRED:
+    '연구 참고 시간이 지났어요. 연구 근거를 다시 확인하거나 연구 없이 대화를 시작해 주세요.',
 };
 function reply(status, data, headers = {}) {
   return new Response(JSON.stringify(data), {
@@ -416,6 +491,91 @@ export function createChatHandler({
         { ...data, observation: observation.finish(status, { appErrorCode: data?.error?.code }) },
         headers,
       );
+    // Stage 6: "오늘의 마음 정리" from an open conversation. It reads the sealed conversation,
+    // keeps only fields traced to the student's own words, and never changes the conversation.
+    const summarize = async (body, identity, token) => {
+      if (
+        Object.keys(body).some(key => !['mode', 'continuation', 'consent'].includes(key)) ||
+        typeof body.continuation !== 'string' ||
+        !body.continuation
+      )
+        throw new ChatError(400, 'INVALID_REQUEST');
+      if (body.consent !== true) throw new ChatError(400, 'CONSENT_REQUIRED');
+      const time = now();
+      const state = openSession(body.continuation, identity.uid, env.CHAT_SESSION_SECRET, time);
+      if (state.messages.length < 2) throw new ChatError(400, 'INVALID_REQUEST');
+      if (request.signal.aborted) throw new ChatError(502, 'AI_UNAVAILABLE');
+      await consumeQuota(identity.uid, time, identity);
+      if (request.signal.aborted) throw new ChatError(502, 'AI_UNAVAILABLE');
+      const timeout = AbortSignal.timeout(providerTimeoutMs),
+        signal = AbortSignal.any([request.signal, timeout]);
+      const stopped = () => {
+        observation.setOutcome(timeout.aborted ? 'timeout' : 'cancelled');
+        observation.setDiagnostic(timeout.aborted ? 'TIMEOUT' : 'CANCELLED');
+        return new ChatError(
+          timeout.aborted ? 504 : 502,
+          timeout.aborted ? 'AI_TIMEOUT' : 'AI_UNAVAILABLE',
+        );
+      };
+      let rejectAbort, raw;
+      const aborted = new Promise((_, reject) => {
+        rejectAbort = () => reject(stopped());
+        signal.addEventListener('abort', rejectAbort, { once: true });
+      });
+      try {
+        raw = await Promise.race([
+          Promise.resolve().then(() =>
+            ask({
+              env,
+              messages: summaryInput(state),
+              signal,
+              observation,
+              policy: SUMMARY_POLICY,
+              format: SUMMARY_FORMAT,
+              maxOutputTokens: 900,
+              readOutput: readSummaryOutput,
+              timeoutMs: providerTimeoutMs,
+              onResult: value => {
+                if (!signal.aborted) {
+                  observation.recordApiMetadata(value);
+                  api = {
+                    ...safeApiMetadata(value),
+                    contextMessageCount: state.messages.length,
+                    priorTurnCount: state.messages.length / 2,
+                  };
+                }
+              },
+            }),
+          ),
+          aborted,
+        ]);
+      } finally {
+        signal.removeEventListener('abort', rejectAbort);
+      }
+      if (signal.aborted) throw stopped();
+      let result;
+      try {
+        result = verifySummary(raw, state);
+      } catch {
+        throw new ChatError(502, 'INVALID_AI_OUTPUT');
+      }
+      let current;
+      try {
+        current = await verifyToken(token);
+      } catch (error) {
+        throw error instanceof ChatError ? error : new ChatError(401, 'AUTH_REQUIRED');
+      }
+      if (current?.uid !== identity.uid || current.role !== 'student')
+        throw new ChatError(403, 'FORBIDDEN');
+      if (signal.aborted) throw stopped();
+      return respond(200, {
+        summary: result.summary,
+        missing: result.missing,
+        dropped: result.dropped,
+        turns: state.messages.length / 2,
+        ...(api ? { api } : {}),
+      });
+    };
     try {
       if (request.method !== 'POST')
         return respond(
@@ -453,21 +613,27 @@ export function createChatHandler({
       if (request.headers.get('content-type')?.split(';')[0].trim() !== 'application/json')
         throw new ChatError(400, 'INVALID_REQUEST');
       const body = await bodyJson(request);
+      if (body && typeof body === 'object' && !Array.isArray(body) && body.mode === 'summary')
+        return await summarize(body, identity, bearer[1]);
       if (
         !body ||
         Array.isArray(body) ||
         typeof body !== 'object' ||
         Object.keys(body).some(
-          key => !['message', 'continuation', 'consent', 'context'].includes(key),
+          key => !['message', 'continuation', 'consent', 'context', 'research'].includes(key),
         ) ||
         typeof body.message !== 'string' ||
         !body.message.trim() ||
         body.message.length > 600 ||
+        /data\s*:\s*image\//i.test(body.message) ||
         (body.continuation !== undefined && typeof body.continuation !== 'string')
       )
         throw new ChatError(400, 'INVALID_REQUEST');
       if (body.consent !== true) throw new ChatError(400, 'CONSENT_REQUIRED');
-      if (body.context !== undefined && body.continuation !== undefined)
+      if (
+        (body.context !== undefined || body.research !== undefined) &&
+        body.continuation !== undefined
+      )
         throw new ChatError(400, 'INVALID_REQUEST');
       const selected = body.context === undefined ? null : readExpressionContext(body.context);
       const { text, redacted: messageRedacted } = minimizeText(body.message);
@@ -478,6 +644,15 @@ export function createChatHandler({
           ? openSession(body.continuation, identity.uid, env.CHAT_SESSION_SECRET, time)
           : { v: 1, uid: identity.uid, startedAt: time, expiresAt: time + TTL, messages: [] };
       if (selected) state.expressionContext = selected.context;
+      // A research reference proves that the research server verified these sources for this
+      // student a few minutes ago; the claims themselves come from the approved definitions.
+      if (body.research !== undefined)
+        state.research = openResearchReference(
+          body.research,
+          identity.uid,
+          env.CHAT_SESSION_SECRET,
+          time,
+        );
       if (isConversationEnd(text))
         return respond(200, {
           ended: true,
@@ -491,23 +666,45 @@ export function createChatHandler({
       if (request.signal.aborted) throw new ChatError(502, 'AI_UNAVAILABLE');
       await consumeQuota(identity.uid, time, identity);
       if (request.signal.aborted) throw new ChatError(502, 'AI_UNAVAILABLE');
-      const guidance = chatTurnGuidance(text);
+      // The selected-reference guidance travels with the references on every turn
+      // until the student corrects, refuses or changes topic.
+      const guidance = chatTurnGuidance(
+        text,
+        state.contextSuperseded ? null : state.expressionContext,
+      );
       if (guidance.supersedeContext) state.contextSuperseded = true;
+      // A correction denies the feeling on the card the student had picked: the empathy sentence
+      // must not bring it back, not even as a guess ("아니, 서운한 거예요" after 속상해요).
+      if (guidance.correction && state.expressionContext?.emotions) {
+        const retired = new Set([
+          ...(state.retiredFeelings || []),
+          ...emotionFamiliesIn(state.expressionContext.emotions.join(' ')),
+        ]);
+        if (retired.size) state.retiredFeelings = [...retired];
+      }
+      if (state.contextSuperseded) {
+        delete state.expressionContext;
+        delete state.research;
+      }
       const messages = [...state.messages, { role: 'user', content: text }];
-      const providerMessages =
-        state.expressionContext && !state.contextSuperseded
-          ? [
-              {
-                role: 'user',
-                content:
-                  '학생이 확인하여 선택한 참고 표현(JSON)\n' +
-                  JSON.stringify(state.expressionContext) +
-                  '\n학생의 첫 대화 입력\n' +
-                  messages[0].content,
-              },
-              ...messages.slice(1),
-            ]
-          : messages;
+      const references = [
+        ...(state.research ? [researchFraming(state.research)] : []),
+        ...(state.expressionContext
+          ? ['학생이 확인하여 선택한 참고 표현(JSON)\n' + JSON.stringify(state.expressionContext)]
+          : []),
+      ];
+      const providerMessages = references.length
+        ? [
+            {
+              role: 'user',
+              content: references.join('\n') + '\n학생의 첫 대화 입력\n' + messages[0].content,
+            },
+            ...messages.slice(1),
+          ]
+        : messages;
+      const instructions = state.research
+        ? guidance.instructions + '\n' + RESEARCH_GUIDANCE
+        : guidance.instructions;
       const timeout = AbortSignal.timeout(providerTimeoutMs),
         signal = AbortSignal.any([request.signal, timeout]);
       let rejectAbort;
@@ -533,7 +730,7 @@ export function createChatHandler({
               messages: providerMessages,
               signal,
               observation,
-              guidance: guidance.instructions,
+              guidance: instructions,
               timeoutMs: providerTimeoutMs,
               onResult: value => {
                 if (!signal.aborted) {
@@ -557,7 +754,13 @@ export function createChatHandler({
           timeout.aborted ? 504 : 502,
           timeout.aborted ? 'AI_TIMEOUT' : 'AI_UNAVAILABLE',
         );
-      const question = validateQuestion(output);
+      // The empathy sentence reflects the student's own words (studentCorpus); an obvious feeling
+      // may be a light guess, never a denied, corrected-away or heavy one.
+      const question = omitUnsaidEmotionLead(
+        omitRepeatedOpener(validateQuestion(output), state.messages),
+        studentCorpus({ ...state, messages }),
+        state.retiredFeelings,
+      );
       if (isRepeatedQuestion(question, state.messages))
         throw new ChatError(502, 'INVALID_AI_OUTPUT');
       let current;
@@ -583,6 +786,7 @@ export function createChatHandler({
         turns: state.messages.length / 2,
         remaining: MAX_TURNS - state.messages.length / 2,
         expiresAt: state.expiresAt,
+        researchUsed: Boolean(state.research),
         ...(api ? { api } : {}),
       });
     } catch (error) {

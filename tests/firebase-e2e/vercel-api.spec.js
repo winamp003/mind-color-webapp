@@ -1,5 +1,7 @@
+import { studentConsentFixture } from '../fixtures/student-consent.js';
 import { test, expect } from '@playwright/test';
 import { initializeApp, deleteApp } from 'firebase-admin/app';
+import { getFirestore } from 'firebase-admin/firestore';
 import { getAuth } from 'firebase-admin/auth';
 const projectId = 'demo-mind-color',
   password = process.env.MIND_COLOR_TEST_PASSWORD;
@@ -21,6 +23,10 @@ test.beforeAll(async () => {
   auth = getAuth(app);
   for (const [role, uid] of Object.entries(users)) {
     await auth.createUser({ uid, email: uid + '@example.test', password });
+    if (role !== 'teacher')
+      await getFirestore(app)
+        .doc('studentConsents/' + uid)
+        .set(studentConsentFixture({ text: true }));
     await auth.setCustomUserClaims(uid, { role: role === 'teacher' ? 'teacher' : 'student' });
   }
 });

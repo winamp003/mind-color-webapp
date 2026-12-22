@@ -1,6 +1,7 @@
 ﻿import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createApprovalHandler, isPendingUser, userReview } from '../server/user-approval-core.mjs';
+import { approvalReference, readDirectoryApprovals } from '../server/user-approval-firebase.mjs';
 import { createAdminController } from '../src/admin.js';
 const admin = 'test-admin',
   target = 'test-pending',
@@ -475,4 +476,114 @@ test('Auth-applied audit-pending users remain visible for readback after page re
     row = result.data.users.find(user => user.uid === target);
   assert.ok(row);
   assert.equal(row.approvalState, 'processing');
+});
+
+test('a stale admin access version cannot approve, and loss during a list or verification reveals no result', async () => {
+  const stale = fixture();
+  stale.state.users.get(admin).customClaims.accessVersion = 'changed';
+  assert.equal((await send(stale, body(stale))).status, 403);
+  assert.equal(stale.state.writes.length, 0);
+  assert.equal(stale.state.locks.size, 0);
+  for (const action of ['list', 'verify']) {
+    const f = fixture();
+    if (action === 'verify') {
+      f.state.auditFail = true;
+      await send(f, body(f));
+      f.state.auditFail = false;
+    }
+    const read = f.deps.readApproval;
+    f.deps.readApproval = async uid => {
+      const approval = await read(uid);
+      f.state.users.get(admin).disabled = true;
+      return approval;
+    };
+    const response = await send(f, action === 'list' ? { action } : { action, uid: target });
+    assert.equal(response.status, 403);
+    assert.deepEqual(response.data, { code: 'ADMIN_REQUIRED' });
+    assert.notEqual(f.state.locks.get(target)?.state, 'approved');
+  }
+});
+test('approval rechecks the actor after reading the reserved target and before writing claims', async () => {
+  const f = fixture();
+  const read = f.deps.getUser;
+  f.deps.getUser = async uid => {
+    const user = await read(uid);
+    if (uid === target && f.state.locks.has(uid))
+      f.state.users.get(admin).customClaims.role = 'student';
+    return user;
+  };
+  assert.equal((await send(f, body(f))).status, 403);
+  assert.equal(f.state.writes.length, 0);
+  assert.equal(f.state.locks.get(target).writeAttempted, false);
+});
+test('one masked directory read returns only original approval role, state and time for current accounts', async () => {
+  const f = fixture();
+  await send(f, body(f, 'teacher'));
+  const approval = f.state.locks.get(target);
+  const originalTime = approval.verifiedAt;
+  f.deps.now = () => originalTime + 10000;
+  assert.equal((await send(f, { action: 'verify', uid: target })).data.verified, true);
+  assert.equal(f.state.locks.get(target).verifiedAt, originalTime);
+  const rows = [
+    { uid: target, creationTime: '2026-01-01' },
+    { uid: other, creationTime: '2026-01-01' },
+    { uid: 'recreated', creationTime: '2026-02-02' },
+    { uid: 'missing', creationTime: '2026-01-01' },
+    { uid: 'invalid', creationTime: '2026-01-01' },
+  ];
+  const records = [
+    approval,
+    { ...approval, uid: other, state: 'needs-verification', requestedAt: originalTime - 5000 },
+    { ...approval, uid: 'recreated' },
+    undefined,
+    { ...approval, uid: 'invalid', role: 'admin' },
+  ];
+  let calls = 0;
+  const db = {
+    collection: name => {
+      assert.equal(name, 'roleApprovals');
+      return { doc: id => ({ id }) };
+    },
+    async getAll(...refs) {
+      calls++;
+      const options = refs.pop();
+      assert.deepEqual(options.fieldMask.sort(), [
+        'accountCreatedHash',
+        'requestedAt',
+        'role',
+        'state',
+        'uid',
+        'verifiedAt',
+      ]);
+      assert.deepEqual(
+        refs,
+        rows.map(row => approvalReference(db, row.uid)),
+      );
+      return records.map(record => ({ data: () => record }));
+    },
+  };
+  const invalid = [
+    { uid: 'no-date' },
+    ...['', '.', '..', 'x/y', 'x\\y', '\u0000'].map(uid => ({ uid, creationTime: '2026-01-01' })),
+  ];
+  assert.equal((await readDirectoryApprovals(db, invalid)).size, 0);
+  await assert.rejects(readDirectoryApprovals(db, Array(51).fill(rows[0])), {
+    code: 'INVALID_REQUEST',
+  });
+  const result = await readDirectoryApprovals(db, [...rows, ...invalid]);
+  assert.equal(calls, 1);
+  assert.deepEqual(
+    [...result],
+    [
+      [target, { role: 'teacher', state: 'approved', at: new Date(originalTime).toISOString() }],
+      [
+        other,
+        {
+          role: 'teacher',
+          state: 'needs-verification',
+          at: new Date(originalTime - 5000).toISOString(),
+        },
+      ],
+    ],
+  );
 });

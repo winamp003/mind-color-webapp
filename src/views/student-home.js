@@ -126,6 +126,7 @@ export function renderStudentHome({
   studentId,
   day = dateKey(),
   chatCompleted = false,
+  expressionDrafts = {},
 } = {}) {
   const mine = ownRecords(records, studentId);
   const today = mine.filter(record => record.date === day);
@@ -141,11 +142,15 @@ export function renderStudentHome({
         (saved && activity.id === 'photo') || (activity.id === 'chat' && chatCompleted),
       );
       const complete = Boolean(saved || (activity.id === 'chat' && chatCompleted));
-      const href = saved
-        ? `#/student/${activity.id}/${encodeURIComponent(saved.id)}`
-        : `#/student/${activity.id}`;
+      const pending = expressionDrafts[activity.id];
+      const href = pending?.dirty
+        ? pending.hash
+        : saved
+          ? `#/student/${activity.id}/${encodeURIComponent(saved.id)}`
+          : `#/student/${activity.id}`;
       let status = activity.id === 'chat' ? '대화 시작하기 →' : '시작하기 →';
-      if (temporary)
+      if (pending?.dirty) status = '작성 중 · 이어 쓰기 →';
+      else if (temporary)
         status = activity.id === 'chat' ? '대화 마침 · 이 탭에서만' : '이 탭에 임시 보관';
       else if (complete && activity.id === 'color')
         status =
@@ -155,7 +160,7 @@ export function renderStudentHome({
         status = `${esc(saved.emotions.filter(hasText).join(' · '))} · 기록 완료`;
       else if (complete) status = '기록 완료';
       return (
-        `<a class="activity-card${complete ? ' is-complete' : ''}${temporary ? ' is-temporary' : ''}${activity.id === 'chat' ? ' activity-card--chat' : ''}" data-activity="${activity.id}" href="${href}">` +
+        `<a class="activity-card${complete ? ' is-complete' : ''}${temporary ? ' is-temporary' : ''}${activity.id === 'chat' ? ' activity-card--chat' : ''}" data-activity="${activity.id}" href="${esc(href)}">` +
         `<div class="activity-card-top"><span class="activity-icon">` +
         `${icon(activity.glyph)}</span>` +
         `${activity.id === 'color' ? moodDots : ''}${

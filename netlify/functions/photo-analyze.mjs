@@ -1,9 +1,8 @@
 import { createPhotoAnalysisHandler } from '../../server/photo-analysis.mjs';
-import { verifyFirebaseToken, consumeFirestoreQuota } from '../../server/firebase-admin.mjs';
+import { studentAiAccess } from '../../server/firebase-admin.mjs';
 
 export default createPhotoAnalysisHandler({
-  verifyToken: verifyFirebaseToken,
-  consumeQuota: consumeFirestoreQuota,
+  ...studentAiAccess('photo'),
 });
 export const config = {
   method: 'POST',

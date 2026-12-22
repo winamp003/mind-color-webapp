@@ -1,6 +1,7 @@
 ﻿import { test, expect } from '@playwright/test';
 import { initializeApp, deleteApp } from 'firebase-admin/app';
 import { openAdminPage } from './helpers/admin-pages.js';
+import { addAdminBadge, expectVisibleAdminFocus } from './helpers/admin-action-focus.js';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
 import { createHash } from 'node:crypto';
@@ -78,6 +79,49 @@ async function api(page, body) {
     return { status: response.status, data: await response.json() };
   }, body);
 }
+async function expectApprovalHistory(page, uid, role) {
+  await expect(page.locator('#admin-directory-search-submit')).toBeEnabled();
+  await expectVisibleAdminFocus(page, '#approval-notice');
+  await expect(page.locator('#approval-notice')).toContainText(role + ' 역할 승인');
+  const search = page.locator('#admin-directory-search');
+  await search.fill(email(uid));
+  await search.press('Enter');
+  const row = page.locator('[data-directory-user="' + uid + '"]');
+  await expect(row).toContainText(role + ' 승인');
+  const record = (await db.doc('roleApprovals/' + auditId(uid)).get()).data();
+  await expect(row.locator('time')).toHaveAttribute(
+    'datetime',
+    new Date(record.verifiedAt).toISOString(),
+  );
+  await expect(row.locator('time')).toContainText(/\d{2}:\d{2}/);
+  await expect(row.locator('[data-action="directory-approval"]')).toHaveCount(0);
+}
+
+for (const width of [360, 768, 1440]) {
+  test(
+    'approval form opens beside the selected row and keeps keyboard focus at ' + width + 'px',
+    async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await login(page, adminUid);
+      await addAdminBadge(page);
+      const row = page.locator('[data-approval-user="' + raceUid + '"]');
+      await row.getByRole('button', { name: '승인 대상 선택' }).press('Enter');
+      await expectVisibleAdminFocus(page, '#approval-role');
+      expect(await row.evaluate(node => node.nextElementSibling?.id)).toBe('approval-form');
+      await expect(page.locator('#approval-form')).toContainText(raceUid);
+      await page.keyboard.press('Tab');
+      await expectVisibleAdminFocus(page, '#approval-confirm');
+      await page.keyboard.press('Space');
+      await expect(page.locator('#approval-confirm')).toBeChecked();
+      await page.keyboard.press('Tab');
+      await expectVisibleAdminFocus(page, '#approval-form button[type="submit"]');
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
+      ).toBe(true);
+      expect((await auth.getUser(raceUid)).customClaims.role).toBeUndefined();
+    },
+  );
+}
 test('administrator approves one UID; forced refresh opens student UI and preserves other claims', async ({
   page,
   browser,
@@ -96,6 +140,7 @@ test('administrator approves one UID; forced refresh opens student UI and preser
     await page.locator('#approval-confirm').check();
     await submit.click();
     await expect(row).toHaveCount(0);
+    await expectApprovalHistory(page, pendingUid, '학생');
     expect((await auth.getUser(pendingUid)).customClaims).toEqual({
       existingPermission: 'preserve-this',
       role: 'student',
@@ -121,7 +166,9 @@ test('teacher approval grants no class membership or private record access', asy
   page,
   browser,
 }) => {
+  await page.setViewportSize({ width: 360, height: 900 });
   await login(page, adminUid);
+  await addAdminBadge(page);
   const row = page.locator(`[data-approval-user="${teacherUid}"]`);
   await expect(row).toBeVisible();
   await row.getByRole('button', { name: '승인 대상 선택' }).click();
@@ -131,6 +178,7 @@ test('teacher approval grants no class membership or private record access', asy
   await page.locator('#approval-confirm').check();
   await page.locator('#approval-form button[type="submit"]').click();
   await expect(row).toHaveCount(0);
+  await expectApprovalHistory(page, teacherUid, '교사');
   expect((await auth.getUser(teacherUid)).customClaims).toEqual({
     existingPermission: 'preserve-this',
     role: 'teacher',

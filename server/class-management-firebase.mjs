@@ -1,3 +1,5 @@
+import { isConsentActive } from '../src/consent-policy.js';
+import { activeAutoShare } from '../src/auto-sharing.js';
 import { FieldPath } from 'firebase-admin/firestore';
 import { getFirebaseAdminServices, verifyFirebaseToken } from './firebase-admin.mjs';
 import { accountGateAllows, accountGateRef, verifyAccountAccess } from './account-access.mjs';
@@ -71,7 +73,13 @@ export function firebaseClassManagementDependencies({
   async function authorize(token) {
     const identity = await verifyFirebaseToken(token, { servicesFactory: services });
     const user = await services().auth.getUser(identity.uid);
-    if (identity.role !== 'admin' || user.disabled || user.customClaims?.role !== 'admin')
+    if (
+      identity.role !== 'admin' ||
+      user.uid !== identity.uid ||
+      user.disabled ||
+      user.customClaims?.role !== 'admin' ||
+      user.customClaims.accessVersion !== identity.accessVersion
+    )
       classFail(403, 'ADMIN_REQUIRED');
     return identity;
   }
@@ -122,6 +130,8 @@ export function firebaseClassManagementDependencies({
     const queries = [
       room.collection('members'),
       room.collection('sharedRecords'),
+      room.collection('autoRecords'),
+      room.collection('autoFeed'),
       room.collection('activities'),
       room.collection('feedback'),
       db.collection('learningWorksheets').where('classId', '==', id),
@@ -234,8 +244,8 @@ export function firebaseClassManagementDependencies({
       const refs = classes.map(row => classRef(db, row.id).collection('members').doc(user.uid));
       const actual = refs.length
         ? await (tx
-            ? tx.getAll(...refs, { fieldMask: ['role', 'status'] })
-            : db.getAll(...refs, { fieldMask: ['role', 'status'] }))
+            ? tx.getAll(...refs, { fieldMask: ['role', 'status', 'updatedAt'] })
+            : db.getAll(...refs, { fieldMask: ['role', 'status', 'updatedAt'] }))
         : [];
       const activeMembers = actual
         .filter(doc => doc.exists && doc.data().status === 'active')
@@ -275,16 +285,38 @@ export function firebaseClassManagementDependencies({
           : classRef(db, source.id).collection('members').doc(user.uid).get());
         oldMember = snap.data();
         if (
-          oldMember?.role !== 'student' ||
+          oldMember?.role !== change.role ||
           oldMember.status !== 'active' ||
           !assigned.some(
-            row => row.classId === source.id && row.role === 'student' && row.status === 'active',
+            row => row.classId === source.id && row.role === change.role && row.status === 'active',
           )
         )
           classFail(409, 'MEMBERSHIP_MISMATCH');
       }
       if (change.role === 'student' && change.mode !== 'assign') {
         const oldId = source?.id || id;
+        // Check again in the apply transaction. The scope itself must be revoked
+        // even if this student hasn't shared a first automatic copy yet.
+        const policyRef = db.doc('studentConsents/' + user.uid);
+        const policy = (await (tx ? tx.get(policyRef) : policyRef.get())).data();
+        const origin = source || current;
+        const membership = actual.find(doc => doc.ref.parent.parent.id === oldId)?.data();
+        if (
+          isConsentActive(policy, 'teacher') &&
+          activeAutoShare(
+            { ...policy.choices, autoShare: policy.autoShare },
+            {
+              classId: oldId,
+              teacherEpoch: origin.consentEpoch,
+              memberSince: membership?.updatedAt ?? null,
+              active:
+                origin.status === 'active' &&
+                membership?.role === 'student' &&
+                membership.status === 'active',
+            },
+          )
+        )
+          classFail(409, 'CONSENT_WITHDRAWAL_REQUIRED');
         const shares = classRef(db, oldId)
           .collection('sharedRecords')
           .where('authorUid', '==', user.uid)
@@ -424,6 +456,7 @@ export function firebaseClassManagementDependencies({
           if (plan.source)
             tx.update(classRef(db, plan.source.id), {
               version: plan.source.version + 1,
+              ...(change.role === 'teacher' ? { consentEpoch: plan.source.consentEpoch + 1 } : {}),
               updatedAt: now,
             });
           for (const row of plan.members) {
@@ -482,6 +515,7 @@ export function firebaseClassManagementDependencies({
     }
   }
   return {
+    services,
     authorize,
     preview,
     apply,
@@ -519,7 +553,11 @@ export function firebaseClassManagementDependencies({
             (!body.year || row.year === Number(body.year)) &&
             (!body.grade || row.grade === Number(body.grade)) &&
             (!body.section || normalized(row.section) === normalized(body.section)) &&
-            (!body.status || body.status === 'all' || row.status === body.status),
+            (!body.status ||
+              body.status === 'all' ||
+              (body.status === 'no-teacher'
+                ? row.status === 'active' && row.teacherCount === 0
+                : row.status === body.status)),
         )
         .sort(
           (a, b) =>
@@ -532,6 +570,11 @@ export function firebaseClassManagementDependencies({
       return {
         classes: filtered.slice((page - 1) * 20, page * 20),
         total: filtered.length,
+        summary: {
+          total: rows.length,
+          active: rows.filter(r => r.status === 'active').length,
+          noTeacher: rows.filter(r => r.status === 'active' && r.teacherCount === 0).length,
+        },
         page,
         pageCount: Math.max(1, Math.ceil(filtered.length / 20)),
       };

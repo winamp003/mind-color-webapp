@@ -98,6 +98,8 @@ test('approved student button opens main screen without admin function then comp
   await expect(page).toHaveURL(/student\/home/);
   await expect(page.locator('.access-error')).toHaveCount(0);
   expect(entryCalls).toBe(0);
+  await page.locator('[data-consent-action="accept"]').click();
+  await expect(page.locator('.consent-start')).toHaveCount(0);
   await expect(page.locator('.activity-card')).toHaveCount(5);
   await page.locator('.activity-card[data-activity="write"]').click();
   await expect(page.locator('#journal-save-form[data-activity="write"]')).toBeVisible();

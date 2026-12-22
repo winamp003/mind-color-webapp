@@ -1,3 +1,4 @@
+import { studentConsentFixture } from '../fixtures/student-consent.js';
 import { test, expect } from '@playwright/test';
 import { initializeApp, deleteApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
@@ -39,6 +40,7 @@ test.beforeAll(async () => {
       emailVerified: true,
     });
     await auth.setCustomUserClaims(student.uid, { role: 'student' });
+    await db.doc('studentConsents/' + student.uid).set(studentConsentFixture());
     const now = Timestamp.now();
     await db.doc('users/' + student.uid).set({
       displayName: 'Synthetic photo student ' + student.key,
@@ -54,6 +56,7 @@ test.afterAll(async () => {
       const batch = db.batch();
       for (const record of records.docs) batch.delete(record.ref);
       batch.delete(db.doc('users/' + student.uid));
+      batch.delete(db.doc('studentConsents/' + student.uid));
       batch.delete(db.doc('accountAccess/' + student.uid));
       await batch.commit();
     }

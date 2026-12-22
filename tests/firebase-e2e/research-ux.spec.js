@@ -1,3 +1,4 @@
+import { studentConsentFixture } from '../fixtures/student-consent.js';
 import { test, expect } from '@playwright/test';
 import { initializeApp, deleteApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
@@ -56,6 +57,11 @@ test.beforeAll(async () => {
       createdAt: Timestamp.now(),
       updatedAt: Timestamp.now(),
     });
+});
+test.beforeEach(async () => {
+  await getFirestore(adminApp)
+    .doc('studentConsents/' + student.uid)
+    .set(studentConsentFixture());
 });
 test.afterAll(async () => {
   if (adminApp) await deleteApp(adminApp);

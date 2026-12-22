@@ -1,4 +1,5 @@
 import { dateKey } from './data.js';
+import { mindSummaryError } from './mind-summary.js';
 
 // Firestore's existing required fields need a storage value for each omitted input.
 const OMITTED = '\uE000mind-color:omitted';
@@ -33,7 +34,8 @@ export function hasPersistentContent(record) {
     ((isHexColor(record.color) && text(record.colorName) !== OMITTED_COLOR) ||
       (Array.isArray(record.emotions) && record.emotions.some(actualText)) ||
       actualText(record.title) ||
-      actualText(record.body)),
+      actualText(record.body) ||
+      (record.mindSummary !== undefined && !mindSummaryError(record.mindSummary))),
   );
 }
 
@@ -65,6 +67,8 @@ export function validateDraft(draft) {
   if (!optionalTextValid(draft.body, 2000)) return '오늘의 이야기는 2,000자 이내로 적어 주세요.';
   if (typeof draft.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(draft.date))
     return '기록 날짜를 확인해 주세요.';
+  if (draft.mindSummary !== undefined && mindSummaryError(draft.mindSummary))
+    return mindSummaryError(draft.mindSummary);
   if (!hasRecordContent(draft)) return '색, 감정, 사진, 글 중 한 가지를 담아 주세요.';
   return '';
 }
@@ -83,12 +87,16 @@ export function encodeRecordContent(draft) {
     colorName: hasColor ? text(draft.colorName) || OMITTED : OMITTED_COLOR,
     emotions: emotions.length ? emotions : [OMITTED],
     date: draft.date,
+    ...(draft.mindSummary !== undefined ? { mindSummary: structuredClone(draft.mindSummary) } : {}),
   };
 }
 
 export function decodeRecordContent(record) {
+  const { mindSummary, ...rest } = record;
   return {
-    ...record,
+    ...rest,
+    // A summary that does not match the confirmed shape is never shown.
+    ...(mindSummary !== undefined && !mindSummaryError(mindSummary) ? { mindSummary } : {}),
     title: reserved(record.title) ? '' : record.title,
     body: reserved(record.body) ? '' : record.body,
     color: record.colorName === OMITTED_COLOR ? '' : record.color,

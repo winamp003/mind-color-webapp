@@ -1,7 +1,6 @@
 import { createChatHandler } from '../server/chat-core.mjs';
-import { verifyFirebaseToken, consumeFirestoreQuota } from '../server/firebase-admin.mjs';
+import { studentAiAccess } from '../server/firebase-admin.mjs';
 const handle = createChatHandler({
-  verifyToken: verifyFirebaseToken,
-  consumeQuota: consumeFirestoreQuota,
+  ...studentAiAccess('text'),
 });
 export default { fetch: handle };

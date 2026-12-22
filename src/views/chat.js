@@ -1,52 +1,84 @@
 import { escapeHtml as esc, icon } from '../ui.js';
 import { renderHelpContacts } from './help-contacts.js';
+import { RESEARCH_TOPICS } from '../research-topics.js';
 const contextLabels = {
-  emotions: '내가 고른 감정',
+  emotions: '내가 고른 감정 카드',
+  ownEmotions: '내 말로 쓴 감정',
   colorName: '내가 고른 마음색',
   statement: '내가 쓴 글 일부',
   photoDescription: '내가 확인한 사진 설명',
 };
-function renderExpressionOptions(state, available) {
-  if (!available || state.continuation || state.ended) return '';
+function renderExpressionOptions(state, available, picker, connected) {
+  if (state.ended) return '';
+  if (state.continuation)
+    return connected
+      ? '<p class="record-meta">이 대화에서는 앞서 나눈 내용을 참고해요. 다른 표현을 고르려면 새 대화를 시작해 주세요.</p>'
+      : '';
+  if (!available && connected)
+    return (
+      '<button type="button" class="button secondary small" data-expression-open ' +
+      (state.busy ? 'disabled' : '') +
+      '>내 표현 고르기</button>'
+    );
   const options = Object.entries(contextLabels).filter(([field]) =>
-    Object.hasOwn(available, field),
+    Object.hasOwn(available || {}, field),
   );
-  if (!options.length) return '';
+  if (!options.length)
+    return connected
+      ? '<p class="record-meta">지금은 이야기만 보내도 괜찮아요. 사진은 설명을 확인한 뒤에 고를 수 있어요.</p>'
+      : '';
+  const lock = state.busy ? 'disabled' : '';
   return (
-    `<fieldset class="chat-expression-options"><legend>대화에 참고할 내 표현 · 선택</legend>` +
-    `<p class="muted">고른 표현은 이 대화가 이어지는 동안 참고해요.</p>` +
-    `${options
+    '<fieldset class="chat-expression-options"><legend>대화에 참고할 내 표현 · 선택</legend>' +
+    '<p class="muted">이 탭에서 작성 중인 내용이나 오늘의 최근 기록이에요. 체크한 내용만 첫 메시지와 함께 보내요. 사진 파일은 보내지 않아요.</p>' +
+    options
       .map(([field, label]) => {
-        const value = available[field],
-          checked = JSON.stringify(state.expressionContext?.[field]) === JSON.stringify(value);
+        const value = available[field];
+        const checked = picker
+          ? picker.selected[field]
+          : JSON.stringify(state.expressionContext?.[field]) === JSON.stringify(value);
         return (
-          `<label class="check-option">` +
-          `<input id="chat-context-${field}" type="checkbox" data-expression-context="${field}" ${checked ? 'checked' : ''} ${state.busy ? 'disabled' : ''}>` +
-          `<span><strong>${label}</strong><small>` +
-          `${esc(Array.isArray(value) ? value.join(', ') : value)}</small></span></label>`
+          '<label class="check-option">' +
+          '<input id="chat-context-' +
+          field +
+          '" type="checkbox" data-expression-context="' +
+          field +
+          '" ' +
+          (checked ? 'checked' : '') +
+          ' ' +
+          lock +
+          '>' +
+          '<span><strong>' +
+          label +
+          '</strong><small>' +
+          esc(Array.isArray(value) ? value.join(', ') : value) +
+          '</small></span></label>' +
+          (field === 'statement' && picker ? renderExcerpt(picker, lock) : '')
         );
       })
-      .join('')}` +
-    `</fieldset>`
+      .join('') +
+    '</fieldset>'
   );
 }
-export function renderAiConsentSettings(state) {
+function renderExcerpt(picker, lock) {
   return (
-    `<section class="panel ai-consent-settings" aria-labelledby="ai-consent-title">` +
-    `<h1 id="ai-consent-title">개인정보와 AI 이용</h1>` +
-    `<p class="muted">마음 기록은 기본 비공개예요. 공유·제출은 내가 저장한 기록에서 따로 선택해요. AI를 사용하지 않아도 기록할 수 있어요.</p>` +
-    `<label class="check-option">` +
-    `<input id="ai-consent-text" type="checkbox" data-ai-consent="text" ${state.text ? 'checked' : ''}>` +
-    `<span><strong>AI 텍스트 대화에 동의해요</strong>` +
-    `<small>내가 보내는 메시지와 선택한 참고 표현을 OpenAI로 보내요. 이름·주소·연락처는 보내지 마세요.</small></span>` +
-    `</label><label class="check-option">` +
-    `<input id="ai-consent-photo" type="checkbox" data-ai-consent="photo" ${state.photo ? 'checked' : ''}>` +
-    `<span><strong>AI 사진 설명에 동의해요</strong>` +
-    `<small>분석을 요청할 때만 선택한 사진을 OpenAI로 보내요. 얼굴이나 이름이 보이는 사진은 보내지 마세요.</small>` +
-    `</span></label>` +
-    `<p class="principle-note">동의는 이 브라우저에서 계정별로 기억해요. 끄면 다음 전송부터 적용돼요. 이미 전송된 내용에 소급해서 적용되지는 않아요.</p>` +
-    `<p class="muted">이 앱은 사진과 대화를 자동 저장하거나 교사에게 공유하지 않아요.</p>` +
-    `<a class="button secondary" href="#/student/home">학생 홈으로</a></section>`
+    '<button type="button" class="button secondary small" data-expression-excerpt aria-expanded="' +
+    picker.excerptOpen +
+    '" ' +
+    lock +
+    '>' +
+    (picker.excerptOpen ? '원문 닫기' : '글에서 보낼 부분 고르기') +
+    '</button>' +
+    (picker.excerptOpen
+      ? '<label class="field"><span>보낼 부분을 최대 280자까지 드래그하거나 길게 눌러 선택해 주세요.</span>' +
+        '<textarea id="expression-source" readonly rows="5">' +
+        esc(picker.source) +
+        '</textarea></label>' +
+        '<button type="button" class="button secondary small" data-expression-apply ' +
+        lock +
+        '>선택한 부분만 사용</button>' +
+        '<p class="record-meta">선택을 바꾸면 체크가 풀려요. 보낼 내용을 확인하고 다시 체크해 주세요.</p>'
+      : '')
   );
 }
 export function renderChat(
@@ -56,16 +88,28 @@ export function renderChat(
     demo = false,
     activity = false,
     availableExpressionContext = null,
+    expressionPicker = undefined,
+    expressionSwitch = '',
     referencePanel = '',
+    summaryPanel = '',
+    summaryAvailable = false,
   } = {},
 ) {
+  // Stage 6 labels keep three kinds of text apart: the student's own words, the question the AI
+  // suggests, and what research found (shown only in the research panel).
+  const researchNote = state.research
+    ? '<p class="access-note research-attached" role="status">연구 참고 연결됨 · ' +
+      esc(RESEARCH_TOPICS[state.research.topic] || '') +
+      '. 첫 메시지와 함께 연구 주제와 승인된 자료 번호만 보내요. AI는 연구를 내 감정을 판단하는 데 쓰지 않아요.</p>' +
+      '<button type="button" class="button ghost small" data-action="research-detach">연구 참고 빼기</button>'
+    : '';
   const header = embedded
     ? ''
     : `<div class="page-heading"><div><h1>나의 말로, 마음 이야기</h1>` +
       `<p class="muted">감정의 이름과 의미는 내가 정해요. AI는 생각을 돕는 질문을 하나씩 건네요.</p></div>` +
       `<span class="record-meta">이번 대화 ${state.turns}회 · 최대 8회</span></div>`;
   return (
-    `${header}${
+    `${expressionSwitch}${header}${
       demo
         ? `<p class="access-note demo-chat-notice" role="status">가상 AI 대화 체험 · 입력은 외부로 전송되지 않아요.</p>`
         : ``
@@ -86,7 +130,7 @@ export function renderChat(
           `<article class="chat-message ${
             message.role === 'user' ? 'student-message' : 'guide-message'
           }">` +
-          `<span>${message.role === 'user' ? '나의 표현' : 'AI의 질문'}</span><p>` +
+          `<span>${message.role === 'user' ? '나의 표현' : 'AI가 제안하는 질문'}</span><p>` +
           `${esc(message.content)}</p></article>`,
       )
       .join('')}${
@@ -98,44 +142,56 @@ export function renderChat(
     }` +
     `</div>` +
     `${
+      state.researchUsed
+        ? '<p class="record-meta research-used-note">AI가 제안하는 질문은 연구에서 확인한 일반적 경향을 참고했어요. 내 감정을 판단한 것이 아니에요.</p>'
+        : ''
+    }` +
+    `${
       state.redacted
         ? '<p class="access-note">이메일·전화번호 등 감지된 일부 정보를 가린 텍스트로 전송했어요. 자동 가림이 모든 개인정보를 찾아내지는 못해요.</p>'
         : ''
     }` +
     `<p class="form-error" role="alert">${esc(state.error)}</p>` +
     // Consent and the optional context come first, then the message box and its send button (UI v4).
-    `<form id="chat-form" aria-busy="${state.busy}">` +
+    (summaryPanel ||
+      `<form id="chat-form" aria-busy="${state.busy}">` +
+        `${
+          state.consent
+            ? ''
+            : `<label class="check-option chat-consent">` +
+              `<input id="chat-consent" type="checkbox" ${state.consent ? 'checked' : ''} ${state.busy ? 'disabled' : ''}>` +
+              `<span><strong>` +
+              `${
+                demo
+                  ? '이 탭에서 가상 대화를 체험하는 데 동의해요.'
+                  : '입력한 대화와 선택한 참고 표현을 OpenAI로 보내는 데 동의해요.'
+              }` +
+              `</strong><small>` +
+              `${
+                demo
+                  ? '실제 AI나 서버로 전송하지 않아요.'
+                  : '이번 학년도 동안 이 계정에 선택을 기억해요. 사진 파일은 대화에 첨부되지 않아요.'
+              }` +
+              `</small></span></label>`
+        }${renderExpressionOptions(state, expressionPicker?.available || availableExpressionContext, expressionPicker, expressionPicker !== undefined)}${researchNote}` +
+        `<label class="field" for="chat-input"><span>지금 나누고 싶은 이야기</span>` +
+        `<textarea id="chat-input" maxlength="600" rows="2" aria-describedby="chat-keyboard-help" placeholder="예: 오늘 발표를 마치고 여러 마음이 들었어요." ${state.busy ? 'readonly' : ''} ${state.ended || state.remaining === 0 ? 'disabled' : ''}>` +
+        `${esc(state.busy ? '' : state.draft)}</textarea></label>` +
+        `<div class="chat-compose-footer">` +
+        `<small id="chat-keyboard-help" class="record-meta">Enter로 보내기 · Shift+Enter로 줄바꿈</small>` +
+        `<span class="record-meta"><span id="chat-count">${state.draft.length}` +
+        `</span> / 600자</span>` +
+        `<button class="button primary" type="submit" ${
+          state.busy || state.ended || state.remaining === 0 ? 'disabled' : ''
+        }>` +
+        `${icon('chat')}이야기 보내기</button></div>` +
+        `</form>`) +
+    `<div class="chat-actions">` +
     `${
-      state.consent
-        ? ''
-        : `<label class="check-option chat-consent">` +
-          `<input id="chat-consent" type="checkbox" ${state.consent ? 'checked' : ''} ${state.busy ? 'disabled' : ''}>` +
-          `<span><strong>` +
-          `${
-            demo
-              ? '이 탭에서 가상 대화를 체험하는 데 동의해요.'
-              : '입력한 대화와 선택한 참고 표현을 OpenAI로 보내는 데 동의해요.'
-          }` +
-          `</strong><small>` +
-          `${
-            demo
-              ? '실제 AI나 서버로 전송하지 않아요.'
-              : '이 브라우저에서 선택을 기억해요. 사진 파일은 대화에 첨부되지 않아요.'
-          }` +
-          `</small></span></label>`
-    }${renderExpressionOptions(state, availableExpressionContext)}` +
-    `<label class="field" for="chat-input"><span>지금 나누고 싶은 이야기</span>` +
-    `<textarea id="chat-input" maxlength="600" rows="2" aria-describedby="chat-keyboard-help" placeholder="예: 오늘 발표를 마치고 여러 마음이 들었어요." ${state.busy ? 'readonly' : ''} ${state.ended || state.remaining === 0 ? 'disabled' : ''}>` +
-    `${esc(state.busy ? '' : state.draft)}</textarea></label>` +
-    `<div class="chat-compose-footer">` +
-    `<small id="chat-keyboard-help" class="record-meta">Enter로 보내기 · Shift+Enter로 줄바꿈</small>` +
-    `<span class="record-meta"><span id="chat-count">${state.draft.length}` +
-    `</span> / 600자</span>` +
-    `<button class="button primary" type="submit" ${
-      state.busy || state.ended || state.remaining === 0 ? 'disabled' : ''
-    }>` +
-    `${icon('chat')}이야기 보내기</button></div>` +
-    `</form><div class="chat-actions">` +
+      summaryAvailable && state.turns > 0 && !state.busy && !state.summary && !state.ended
+        ? '<button class="button primary small" data-action="summary-request">오늘의 마음 정리하기</button>'
+        : ''
+    }` +
     `${
       state.busy
         ? '<button class="button secondary small" data-action="chat-cancel">요청 취소</button>'

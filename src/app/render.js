@@ -1,3 +1,4 @@
+import { renderAutomaticSettings } from '../views/auto-sharing.js';
 // Drawing the real app: the full re-render of #app, the re-render that keeps focus, the saving
 // lock, toasts and the administrator pages (moved unchanged from src/main.js, stage 3e).
 // `app` is looked up once when the module loads; everything else runs only when called.
@@ -25,26 +26,27 @@ import {
   renderAccountManagement,
   syncAccountManagementDialog,
 } from '../views/account-management.js';
-import { renderChat, renderAiConsentSettings } from '../views/chat.js';
+import { renderConsentStart, renderAccountConsent } from '../views/consent.js';
+import { renderChat } from '../views/chat.js';
 import { renderResearch } from '../views/research.js';
 import { renderResearchAdmin } from '../views/research-admin.js';
-import { renderAuth, renderAdmin } from '../views/auth.js';
+import { renderAuth, renderAdmin, syncApprovalFocus } from '../views/auth.js';
 import {
   renderAdminOverview,
   renderAdminPageHeading,
   renderAdminAccessDenied,
 } from '../views/admin-overview.js';
 import { adminOverviewState } from './admin-pages.js';
+import { renderClassRequests } from '../views/class-requests.js';
+import { renderExpressionSwitch } from '../views/expression-switch.js';
 import { renderStudent } from '../views/student.js';
 import { renderTeacher } from '../views/teacher.js';
-import {
-  availableExpressionContext,
-  researchContext,
-  prepareActivity,
-} from './student-activity.js';
+import { researchContext, prepareActivity, summaryTargetDraft } from './student-activity.js';
+import { renderMindSummary } from '../views/mind-summary.js';
 import { visibleRecords } from './record-mutations.js';
 import {
   aiConsent,
+  noticePreference,
   worksheets,
   photoAnalysis,
   chat,
@@ -53,6 +55,7 @@ import {
   adminDirectory,
   accountManagement,
   classManagement,
+  classRequests,
   classComposition,
   research,
   studentStart,
@@ -72,7 +75,10 @@ function renderAdminUserManagement() {
     renderAdminDirectory(adminDirectory.state, {
       manage: enabled,
       currentUid: appState.session.user.uid,
-    }) + (enabled ? renderAccountManagement(accountManagement.state) : '')
+    }) +
+    (enabled
+      ? renderAccountManagement(accountManagement.state)
+      : '<p class="access-note">계정 관리가 꺼져 있어요. 역할 변경과 이용 중지·재활성화는 사용할 수 없어요.</p>')
   );
 }
 function renderAdminPage(page) {
@@ -95,14 +101,17 @@ function renderAdminPage(page) {
       renderAdminPageHeading('연구 자료', '학생에게 보여줄 논문 근거를 확인하고 관리해요.') +
       renderResearchAdmin(researchAdmin.state)
     );
-  return renderAdminOverview({
-    ...adminOverviewState({
-      directoryCounts: adminDirectory.state.counts,
-      approvals: admin.state,
-      classList: classManagementAvailable() ? classManagement.state : null,
-    }),
-    research: true,
-  });
+  return (
+    renderAdminOverview({
+      ...adminOverviewState({
+        directoryCounts: adminDirectory.state.counts,
+        approvals: admin.state,
+        classList: classManagementAvailable() ? classManagement.state : null,
+      }),
+      research: true,
+      directTasks: true,
+    }) + renderClassRequests(classRequests.state)
+  );
 }
 export function route() {
   return resolveRoute(location.hash, appState.session.role, {
@@ -121,6 +130,9 @@ export function toast(message) {
   appState.toastTimeout = setTimeout(() => node.classList.remove('visible'), 5000);
 }
 export function syncMutationLock() {
+  const feedback = document.querySelector('#feedback-form');
+  const send = feedback?.querySelector('button[type=submit]');
+  if (send) send.disabled = appState.mutationBusy || feedback.elements.feedback.disabled;
   const locked = Boolean(appState.mutationBusy && appState.savingRoute);
   const main = document.querySelector('#main-content');
   if (main) {
@@ -161,13 +173,14 @@ export function render(focusMain = false) {
       providerBusy: appState.providerBusy,
       providerError: appState.providerError,
       providerNotice: appState.providerNotice,
+      requestPanel: status === 'unassigned' ? renderClassRequests(classRequests.state) : '',
       studentStartBusy: studentStart.state.busy,
       studentStartError: studentStart.state.error,
       demoAvailable: import.meta.env.DEV,
     });
     return;
   }
-  if (!appState.dataLoading) prepareActivity();
+  prepareActivity();
   appState.renderedClassId = appState.repository?.classId || '';
   appState.renderedCanShare = Boolean(appState.repository?.canShare);
   const providerFeedback = renderProviderFeedback({
@@ -182,7 +195,7 @@ export function render(focusMain = false) {
     sources:
       appState.session.role === 'student'
         ? records.filter(r => r.sharedForCurrentTeacher)
-        : records.filter(r => r.shared),
+        : records.filter(r => r.shared && !r.autoShared),
   });
   worksheets.setActive(route().page === 'worksheets' || route().page === 'settings', route().page);
   if (route().page === 'worksheets') worksheets.ensureLoaded();
@@ -208,8 +221,17 @@ export function render(focusMain = false) {
   const { role, page, id } = route();
   const isTeacher = role === 'teacher';
   const isAdmin = role === 'admin';
-  const consent = aiConsent.state;
-  const privacyNotice = renderPrivacyNotice({ role, page, noticeRead: consent.noticeRead });
+  // Do not expose a choice until the initial account view can retain its focus.
+  const consent = appState.dataLoading
+    ? { ...aiConsent.state, ready: false, loading: true }
+    : aiConsent.state;
+  const privacyNotice =
+    role === 'student'
+      ? renderConsentStart(consent, page) +
+        (consent.service
+          ? renderPrivacyNotice({ role, page, noticeRead: noticePreference.state.noticeRead })
+          : '')
+      : '';
   const nav = appNav({ role, classes: classManagementAvailable() });
   const activePage = activeNavPage(role, page);
   const teacherContent = !isTeacher
@@ -233,10 +255,19 @@ export function render(focusMain = false) {
               demo: false,
             },
           });
+  const requestPanel =
+    (role === 'student' && ['home', 'settings'].includes(page)) ||
+    (isTeacher && page === 'overview')
+      ? renderClassRequests(classRequests.state)
+      : '';
   const accountControls = renderAccountControls({
     busy: appState.providerBusy,
     googleLinked: hasGoogleProvider(appState.session.user),
   });
+  const savePlan =
+    role === 'student'
+      ? appState.repository?.sharingPlan?.(appState.activityPage, appState.draft)
+      : null;
   app.innerHTML = renderAppFrame({
     role,
     activePage,
@@ -246,16 +277,34 @@ export function render(focusMain = false) {
     notices:
       providerFeedback +
       privacyNotice +
+      (isTeacher && appState.repository?.autoUnavailable
+        ? '<p class="access-note" role="alert">자동 공유 기록을 확인하지 못해 숨겼어요. 연결과 학급 권한을 확인해 주세요.</p>'
+        : '') +
       classPicker +
       renderDataStatus({ error: appState.dataError, loading: appState.dataLoading }),
     content:
-      role === 'student' && page === 'chat'
+      (role === 'student' && page === 'chat'
         ? renderChat(chat.state, {
             activity: true,
-            referencePanel: renderResearch(research.state, researchContext()),
+            expressionPicker: appState.expressionPicker,
+            expressionSwitch: renderExpressionSwitch('chat', appState.expressionDrafts),
+            referencePanel: renderResearch(research.state, {
+              ...researchContext(),
+              attach: {
+                attached: Boolean(chat.state.research),
+                locked: Boolean(chat.state.continuation) && !chat.state.researchUsed,
+                used: chat.state.researchUsed,
+              },
+            }),
+            summaryPanel: renderMindSummary(chat.state.summary, {
+              target: chat.state.summary ? summaryTargetDraft() : null,
+            }),
+            summaryAvailable: true,
           })
         : role === 'student' && page === 'settings'
-          ? renderAiConsentSettings(consent) + renderLearningConsent(worksheets.state)
+          ? renderAccountConsent(consent) +
+            renderAutomaticSettings(consent, appState.repository?.autoScope) +
+            renderLearningConsent(worksheets.state, consent.learning)
           : page === 'worksheets' && ['teacher', 'student'].includes(role)
             ? renderLearningWorksheets(worksheets.state)
             : isAdmin
@@ -265,7 +314,8 @@ export function render(focusMain = false) {
                     loading: adminDirectory.state.loading,
                   })
                 : renderAdminPage(page)
-              : appState.dataLoading
+              : appState.dataLoading ||
+                  (isTeacher && appState.teacherClassRequest && !appState.dataError)
                 ? renderRecordsLoading()
                 : isTeacher && !appState.repository?.classId
                   ? renderNoTeacherClass()
@@ -275,6 +325,11 @@ export function render(focusMain = false) {
                         page,
                         records,
                         draft: appState.draft,
+                        expressionDrafts: appState.expressionDrafts,
+                        expressionSwitch: renderExpressionSwitch(
+                          appState.activityPage,
+                          appState.expressionDrafts,
+                        ),
                         recordId: id,
                         recordFilter: appState.recordFilter,
                         recordQuery: appState.recordQuery,
@@ -287,25 +342,32 @@ export function render(focusMain = false) {
                           page === 'assist'
                             ? renderChat(chat.state, {
                                 embedded: true,
-                                availableExpressionContext: availableExpressionContext(),
+                                expressionPicker: appState.expressionPicker,
                                 referencePanel: renderResearch(research.state),
                               })
                             : '',
                         photoAnalysis: photoAnalysis.state,
                         photoConsent: consent.photo,
+                        teacherPermission: consent.teacher,
+                        savePlan,
                         researchContent: renderResearch(research.state, researchContext()),
                         chatCompleted: appState.chatCompleted,
-                      }),
+                      })) + requestPanel,
     className,
     classNotice,
     leaveDialog: renderActivityLeaveDialog({
       activity: appState.activityPage,
       error: appState.draftError,
+      summaryConfirmed: chat.state.summary?.phase === 'confirmed',
     }),
   });
+  // Bind the notice to this form. A later grant cannot turn an old save into a share.
+  const editor = app.querySelector('#journal-save-form');
+  if (editor) editor.displayedAutoGrant = savePlan?.grant ?? null;
   syncMutationLock();
   if (appState.activityLeaveTarget && !appState.mutationBusy)
     document.querySelector('#activity-leave-dialog')?.showModal();
+  if (isAdmin && !appState.adminDirectoryDenied) syncApprovalFocus(admin.state);
   // <admin-confirmation-sync> tests/class-management-client.test.js runs this block on its own.
   if (isAdmin && !appState.adminDirectoryDenied) {
     if (accountManagementAvailable())
@@ -324,6 +386,30 @@ export function render(focusMain = false) {
   }
 }
 export function renderPreservingFocus({ keepResearchForm = true } = {}) {
+  // A delayed student snapshot must not replace the search box mid-syllable.
+  // The compositionend handler redraws with the latest state. Access changes win.
+  const focused = document.activeElement;
+  if (
+    focused?.matches('[data-request-field="reason"][data-composing="true"]') &&
+    appState.session.role === 'admin' &&
+    !appState.adminDirectoryDenied &&
+    !classRequests.state.busy &&
+    classRequests.state.requests.some(
+      row => row.id === focused.dataset.id && row.status === 'pending',
+    )
+  )
+    return;
+  if (
+    focused?.id === 'record-search' &&
+    focused.dataset.composing === 'true' &&
+    appState.session.role === 'student' &&
+    route().page === 'records' &&
+    !appState.dataError &&
+    appState.repository?.classId === appState.renderedClassId &&
+    Boolean(appState.repository?.canShare) === appState.renderedCanShare &&
+    !appState.mutationBusy
+  )
+    return;
   // Keep an unchanged administrator editor through unrelated directory/class renders.
   // A controller draft, target, busy transition or session change always uses the new view.
   const researchForm =
@@ -341,7 +427,23 @@ export function renderPreservingFocus({ keepResearchForm = true } = {}) {
   const log = document.querySelector('#chat-messages');
   const scrollTop = log?.scrollTop || 0;
   const atBottom = !log || log.scrollHeight - log.clientHeight - scrollTop < 32;
+  // The approval queue and directory can finish loading between opening the
+  // account menu and clicking Google link. Restore only its disclosure state.
+  const openMenu = !appState.adminDirectoryDenied && app.querySelector('.account-menu[open]');
+  const menuFocus =
+    openMenu &&
+    ['summary', '[data-action="google-link"]', '[data-action="logout"]'].find(
+      selector => openMenu.querySelector(selector) === active,
+    );
+  const session = appState.sessionVersion;
   if (render() === false) return;
+  if (openMenu && session === appState.sessionVersion && !appState.adminDirectoryDenied) {
+    const menu = app.querySelector('.account-menu');
+    if (menu) {
+      menu.open = true;
+      if (menuFocus) menu.querySelector(menuFocus)?.focus({ preventScroll: true });
+    }
+  }
   const nextResearchForm =
     appState.session.role === 'admin' ? document.querySelector('#research-admin-form') : null;
   if (

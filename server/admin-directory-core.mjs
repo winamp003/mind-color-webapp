@@ -88,7 +88,7 @@ function input(body) {
     typeof value.query !== 'string' ||
     value.query.normalize('NFC').length > 120 ||
     /[\u0000-\u001f\u007f]/.test(value.query) ||
-    !['all', ...ROLES].includes(value.role) ||
+    !['all', 'unassigned-student', ...ROLES].includes(value.role) ||
     !['all', 'enabled', 'disabled'].includes(value.status) ||
     !SORTS.includes(value.sort) ||
     !['asc', 'desc'].includes(value.direction) ||
@@ -220,6 +220,8 @@ export function createAdminDirectoryHandler(
   } = {},
 ) {
   const now = deps.now || Date.now;
+  // Account creation dates bind approval events to an Auth account, never to a reused UID.
+  const accountCreated = new WeakMap();
   let cached = null,
     inflight = null,
     generation = 0;
@@ -236,6 +238,7 @@ export function createAdminDirectoryHandler(
         fail(503, 'DIRECTORY_UNAVAILABLE');
       for (const user of page.users) {
         const row = projectDirectoryUser(user);
+        accountCreated.set(row, user.metadata?.creationTime);
         if (uids.has(row.uid) || rows.length >= maxUsers) fail(503, 'DIRECTORY_UNAVAILABLE');
         uids.add(row.uid);
         bytes += Buffer.byteLength(JSON.stringify(row), 'utf8') + 1;
@@ -337,30 +340,47 @@ export function createAdminDirectoryHandler(
         current = await snapshot(options.refresh);
       if (!options.refresh && options.snapshotId && options.snapshotId !== current.id)
         fail(409, 'DIRECTORY_CHANGED');
-      const matches = current.rows
+      const onlyUnassigned = options.role === 'unassigned-student';
+      const role = onlyUnassigned ? 'student' : options.role;
+      let matches = current.rows
         .filter(
           row =>
-            (options.role === 'all' || row.role === options.role) &&
+            (role === 'all' || row.role === role) &&
             (options.status === 'all' || row.disabled === (options.status === 'disabled')) &&
             (!options.query ||
               normalized(row.displayName).includes(options.query) ||
               normalized(row.email).includes(options.query)),
         )
         .sort(compare(options.sort, options.direction));
+      const deadline = Date.now() + metadataTimeoutMs;
+      const lookup = async row =>
+        !pathSegment(row.uid)
+          ? { classes: [], membershipStatus: 'needs-review' }
+          : classMetadata(
+              await beforeDeadline(() => deps.readClasses(row.uid, row.role), deadline),
+            );
+      const metadata = new Map();
+      // Filter before pagination. Unverified enrollments never count as unassigned.
+      if (onlyUnassigned) {
+        await mapBounded(matches, 8, async row => metadata.set(row, await lookup(row)));
+        matches = matches.filter(row => metadata.get(row).membershipStatus === 'unassigned');
+      }
       const filteredTotal = matches.length,
         pageCount = Math.max(1, Math.ceil(filteredTotal / options.pageSize));
       if (options.page > pageCount) fail(400, 'PAGE_OUT_OF_RANGE');
       const start = (options.page - 1) * options.pageSize,
-        selected = matches.slice(start, start + options.pageSize),
-        deadline = Date.now() + metadataTimeoutMs;
+        selected = matches.slice(start, start + options.pageSize);
       const users = await mapBounded(selected, 5, async row => ({
         ...row,
-        ...(!pathSegment(row.uid)
-          ? { classes: [], membershipStatus: 'needs-review' }
-          : classMetadata(
-              await beforeDeadline(() => deps.readClasses(row.uid, row.role), deadline),
-            )),
+        ...(metadata.get(row) ?? (await lookup(row))),
       }));
+      if (deps.readApprovals && selected.length) {
+        const accounts = selected
+          .filter(row => pathSegment(row.uid))
+          .map(row => ({ uid: row.uid, creationTime: accountCreated.get(row) }));
+        const approvals = await beforeDeadline(() => deps.readApprovals(accounts), deadline);
+        for (const row of users) if (approvals.has(row.uid)) row.approval = approvals.get(row.uid);
+      }
       let latest;
       try {
         latest = await deps.verifyToken(token);

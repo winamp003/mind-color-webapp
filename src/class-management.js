@@ -1,4 +1,5 @@
 import { apiEndpoint } from './api.js';
+import { isClassGrade } from './class-grades.js';
 
 export const CLASS_CHANGE_REASONS = [
   ['class-setup', '학급 구성'],
@@ -74,7 +75,7 @@ function classroom(value) {
     id: value.id || value.classId,
     name: value.name,
     year: Number.isSafeInteger(value.year) ? value.year : null,
-    grade: Number.isSafeInteger(value.grade) ? value.grade : null,
+    grade: isClassGrade(value.grade) ? value.grade : null,
     section:
       typeof value.section === 'string' || typeof value.section === 'number'
         ? String(value.section)
@@ -182,6 +183,8 @@ const initial = () => ({
   page: 1,
   pageCount: 1,
   listQuery: '',
+  assignmentTask: '',
+  summary: null,
   filters: { year: '', grade: '', section: '', status: 'all' },
   listLoading: false,
   listError: '',
@@ -334,9 +337,7 @@ export function createClassManagementController({
       !Number.isSafeInteger(year) ||
       year < 2000 ||
       year > 2100 ||
-      !Number.isSafeInteger(grade) ||
-      grade < 1 ||
-      grade > 12 ||
+      !isClassGrade(grade) ||
       !section ||
       section.length > 20
     )
@@ -462,16 +463,25 @@ export function createClassManagementController({
       pendingIntent = null;
       Object.assign(state, initial());
     },
+    openAssignmentList(task) {
+      if (!editable() || !['move', 'no-teacher'].includes(task)) return;
+      api.reset();
+      state.assignmentTask = task;
+      state.filters.status = task === 'move' ? 'active' : 'no-teacher';
+      return api.loadList();
+    },
     setListQuery(value) {
       state.listQuery = String(value || '').slice(0, 120);
     },
     setFilter(field, value) {
       if (!['year', 'grade', 'section', 'status'].includes(field)) return;
+      if (field === 'status') state.assignmentTask = '';
       state.filters[field] = String(value || '');
       return api.loadList({ page: 1 });
     },
     loadList({ page = 1 } = {}) {
       state.classes = [];
+      state.summary = null;
       state.total = 0;
       state.pageCount = 1;
       const filters = Object.fromEntries(
@@ -493,6 +503,20 @@ export function createClassManagementController({
             data.pageCount < 1
           )
             throw Error();
+          const summary = data.summary;
+          if (
+            summary &&
+            [summary.total, summary.active, summary.noTeacher].every(
+              n => Number.isSafeInteger(n) && n >= 0,
+            ) &&
+            summary.noTeacher <= summary.active &&
+            summary.active <= summary.total
+          )
+            state.summary = {
+              total: summary.total,
+              active: summary.active,
+              noTeacher: summary.noTeacher,
+            };
           const values = data.classes.map(classroom);
           if (values.some(value => !value)) throw Error();
           Object.assign(state, {
@@ -541,6 +565,7 @@ export function createClassManagementController({
     },
     startCreate() {
       if (!editable()) return;
+      state.assignmentTask = '';
       cancel('detail');
       cancel('candidates');
       state.detailLoading = false;
@@ -818,7 +843,7 @@ export function bindClassManagement(root, controller) {
     if (target.id === 'class-list-query') controller.setListQuery(target.value);
     if (target.id === 'class-candidate-query') controller.setCandidateQuery(target.value);
     if (target.id === 'class-delete-name') controller.setDeleteName(target.value);
-    const editor = target.id?.match(/^class-editor-(name|year|grade|section)$/);
+    const editor = target.id?.match(/^class-editor-(name|year|section)$/);
     if (editor) controller.setEditor(editor[1], target.value);
   };
   const change = event => {
@@ -828,6 +853,7 @@ export function bindClassManagement(root, controller) {
       void controller.setFilter(filter[1], target.value);
       return;
     }
+    if (target.id === 'class-editor-grade') controller.setEditor('grade', target.value);
     if (target.id === 'class-editor-status') controller.setEditor('status', target.value);
     if (target.id === 'class-change-reason' || target.id === 'class-delete-reason')
       controller.setReason(target.value);
@@ -837,15 +863,24 @@ export function bindClassManagement(root, controller) {
     if (target.matches?.('[data-class-candidate]'))
       controller.toggleCandidate(target.dataset.classCandidate, target.checked);
   };
-  const assignRole = role => {
-    controller.setMembershipMode('assign');
+  const reveal = id => {
+    const node = root.querySelector('#' + id);
+    if (!node || node.disabled) return;
+    node.focus?.({ preventScroll: true });
+    node.scrollIntoView?.({ block: 'center', behavior: 'instant' });
+  };
+  const assignRole = (role, mode = 'assign') => {
+    controller.setMembershipMode(mode);
     controller.setCandidateRole(role);
-    if (!controller.state.reason)
+    if (mode === 'move') controller.setReason('student-transfer');
+    else if (!controller.state.reason)
       controller.setReason(role === 'teacher' ? 'staff-change' : 'class-setup');
-    void controller.searchCandidates();
-    const field = root.querySelector('#class-candidate-query');
-    field?.focus({ preventScroll: true });
-    field?.scrollIntoView({ block: 'nearest' });
+    void Promise.resolve(controller.searchCandidates()).then(() => {
+      if (controller.state.candidatesError) reveal('class-candidate-error');
+      else if (mode === 'move' && controller.state.membershipMode === 'move')
+        reveal('class-membership-source');
+    });
+    reveal('class-candidate-query');
   };
   const click = event => {
     const button = event.target.closest?.('[data-action]');
@@ -853,7 +888,18 @@ export function bindClassManagement(root, controller) {
     event.preventDefault();
     const actions = {
       'class-load': () => controller.loadList({ 'page': 1 }),
-      'class-select': () => controller.selectClass(button.dataset.classId),
+      'class-select': async () => {
+        const task = controller.state.assignmentTask;
+        const selected = await controller.selectClass(button.dataset.classId);
+        if (!selected) {
+          if (controller.state.detailError) reveal('class-detail-error');
+          return;
+        }
+        if (controller.state.classroom?.id !== button.dataset.classId) return;
+        if (task === 'move') assignRole('student', 'move');
+        else if (task === 'no-teacher') assignRole('teacher');
+        else reveal('class-detail');
+      },
       'class-create': () => {
         controller.startCreate();
         const field = root.querySelector('#class-editor-name');
@@ -888,7 +934,17 @@ export function bindClassManagement(root, controller) {
       'class-cancel-confirm': () => controller.cancelConfirmation(),
       'class-apply': () => controller.apply(),
       'class-retry': () => controller.retry(),
-      'class-history': () => controller.loadHistory(),
+      'class-history': async () => {
+        // Do not steal the active editor's focus on a background refresh or a late reply.
+        const doc = button.ownerDocument;
+        const requestedHere = doc?.activeElement === button;
+        await controller.loadHistory();
+        if (
+          requestedHere &&
+          (doc.activeElement === doc.body || doc.activeElement?.id === button.id)
+        )
+          reveal(controller.state.historyError ? 'class-history-error' : 'class-history');
+      },
       'class-recover': () => controller.recover(button.dataset.operationId),
     };
     void actions[button.dataset.action]?.();
@@ -897,7 +953,10 @@ export function bindClassManagement(root, controller) {
     const actions = {
       'class-list-search-form': () => controller.loadList({ page: 1 }),
       'class-editor-form': () => controller.previewClass(),
-      'class-candidates-form': () => controller.searchCandidates(),
+      'class-candidates-form': async () => {
+        await controller.searchCandidates();
+        if (controller.state.candidatesError) reveal('class-candidate-error');
+      },
       'class-membership-form': () => controller.previewMembership(),
       'class-delete-form': () => controller.previewDelete(),
     };

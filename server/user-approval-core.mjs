@@ -53,10 +53,31 @@ export const userReview = user =>
     claims: user.customClaims || {},
   });
 const creationHash = user => hash(user.metadata?.creationTime || '');
+// Approval history is independent of the account's current role. Never attach a
+// previous account's audit record to a newly created account with the same UID.
+export function directoryApproval(account, record) {
+  if (
+    !record ||
+    record.uid !== account.uid ||
+    record.accountCreatedHash !== hash(account.creationTime) ||
+    !['student', 'teacher'].includes(record.role) ||
+    !['approved', 'processing', 'needs-verification'].includes(record.state)
+  )
+    return null;
+  const time = record.state === 'approved' ? record.verifiedAt : record.requestedAt;
+  if (!Number.isSafeInteger(time) || time <= 0 || !Number.isFinite(new Date(time).valueOf()))
+    return null;
+  return { state: record.state, role: record.role, at: new Date(time).toISOString() };
+}
 export async function requireCurrentAdmin(deps, identity) {
   if (!validUid(identity?.uid) || identity.role !== 'admin') fail(403, 'ADMIN_REQUIRED');
   const actor = await deps.getUser(identity.uid);
-  if (actor.uid !== identity.uid || actor.disabled || actor.customClaims?.role !== 'admin')
+  if (
+    actor.uid !== identity.uid ||
+    actor.disabled ||
+    actor.customClaims?.role !== 'admin' ||
+    actor.customClaims.accessVersion !== identity.accessVersion
+  )
     fail(403, 'ADMIN_REQUIRED');
   return actor;
 }
@@ -112,6 +133,7 @@ export async function listPendingUsers(deps, identity, cursor) {
       }),
     )
   ).filter(Boolean);
+  await requireCurrentAdmin(deps, identity);
   return { users, cursor: page.pageToken || null };
 }
 export async function lookupPendingUser(deps, identity, uid) {
@@ -177,6 +199,7 @@ async function applyPendingRole(deps, identity, body) {
   try {
     await requireCurrentAdmin(deps, identity);
     user = await deps.getUser(body.uid);
+    await requireCurrentAdmin(deps, identity);
     if (
       user.uid !== body.uid ||
       !isPendingUser(user) ||
@@ -237,12 +260,14 @@ export async function verifyPendingApproval(deps, identity, uid) {
       !user.disabled &&
       creationHash(user) === record.accountCreatedHash &&
       hash(user.customClaims || {}) === record.afterClaimsHash;
+  await requireCurrentAdmin(deps, identity);
   if (verified) {
-    await deps.updateApproval(uid, {
-      state: 'approved',
-      verifiedAt: deps.now?.() || Date.now(),
-      lastCode: 'VERIFIED',
-    });
+    if (record.state !== 'approved')
+      await deps.updateApproval(uid, {
+        state: 'approved',
+        verifiedAt: deps.now?.() || Date.now(),
+        lastCode: 'VERIFIED',
+      });
     return { uid, role: record.role, verified: true, approved: true };
   }
   return {
@@ -253,7 +278,7 @@ export async function verifyPendingApproval(deps, identity, uid) {
     role: roles.includes(user.customClaims?.role) ? user.customClaims.role : null,
   };
 }
-async function bodyJson(request) {
+export async function bodyJson(request) {
   if (Number(request.headers.get('content-length')) > 8192) fail(413, 'REQUEST_TOO_LARGE');
   const reader = request.body?.getReader();
   if (!reader) fail(400, 'INVALID_REQUEST');
@@ -275,7 +300,7 @@ async function bodyJson(request) {
     fail(400, 'INVALID_REQUEST');
   }
 }
-function reply(status, data) {
+export function reply(status, data) {
   return new Response(JSON.stringify(data), {
     status,
     headers: {

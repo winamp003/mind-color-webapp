@@ -564,7 +564,7 @@ function renderWorksheetContent(s, { demo = false } = {}) {
   );
 }
 
-export function renderLearningConsent(s) {
+export function renderLearningConsent(s, allowed = true) {
   return s.role === 'student'
     ? `<section class="panel"><h2>학습지 활용 동의 · 선택</h2>` +
         `${s.error ? `<p role="alert">${esc(s.error)}</p>` : ''}${s.notice ? `<p role="status">${esc(s.notice)}</p>` : ''}` +
@@ -585,7 +585,7 @@ export function renderLearningConsent(s) {
         `${button(
           '선택한 감정의 학습지 활용에 동의',
           'consent',
-          'data-enabled="true"',
+          'data-enabled="true"' + (allowed ? '' : ' disabled'),
         )}${button('학습지 활용 동의 철회', 'consent', 'data-enabled="false"')}` +
         `</div></section>`
     : '';

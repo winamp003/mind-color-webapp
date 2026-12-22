@@ -5,7 +5,8 @@ import { appState } from './state.js';
 import { isStudentActivity } from '../student-activities.js';
 import { toggleActivityResearch } from '../activity-research.js';
 import {
-  availableExpressionContext,
+  chooseExpression,
+  commitEmotionInput,
   invalidateDraftChatContext,
   resetPhotoAnalysis,
   changeAiConsent,
@@ -27,7 +28,7 @@ import {
   renderPreservingFocus,
   restoreSelectionFocus,
 } from './render.js';
-import { aiConsent, photoAnalysis, chat, research } from './controllers.js';
+import { aiConsent, noticePreference, photoAnalysis, chat, research } from './controllers.js';
 import { CONTINUE } from './events.js';
 export async function handleStudentClick(button, action) {
   if (
@@ -36,6 +37,7 @@ export async function handleStudentClick(button, action) {
     isStudentActivity(currentActivityPage())
   ) {
     toggleActivityResearch(research, researchContext());
+    research.setConsent(aiConsent.state.research);
     return;
   }
   if (
@@ -47,7 +49,7 @@ export async function handleStudentClick(button, action) {
     return;
   }
   if (action === 'dismiss-consent-notice' && appState.session.role === 'student') {
-    aiConsent.markNoticeRead();
+    noticePreference.markNoticeRead();
     renderPreservingFocus();
     return;
   }
@@ -83,9 +85,53 @@ export async function handleStudentClick(button, action) {
       return;
     }
   }
+  // Stage 6: research reference and "오늘의 마음 정리" in the real conversation.
+  if (appState.session.role === 'student' && currentActivityPage() === 'chat') {
+    const focus = selector => document.querySelector(selector)?.focus({ preventScroll: false });
+    if (action === 'research-attach') {
+      chat.setResearch(research.state.reference);
+      focus('#chat-input');
+      return;
+    }
+    if (action === 'research-detach') {
+      chat.setResearch(null);
+      focus('#research-toggle');
+      return;
+    }
+    if (action === 'summary-request') {
+      chat.setConsent(aiConsent.state.text);
+      const pending = chat.requestSummary();
+      focus('#mind-summary-title');
+      await pending;
+      focus(
+        chat.state.summary?.phase === 'edit'
+          ? '#mind-summary-mainEmotions'
+          : '[data-action="summary-confirm"]',
+      );
+      return;
+    }
+    if (action === 'summary-confirm') {
+      chat.confirmSummary();
+      focus('#journal-save-form button[type=submit]');
+      return;
+    }
+    if (action === 'summary-edit') {
+      chat.editSummary();
+      focus('#mind-summary-mainEmotions');
+      return;
+    }
+    if (action === 'summary-continue' || action === 'summary-discard') {
+      if (action === 'summary-continue') chat.continueTalking();
+      else chat.discardSummary();
+      focus('#chat-input');
+      if (action === 'summary-discard') toast('마음 정리를 저장하지 않았어요.');
+      return;
+    }
+  }
   if (action === 'chat-reset') {
     appState.activityChatRequest++;
     appState.chatCompleted = false;
+    appState.expressionPicker = null;
     research.reset({ keepConsent: true });
     appState.hasDraftChatContext = false;
     chat.reset(false, { keepConsent: true });
@@ -111,7 +157,8 @@ export async function handleStudentClick(button, action) {
         !item.temporary,
     );
     if (!record) return toast('삭제할 개인 기록을 찾을 수 없어요.');
-    if (record.shared || record.submitted) return toast('모든 공유와 제출을 먼저 철회해 주세요.');
+    if (record.shared || record.autoShared || record.submitted)
+      return toast('모든 공유와 제출을 먼저 철회해 주세요.');
     document.querySelector('#record-delete-dialog')?.showModal();
     return;
   }
@@ -153,11 +200,8 @@ export async function handleStudentClick(button, action) {
     const input = document.querySelector('#custom-emotion');
     const label = input.value.trim();
     if (!label) return toast('내 마음을 표현하는 말을 적어 주세요.');
-    if (!appState.draft.emotions.includes(label) && appState.draft.emotions.length < 7) {
-      invalidateDraftChatContext();
-      appState.draft.emotions.push(label);
-    } else if (appState.draft.emotions.length >= 7)
-      return toast('감정은 최대 7개까지 담을 수 있어요.');
+    appState.draft.pendingEmotion = label;
+    if (!commitEmotionInput({ explicit: true })) return;
     render();
     document.querySelector('#custom-emotion')?.focus();
   }
@@ -185,23 +229,15 @@ export function handleStudentChange(target) {
     target.id === 'photo-analysis-consent'
   ) {
     changeAiConsent('photo', target.checked);
-    if (aiConsent.state.photo)
-      document.querySelector('[data-action="analyze-photo"]')?.focus({ preventScroll: true });
+
     return;
   }
   if (
     appState.session.role === 'student' &&
-    route().page === 'assist' &&
+    currentActivityPage() === 'chat' &&
     target.hasAttribute('data-expression-context')
   ) {
-    const field = target.dataset.expressionContext,
-      available = availableExpressionContext();
-    if (!Object.hasOwn(available || {}, field)) return;
-    const next = { ...chat.state.expressionContext };
-    if (target.checked) next[field] = available[field];
-    else delete next[field];
-    appState.hasDraftChatContext = Object.keys(next).length > 0;
-    chat.setExpressionContext(next);
+    chooseExpression(target.dataset.expressionContext, target.checked);
     return;
   }
   if (appState.session.role === 'student' && isStudentActivity(currentActivityPage())) {
@@ -210,13 +246,13 @@ export function handleStudentChange(target) {
       return;
     }
     if (target.id === 'research-consent') {
-      research.setConsent(target.checked);
+      changeAiConsent('research', target.checked);
       return;
     }
   }
   if (appState.session.role === 'student' && target.id === 'chat-consent') {
     changeAiConsent('text', target.checked);
-    if (aiConsent.state.text) document.querySelector('#chat-input')?.focus({ preventScroll: true });
+
     return;
   }
   if (

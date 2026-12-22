@@ -123,7 +123,7 @@ test('기존 관리자 계정에 Google을 연결하고 같은 UID와 권한으�
 test('새 Google 계정에 역할을 자동 부여하지 않는다', async ({ page }) => {
   await page.goto('/#/login');
   await chooseGoogle(await openGoogle(page, 'Google로 로그인'), newcomer);
-  await expect(page.getByRole('heading', { name: '학생 승인을 확인해 주세요' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '이용 승인을 확인해 주세요' })).toBeVisible();
   const user = await auth.getUserByEmail(newcomer);
   expect(user.customClaims?.role).toBeUndefined();
   expect((await db.doc('users/' + user.uid).get()).exists).toBe(false);

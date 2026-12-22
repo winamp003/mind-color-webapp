@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { firebaseAccountManagementDependencies } from '../server/account-management-firebase.mjs';
 import {
   AccountManagementError,
   createAccountManagementHandler,
@@ -551,4 +552,59 @@ test('audit and history expose only enumerated metadata rather than claims, hash
   ]);
   assert.deepEqual(Object.keys(operation.before).sort(), ['disabled', 'role']);
   assert.deepEqual(Object.keys(operation.after).sort(), ['disabled', 'role']);
+});
+
+test('account management checks the server switch before initializing Admin SDK outside a loopback test', async () => {
+  const local = {
+    NODE_ENV: 'test',
+    CHAT_ALLOW_EMULATORS: 'true',
+    FIREBASE_PROJECT_ID: 'demo-mind-color',
+    FIREBASE_AUTH_EMULATOR_HOST: '127.0.0.1:9099',
+    FIRESTORE_EMULATOR_HOST: 'localhost:8080',
+  };
+  let calls = 0;
+  const deps = env =>
+    firebaseAccountManagementDependencies({
+      env,
+      servicesFactory() {
+        calls++;
+        return { auth: { getUser: async uid => ({ uid }) } };
+      },
+    });
+  for (const env of [
+    {},
+    { VITE_ACCOUNT_MANAGEMENT_ENABLED: 'true' },
+    { ACCOUNT_MANAGEMENT_ENABLED: 'false', CLASS_MANAGEMENT_ENABLED: 'true' },
+    { ...local, NODE_ENV: 'production' },
+    { ...local, NETLIFY: 'true' },
+    { ...local, VERCEL: '1' },
+    { ...local, FIREBASE_PROJECT_ID: 'other' },
+    { ...local, FIRESTORE_EMULATOR_HOST: 'example.test:8080' },
+    { ...local, FIREBASE_AUTH_EMULATOR_HOST: '' },
+  ]) {
+    assert.throws(() => deps(env).getUser('test-admin'), {
+      status: 503,
+      code: 'ACCOUNT_MANAGEMENT_UNAVAILABLE',
+    });
+  }
+  assert.equal(calls, 0);
+  for (const env of [local, { NETLIFY: 'true', ACCOUNT_MANAGEMENT_ENABLED: 'true' }]) {
+    assert.deepEqual(await deps(env).getUser('test-admin'), { uid: 'test-admin' });
+  }
+  assert.equal(calls, 2);
+});
+test('legacy admin sessions and matching versioned sessions can read account history', async () => {
+  for (const accessVersion of [undefined, randomUUID()]) {
+    const f = fixture();
+    const session = { uid: 'actor', role: 'admin' };
+    if (accessVersion) {
+      session.accessVersion = accessVersion;
+      f.state.users.get('actor').customClaims.accessVersion = accessVersion;
+    }
+    f.deps.verifyToken = async () => clone(session);
+    assert.equal((await send(f, { action: 'history' })).status, 200);
+    session.accessVersion = randomUUID();
+    assert.equal((await send(f, { action: 'history' })).status, 403);
+    assert.equal(f.state.writes.length, 0);
+  }
 });

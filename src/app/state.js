@@ -21,6 +21,7 @@ export const appState = {
   adminDirectoryDenied: false,
   dataError: '',
   dataLoading: false,
+  teacherClassRequest: null,
   renderedClassId: '',
   renderedCanShare: false,
   mutationBusy: false,
@@ -48,6 +49,9 @@ export const appState = {
   photoRequest: 0,
   photoLoadAbort: null,
   hasDraftChatContext: false,
+  expressionDrafts: {},
+  expressionPicker: null,
+  expressionLinked: false,
 };
 // Per-tab memory shared by several handlers; cleared on logout or account change.
 export const photoPreviews = new Map();

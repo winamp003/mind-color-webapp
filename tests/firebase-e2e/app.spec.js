@@ -1,3 +1,4 @@
+import { studentConsentFixture } from '../fixtures/student-consent.js';
 import { test, expect } from '@playwright/test';
 import { openAdminPage } from './helpers/admin-pages.js';
 import { composeKorean } from './helpers/korean-ime.js';
@@ -114,6 +115,8 @@ test.beforeAll(async () => {
 test.beforeEach(async () => {
   const batch = db.batch();
   for (const user of Object.values(users)) {
+    if (user.role === 'student')
+      batch.set(db.doc('studentConsents/' + user.uid), studentConsentFixture({ teacher: true }));
     const id = createHmac('sha256', process.env.CHAT_SESSION_SECRET)
       .update('quota:v1:')
       .update(user.uid)
@@ -290,6 +293,7 @@ test('독립 색·감정·탭 사진·글 저장과 선택 AI 실패를 실제 S
   await nav(page, 'student/chat');
   await page.locator('#chat-input').fill('대화에 직접 입력한 표현');
   await page.locator('#chat-consent').click();
+  await expect(page.locator('#chat-consent')).toHaveCount(0);
   await page.locator('#chat-form button[type="submit"]').click();
   await expect(page.getByRole('alert')).toContainText('AI 서버 설정');
   expect(requests).toBe(1);
@@ -814,6 +818,7 @@ test('실제 인증 토큰으로 서버 핸들러를 거쳐 멀티턴·가림·�
     await expect(page.getByRole('alert')).toContainText('동의');
     expect(inputs).toHaveLength(0);
     await page.locator('#chat-consent').click();
+    await expect(page.locator('#chat-consent')).toHaveCount(0);
     const composer = page.locator('#chat-input');
     await composer.dispatchEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true });
     expect(inputs).toHaveLength(0);
@@ -918,6 +923,11 @@ test('서버의 실제 토큰 검증·계정 중지·사용자 결합·공유 �
     expect(calls).toBe(0);
     const tokenA = await token('a'),
       tokenB = await token('b');
+    // A true request field cannot substitute for account consent.
+    expect((await handler(request(tokenA))).status).toBe(403);
+    expect(calls).toBe(0);
+    for (const student of [users.a, users.b])
+      await db.doc('studentConsents/' + student.uid).set(studentConsentFixture({ text: true }));
     await auth.updateUser(users.b.uid, { disabled: true });
     expect((await handler(request(tokenB))).status).toBe(401);
     await auth.updateUser(users.b.uid, { disabled: false });
@@ -1259,6 +1269,7 @@ test('사진 분석 동의·독립 대화 자동첨부 차단과 서버의 명�
     await expect(page.locator('[data-expression-context]')).toHaveCount(0);
     await page.locator('#chat-input').fill('이 순간에 대해 더 이야기하고 싶어요.');
     await page.locator('#chat-consent').click();
+    await expect(page.locator('#chat-consent')).toHaveCount(0);
     await page.locator('#chat-form button[type="submit"]').click();
     await expect(page.locator('.guide-message')).toHaveCount(1);
     expect(JSON.stringify(providerCalls[1].body.input)).not.toContain(corrected);
@@ -1424,11 +1435,14 @@ test('설정에서 텍스트와 사진 동의를 각각 철회하면 전송을 �
   await login(page, 'a');
   await nav(page, 'student/settings');
   await page.locator('#ai-consent-text').check();
+  await expect(page.locator('#ai-consent-text')).toBeEnabled();
   await page.locator('#ai-consent-photo').check();
+  await expect(page.locator('#ai-consent-photo')).toBeEnabled();
   await page.reload();
   await expect(page.locator('#ai-consent-text')).toBeChecked();
   await expect(page.locator('#ai-consent-photo')).toBeChecked();
   await page.locator('#ai-consent-text').uncheck();
+  await expect(page.locator('#ai-consent-text')).toBeEnabled();
   await expect(page.locator('#ai-consent-photo')).toBeChecked();
   await nav(page, 'student/chat');
   await page.locator('#chat-input').fill('가상 이야기입니다.');
@@ -1439,6 +1453,7 @@ test('설정에서 텍스트와 사진 동의를 각각 철회하면 전송을 �
   await expect(page.locator('#activity-leave-dialog')).toBeVisible();
   await page.locator('[data-action=activity-leave-discard]').click();
   await page.locator('#ai-consent-photo').uncheck();
+  await expect(page.locator('#ai-consent-photo')).toBeEnabled();
   await page.reload();
   await expect(page.locator('#ai-consent-text')).not.toBeChecked();
   await expect(page.locator('#ai-consent-photo')).not.toBeChecked();
@@ -1449,7 +1464,7 @@ test('연구 검색은 별도 요청에서만 승인된 근거를 표시하고 �
 }) => {
   const { createResearchSearchHandler, RESEARCH_SEARCH_TERMS } =
     await import('../../server/research-search.mjs');
-  const { verifyFirebaseToken } = await import('../../server/firebase-admin.mjs');
+  const { studentAiAccess } = await import('../../server/firebase-admin.mjs');
   const { researchPaper, researchHit, fileSearchResponse } =
     await import('../fixtures/research.js');
   const papers = Array.from({ length: 4 }, (_, index) => researchPaper(index + 1));
@@ -1459,8 +1474,7 @@ test('연구 검색은 별도 요청에서만 승인된 근거를 표시하고 �
     failSearch = false,
     now = 0;
   const handler = createResearchSearchHandler({
-    verifyToken: verifyFirebaseToken,
-    consumeQuota: async () => {},
+    ...studentAiAccess('research'),
     catalog: { listActive: async () => papers },
     approvePaper: () => true,
     now: () => now,
@@ -1532,6 +1546,7 @@ test('연구 검색은 별도 요청에서만 승인된 근거를 표시하고 �
   expect(researchCalls).toBe(2);
   expect(providerCalls).toBe(2);
   await page.locator('#chat-consent').click();
+  await expect(page.locator('#chat-consent')).toHaveCount(0);
   await page.locator('#chat-input').fill('가상 대화를 이어갈래요.');
   await page.locator('#chat-input').press('Enter');
   await expect(page.locator('.guide-message')).toHaveCount(1);

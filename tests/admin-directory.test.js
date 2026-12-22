@@ -686,3 +686,38 @@ test('directory recognizes server-created legacy enrollment paths without accept
     });
   }
 });
+
+test('미배정 학생은 페이지 분할 전에 확인하고 배정 불일치와 다른 역할은 제외한다', async () => {
+  const students = Array.from({ length: 30 }, (_, i) =>
+    account('user-' + String(i).padStart(2, '0'), { role: 'student' }),
+  );
+  const f = fixture({ rows: [...students, account('staff', { role: 'teacher' })] });
+  f.state.read = uid =>
+    uid === 'user-09'
+      ? { classes: [], membershipStatus: 'needs-review' }
+      : Number(uid.slice(-2)) < 19
+        ? { classes: [{ id: 'class1', name: '가상 1반' }], membershipStatus: 'verified' }
+        : { classes: [], membershipStatus: 'unassigned' };
+  let checked = [];
+  f.deps.readApprovals = async accounts => {
+    checked = accounts;
+    return new Map([
+      [accounts[0].uid, { role: 'student', state: 'approved', at: '2026-01-02T00:00:00.000Z' }],
+    ]);
+  };
+  const result = await send(f, {
+    action: 'list',
+    role: 'unassigned-student',
+    page: 2,
+    pageSize: 10,
+  });
+  assert.equal(result.status, 200);
+  assert.equal(result.data.filteredTotal, 11);
+  assert.equal(result.data.pageCount, 2);
+  assert.equal(result.data.users[0].uid, 'user-29');
+  assert.equal(result.data.users[0].approval.role, 'student');
+  assert.deepEqual(checked, [{ uid: 'user-29', creationTime: '2026-01-01' }]);
+  assert.equal(result.data.counts.student, 30);
+  assert.equal(f.state.classes.length, 30);
+  assert.equal(JSON.stringify(result.data).includes('creationTime'), false);
+});

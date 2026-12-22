@@ -1,4 +1,11 @@
 import {
+  activeAutoShare,
+  automaticField,
+  projectExpression,
+  teacherAutoViews,
+} from '../auto-sharing.js';
+import { signalAutomaticChange, createTeacherAutoFeed } from './auto-sharing.js';
+import {
   collection,
   doc,
   getDocFromServer,
@@ -20,13 +27,21 @@ const blankAssignment = () => ({
   dueDate: '',
 });
 const fields = ['title', 'body', 'color', 'colorName', 'emotions', 'date'];
-const contentOf = value => Object.fromEntries(fields.map(key => [key, value[key]]));
+// A copy carries the student's confirmed summary only when the private record has one, so the
+// copy stays identical to its source (firestore.rules source()).
+const contentOf = value => ({
+  ...Object.fromEntries(fields.map(key => [key, value[key]])),
+  ...(value.mindSummary !== undefined ? { mindSummary: value.mindSummary } : {}),
+});
 export function createFirebaseRepository({
   db,
   uid,
   role,
+  getToken,
+  getConsent = () => null,
   onChange = () => {},
   onError = () => {},
+  onClassReady = () => {},
 }) {
   if (!db || !uid || !['student', 'teacher', 'admin'].includes(role))
     throw Error('인증된 사용자 정보가 필요합니다.');
@@ -47,6 +62,53 @@ export function createFirebaseRepository({
   let selectedEpoch = 0,
     classOperational = true,
     enrollmentStarted = false;
+  let automatic = new Map(),
+    memberSince = null;
+  const feed = createTeacherAutoFeed({
+    getToken,
+    onChange: () => {
+      if (!stopped) notify();
+    },
+  });
+  function autoScope() {
+    return {
+      classId: selectedClass,
+      className: selectedClassName,
+      teacherEpoch: selectedEpoch,
+      memberSince,
+      active:
+        !stopped &&
+        selectedClassActive &&
+        classOperational &&
+        classList.some(c => c.id === selectedClass && c.status === 'active'),
+    };
+  }
+  function activeGrant() {
+    return activeAutoShare(getConsent(), autoScope());
+  }
+  function currentProjection(id) {
+    const copy = automatic.get(id),
+      grant = activeGrant();
+    return grant &&
+      copy?.authorUid === uid &&
+      copy.grant === grant.grant &&
+      copy.teacherEpoch === selectedEpoch
+      ? copy
+      : null;
+  }
+  function sharingPlan(kind, draft) {
+    const grant = getConsent()?.busy ? null : activeGrant(),
+      previous = currentProjection(draft.id);
+    const field = automaticField(kind, draft, previous, grant);
+    return {
+      field,
+      className: selectedClassName,
+      statistics: !!grant?.statistics,
+      existingAuto: !!previous,
+      manual: shared.has(draft.id) || !!draft.submitted,
+      grant: field ? grant.grant : null,
+    };
+  }
   const teacherQuery = reference =>
     selectedEpoch > 0 ? query(reference, where('teacherEpoch', '==', selectedEpoch)) : reference;
   const rootUnsubs = new Set(),
@@ -106,6 +168,9 @@ export function createFirebaseRepository({
     classVersion++;
     stopGroup(classUnsubs);
     stopFeedback();
+    automatic.clear();
+    feed.clear();
+    memberSince = null;
     selectedClass = '';
     selectedClassName = '';
     selectedClassActive = false;
@@ -220,6 +285,7 @@ export function createFirebaseRepository({
       studentId: uid,
       photo: '',
       photoName: '',
+      autoShared: !!currentProjection(record.id),
       shared: Boolean(share),
       submitted: copies.length > 0,
       sharedForCurrentTeacher: currentShare,
@@ -260,6 +326,7 @@ export function createFirebaseRepository({
     };
     return [...shared.values()]
       .map(record => make(record, 'shared'))
+      .concat(teacherAutoViews(feed.records, shared, roster))
       .concat(
         [...submissions.values()]
           .filter(record => record.active)
@@ -344,10 +411,12 @@ export function createFirebaseRepository({
           snapshot.data().role === role,
         );
         if (role === 'teacher' && !active) {
+          classList = classList.filter(row => row.id !== id);
           clearClass();
           notify();
           report(Error('학급 접근 권한이 변경되었습니다. 관리자에게 배정을 확인해 주세요.'));
         } else {
+          memberSince = snapshot?.data()?.updatedAt ?? null;
           selectedClassActive = active && enrollment.status === 'active' && classOperational;
           notify();
         }
@@ -355,6 +424,33 @@ export function createFirebaseRepository({
       classUnsubs,
       version,
     );
+    // Fetch only with a server-confirmed signal and roster. Any roster change
+    // invalidates in-flight responses, even on a return to the same class.
+    let feedEnabled = false,
+      rosterConfirmed = false;
+    const updateFeed = () => void feed.refresh(feedEnabled && rosterConfirmed ? id : null);
+    const automaticReady =
+      role === 'student'
+        ? watch(
+            ownQuery(collection(db, 'classes', id, 'autoRecords')),
+            snapshot => {
+              automatic = fillMap(snapshot);
+              notify();
+            },
+            classUnsubs,
+            version,
+            true,
+          )
+        : watch(
+            doc(db, 'classes', id, 'autoFeed', 'status'),
+            snapshot => {
+              feedEnabled = !!snapshot?.exists();
+              updateFeed();
+            },
+            classUnsubs,
+            version,
+            true,
+          );
     const sharedReady = watch(
       ownQuery(collection(db, 'classes', id, 'sharedRecords')),
       snapshot => {
@@ -374,6 +470,8 @@ export function createFirebaseRepository({
               where('status', '==', 'active'),
             ),
             snapshot => {
+              rosterConfirmed = !!snapshot;
+              updateFeed();
               roster = (snapshot?.docs || []).map((item, index) => ({
                 id: item.id,
                 name: item.data().displayName || '학생',
@@ -421,7 +519,16 @@ export function createFirebaseRepository({
         true,
       ),
     );
-    await Promise.all([classReady, membershipReady, sharedReady, rosterReady, ...submissionReady]);
+    await Promise.all([
+      classReady,
+      membershipReady,
+      sharedReady,
+      automaticReady,
+      rosterReady,
+      ...submissionReady,
+    ]);
+    if (!stopped && version === classVersion && selectedClass === id && selectedClassActive)
+      onClassReady();
     notify();
   }
   async function refresh({ resumeNetwork = false } = {}) {
@@ -468,6 +575,14 @@ export function createFirebaseRepository({
       return true;
     }
     selectedClassActive = active && classOperational;
+    if (role === 'student') {
+      memberSince = membership.data()?.updatedAt ?? null;
+      const copies = await getDocsFromServer(
+        ownQuery(collection(db, 'classes', id, 'autoRecords')),
+      );
+      if (stopped || version !== classVersion) return;
+      automatic = fillMap(copies);
+    }
     const sharedSnapshot = await getDocsFromServer(
       ownQuery(collection(db, 'classes', id, 'sharedRecords')),
     );
@@ -530,8 +645,10 @@ export function createFirebaseRepository({
     }
     return false;
   }
-  async function save(draft) {
+  async function save(draft, { activity, shownGrant = null, privateOnly = false } = {}) {
     if (stopped || role !== 'student') throw Error('학생 본인의 기록만 저장할 수 있습니다.');
+    const version = classVersion;
+    const plan = sharingPlan(activity, draft);
     const content = encodeRecordContent(draft);
     if (draft.id && !originals.has(draft.id)) throw Error('수정할 수 없는 기록입니다.');
     const id = draft.id || globalThis.crypto.randomUUID();
@@ -547,14 +664,44 @@ export function createFirebaseRepository({
       createdAt: previous?.data()?.createdAt || now,
       updatedAt: now,
     };
-    await setDoc(reference, canonical);
+    if (stopped || version !== classVersion) throw Error('학급 선택이 바뀌었어요.');
+    const projection =
+      plan.field && !privateOnly && shownGrant && shownGrant === plan.grant
+        ? projectExpression(draft, plan.field)
+        : null;
+    const old = currentProjection(id);
+    const remove = !!(old && plan.field && (privateOnly || !projection));
+    if (projection || remove) {
+      if (activeGrant()?.grant !== plan.grant) throw Error('공유 동의가 바뀌었어요.');
+      const batch = writeBatch(db);
+      batch.set(reference, canonical);
+      const copy = doc(db, 'classes', selectedClass, 'autoRecords', id);
+      if (remove) batch.delete(copy);
+      else
+        batch.set(copy, {
+          authorUid: uid,
+          recordId: id,
+          teacherEpoch: selectedEpoch,
+          grant: plan.grant,
+          date: content.date,
+          createdAt: canonical.createdAt,
+          updatedAt: now,
+          statistics: plan.statistics,
+          ...projection,
+        });
+      signalAutomaticChange(batch, db, selectedClass);
+      await batch.commit();
+    } else await setDoc(reference, canonical);
     if (stopped) throw Error('로그인 상태가 변경되었습니다.');
     const record = { ...canonical, id };
     originals.set(id, record);
     notify();
-    return { record: studentView(record), persisted: true };
+    return { record: studentView(record), persisted: true, autoShared: !!projection };
   }
-  async function setVisibility(recordId, { shared: share, submitted: submit } = {}) {
+  async function setVisibility(
+    recordId,
+    { shared: share, submitted: submit, keepExistingShare = false, revokeAutomatic = false } = {},
+  ) {
     if (stopped || role !== 'student') throw Error('학생 본인의 기록만 공유할 수 있습니다.');
     if (
       typeof recordId !== 'string' ||
@@ -583,11 +730,15 @@ export function createFirebaseRepository({
       now = serverTimestamp(),
       batch = writeBatch(db);
     const reference = doc(db, 'classes', classId, 'sharedRecords', recordId);
+    if (revokeAutomatic && automatic.has(recordId)) {
+      batch.delete(doc(db, 'classes', classId, 'autoRecords', recordId));
+      signalAutomaticChange(batch, db, classId);
+    }
     const existingShare = shared.get(recordId);
     if (share) {
       if (!selectedClassActive && !existingShare)
         throw Error('이전 학급에는 새로 공유할 수 없어요. 기존 공유 철회만 가능합니다.');
-      if (selectedClassActive)
+      if (selectedClassActive && !((keepExistingShare || revokeAutomatic) && existingShare))
         batch.set(reference, {
           authorUid: uid,
           recordId,
@@ -652,7 +803,8 @@ export function createFirebaseRepository({
     const value = typeof text === 'string' ? text.trim() : '';
     if (!value || value.length > 1000) throw Error('피드백을 1,000자 이내로 적어 주세요.');
     const record = teacherViews().find(item => item.id === viewId);
-    if (!record) throw Error('공유 또는 제출이 유지된 기록에만 피드백을 남길 수 있습니다.');
+    if (!record || record.autoShared)
+      throw Error('공유 또는 제출이 유지된 기록에만 피드백을 남길 수 있습니다.');
     const target =
       record.sourceType === 'shared'
         ? sharedTarget({ ...record, recordId: record.sourceId })
@@ -674,6 +826,56 @@ export function createFirebaseRepository({
     await refresh();
     return true;
   }
+  function enrollmentList(snapshot) {
+    return (snapshot?.docs || [])
+      .map(item => ({ ...item.data(), id: item.id, classId: item.id }))
+      .filter(
+        item =>
+          item.role === role &&
+          (item.status === 'active' || (role === 'student' && item.status === 'inactive')),
+      );
+  }
+  // The previous teacher's subscriptions can be denied before Firestore emits the
+  // new enrollment. On a manual status check, reconcile against a fresh server read.
+  async function reconcileAssignments(assigned) {
+    if (stopped || !enrollmentStarted) return;
+    const active = classList.filter(row => row.status === 'active');
+    const expected = assigned.map(row => row.id);
+    if (
+      active.length === expected.length &&
+      active.every(row => expected.includes(row.id)) &&
+      (!expected.length ||
+        (selectedClass && (role === 'student' || expected.includes(selectedClass))))
+    )
+      return;
+    const previous = selectedClass;
+    if (previous && !expected.includes(previous)) {
+      clearClass();
+      notify();
+    }
+    if (role === 'teacher') {
+      // Only the authenticated "mine" response, after the server cross-checks both
+      // membership and enrollment. loadClass still requires fresh member and class
+      // reads under Firestore Rules before it subscribes to any classroom data.
+      classList = assigned.map(({ id, name }) => ({
+        id,
+        classId: id,
+        className: name,
+        role,
+        status: 'active',
+      }));
+    } else {
+      // Keep the student's inactive enrollment links for withdrawal.
+      const version = classVersion;
+      const snapshot = await getDocsFromServer(collection(db, 'users', uid, 'enrollments'));
+      if (stopped || version !== classVersion) return;
+      classList = enrollmentList(snapshot);
+    }
+    const approved = classList.filter(row => row.status === 'active' && expected.includes(row.id));
+    const next = approved.find(row => row.id === previous) || approved[0];
+    if (next && selectedClass !== next.id) await loadClass(next.id);
+    else notify();
+  }
   async function start() {
     if (stopped) throw Error('종료된 데이터 연결입니다.');
     const profileSnapshot = await getDocFromServer(doc(db, 'users', uid));
@@ -688,23 +890,18 @@ export function createFirebaseRepository({
     const enrollmentsReady = watch(
       collection(db, 'users', uid, 'enrollments'),
       snapshot => {
-        const previouslyUnassigned = classList.length === 0;
-        classList = (snapshot?.docs || [])
-          .map(item => ({ ...item.data(), id: item.id, classId: item.id }))
-          .filter(
-            item =>
-              item.role === role &&
-              (item.status === 'active' || (role === 'student' && item.status === 'inactive')),
-          );
+        const previousActive = classList
+          .filter(item => item.status === 'active')
+          .map(item => item.id);
+        classList = enrollmentList(snapshot);
         if (selectedClass && !classList.some(item => item.id === selectedClass)) clearClass();
-        if (
-          role === 'teacher' &&
-          enrollmentStarted &&
-          previouslyUnassigned &&
-          !selectedClass &&
-          classList.length
-        )
-          void loadClass(classList[0].id).catch(report);
+        // Follow a new assignment, but never silently switch an existing teacher's
+        // active class just because an additional assignment arrived.
+        const added = classList.find(
+          item => item.status === 'active' && !previousActive.includes(item.id),
+        );
+        if (enrollmentStarted && added && (role === 'student' || !selectedClass))
+          void loadClass(added.id).catch(report);
         notify();
       },
       rootUnsubs,
@@ -738,6 +935,13 @@ export function createFirebaseRepository({
     get profile() {
       return { ...profile };
     },
+    get autoScope() {
+      return autoScope();
+    },
+    get autoUnavailable() {
+      return feed.failed;
+    },
+    sharingPlan,
     get consentEpoch() {
       return stopped ? 0 : selectedEpoch;
     },
@@ -762,8 +966,10 @@ export function createFirebaseRepository({
     setVisibility,
     feedback,
     selectClass: loadClass,
+    reconcileAssignments,
     suspend() {
       if (role === 'teacher') {
+        feed.clear();
         shared.clear();
         submissions.clear();
         feedbacks.clear();

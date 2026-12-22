@@ -5,6 +5,7 @@ import { worksheetFail } from './learning-worksheet-core.mjs';
 import { createLiveLearningResearchProvider } from './learning-research-live.mjs';
 import { createLearningGenerationProvider } from './learning-generation-live.mjs';
 import { createLearningAiPolicy } from './learning-ai-policy.mjs';
+import { isConsentActive } from '../src/consent-policy.js';
 
 export function firebaseLearningWorksheetDependencies({
   servicesFactory = getFirebaseAdminServices,
@@ -141,6 +142,20 @@ export function firebaseLearningWorksheetDependencies({
         const store = {
           classEpoch: classSnap.data().consentEpoch ?? 0,
           classGrade: classSnap.data().grade,
+          // Read only when granting or using an emotion-specific permission. The
+          // same transaction also checks the individual copy and class membership.
+          async currentLearningGrant() {
+            if (!studentId) worksheetFail(409, 'LEARNING_CONSENT_REQUIRED');
+            const snapshot = await transaction.get(db.doc('studentConsents/' + studentId));
+            const policy = snapshot.data();
+            if (
+              !isConsentActive(policy, 'learning') ||
+              typeof policy.learningGrant !== 'string' ||
+              !policy.learningGrant.trim()
+            )
+              worksheetFail(409, 'LEARNING_CONSENT_REQUIRED');
+            return policy.learningGrant;
+          },
           forbiddenPersonalValues: [
             identity.uid,
             actor.email,

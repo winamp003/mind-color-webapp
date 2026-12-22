@@ -513,3 +513,141 @@ body:has(.ui-preview) dialog .button.danger { border-color: #8f2d1c; background:
 }
 /* A class change result brought into sight keeps some room instead of touching the screen edge. */
 #class-change-preview, #class-open-confirm, #class-change-error, #class-change-notice { scroll-margin: 24px; }
+
+/* Bring newly opened administrator tasks into view with room for the mobile navigation. */
+.ui-preview :is(#approval-form, #approval-error, #approval-notice, #account-change-preview, #account-open-confirm, #account-change-error, #account-change-notice, #account-change-type, #account-change-target, #account-history-title, #account-change-result, #class-detail, #class-history, #class-editor-name, #class-candidate-query) { scroll-margin: 20px; }
+.ui-preview :is(.account-change-target, .account-change-dialog, #approval-form, .admin-directory-table time) { overflow-wrap: anywhere; }
+.ui-preview .admin-directory-table time { white-space: normal; }
+@media (max-width:760px) {
+  .ui-preview :is(.admin-directory-filters,.class-management-filters,.class-editor) select { min-width: 0; max-width: 100%; }
+}
+/* Student consent and account history */
+.consent-actions { display:flex; flex-wrap:wrap; gap:12px; align-items:center; margin-top:16px; }
+.consent-actions .button {min-height:44px}
+.consent-start {margin-bottom:16px}
+.ai-consent-settings h2 {font-size:1.1rem;margin:22px 0 8px}
+.ai-consent-settings summary {cursor:pointer;padding:12px 0;font-weight:700}
+.ai-consent-settings .check-option small {display:block; overflow-wrap:anywhere;}
+.consent-history ol {padding-left: 1.4rem}
+.consent-history li {margin:12px 0;overflow-wrap:anywhere}
+
+/* Show what will leave the private journal before the student presses Save. */
+.ui-preview .automatic-settings { margin-block: 18px; }
+.ui-preview .automatic-settings .check-option { padding-block: 9px; }
+.ui-preview .activity-editor .flow-actions:has(.save-privacy) { flex-wrap: wrap; row-gap: 8px; }
+.ui-preview .save-privacy { flex: 0 0 100%; min-width: 0; overflow-wrap: anywhere; text-align: left; }
+.ui-preview .save-privacy p { margin: 0; line-height: 1.45; }
+.ui-preview .save-privacy .check-option { margin-top: 6px; min-height: 32px; }
+@media (max-width:760px) {
+  body:has(#nl-badge-frame) .ui-preview .activity-editor .flow-actions:has(.save-privacy) { bottom: 64px; }
+  body:has(.ui-preview .activity-editor .save-privacy) #nl-badge-frame { bottom: 0 !important; }
+  html:has(.activity-editor .save-privacy) { scroll-padding-bottom: calc(236px + env(safe-area-inset-bottom)); }
+}
+
+/* Role and class requests reuse the existing panels, comparisons and action buttons. */
+.ui-preview #class-requests { margin-block: 18px; overflow-wrap: anywhere; }
+.ui-preview #class-requests :is(.panel-heading, .class-editor-actions) { flex-wrap: wrap; gap: 10px; margin-block: 10px; }
+.ui-preview #class-requests h2 { margin: 0; font-size: 1.0625rem; }
+.ui-preview #class-requests .request-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 12px; margin-block: 14px; }
+.ui-preview #class-requests .request-group { padding-block: 12px; border-top: 1px solid var(--line-warm); }
+.ui-preview #class-requests article { min-width: 0; margin-top: 12px; padding: 14px; border: 1px solid var(--line-warm); border-radius: 12px; }
+.ui-preview #class-requests article > p { margin-block: 6px; }
+.ui-preview #class-requests summary { cursor: pointer; padding-block: 12px; font-weight: 700; }
+.ui-preview #class-requests :is([tabindex], input, select, button) { scroll-margin: 20px; }
+.ui-preview #class-requests #class-request-preview { border-color: var(--ink-soft); }
+
+/* Student activity shortcuts retain separate, private drafts in this tab. */
+.ui-preview .expression-switch { margin: 0 0 18px; }
+.ui-preview .expression-switch nav { display: flex; flex-wrap: wrap; gap: 6px; }
+.ui-preview .expression-switch nav > * { flex: 1 0 auto; min-height: 42px; padding: 8px 12px; font: inherit; font-size: .9rem; font-weight: 650; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--line-warm); border-radius: 12px; color: var(--ink-soft); background: var(--surface,white); }
+.ui-preview .expression-switch button { cursor: pointer; }
+.ui-preview .expression-switch button:hover { border-color: currentColor; }
+.ui-preview .expression-switch [aria-current] { background: var(--ink,#283f37); color: white; border-color: transparent; }
+.ui-preview .expression-switch p { margin: 7px 0 0; }
+.ui-preview .expression-pending { margin-left: 3px; color: var(--ink-soft); }
+.ui-preview .chat-expression-options { min-inline-size: 0; max-width: 100%; }
+.ui-preview .chat-expression-options .check-option > span { min-width: 0; overflow-wrap: anywhere; }
+.ui-preview .chat-expression-options small { display: block; white-space: pre-wrap; }
+.ui-preview #expression-source { resize: vertical; width: 100%; min-height: 7rem; }
+@media (max-width: 460px) {
+  .ui-preview .expression-switch nav { gap: 4px; }
+  .ui-preview .expression-switch nav > * { padding-inline: 6px; font-size: .825rem; min-height: 44px; }
+}
+
+/* ===== Stage 6: 오늘의 마음 정리 and research reference (2026-12-19) =====
+   The summary card replaces the message box while it is open. It does not stick to the bottom
+   of the screen, so the phone tab bar and the live Netlify badge do not cover it. */
+.mind-summary {
+  display: grid;
+  gap: 12px;
+  margin-top: 12px;
+}
+.mind-summary .panel-heading h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+.mind-summary-fields {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+}
+.mind-summary-fields > div {
+  display: grid;
+  grid-template-columns: minmax(7rem, 10rem) minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+}
+.mind-summary-fields dt {
+  font-weight: 600;
+  color: var(--ink);
+}
+.mind-summary-fields dd {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.mind-summary-empty,
+.mind-summary-prompt {
+  color: var(--ui-muted);
+}
+.mind-summary-prompt {
+  flex-basis: 100%;
+}
+.mind-summary-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.mind-summary-form {
+  display: grid;
+  gap: 10px;
+}
+.saved-mind-summary {
+  border-top: 1px solid var(--ui-border);
+  padding-top: 12px;
+}
+.saved-mind-summary h3,
+.research-results-heading {
+  font-size: 1rem;
+  margin: 12px 0 6px;
+}
+.research-attach {
+  display: grid;
+  gap: 6px;
+  margin-top: 10px;
+}
+@media (max-width: 760px) {
+  .mind-summary-fields > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+  .mind-summary-actions .button {
+    flex: 1 1 100%;
+  }
+}

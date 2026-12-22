@@ -1,7 +1,7 @@
-// Store policy acceptance only, scoped to the signed-in account in this browser.
+// Legacy browser preference. The real app reads only the notice dismissal, never old AI grants.
 export const AI_CONSENT_VERSION = 1;
 const options = ['text', 'photo'];
-const fields = ['noticeRead', ...options];
+
 const blank = () => ({ noticeRead: false, text: false, photo: false });
 function browserStorage() {
   try {
@@ -10,7 +10,8 @@ function browserStorage() {
     return null;
   }
 }
-export function createAiConsentStore({ storage = browserStorage() } = {}) {
+export function createAiConsentStore({ storage = browserStorage(), noticeOnly = false } = {}) {
+  const fields = noticeOnly ? ['noticeRead'] : ['noticeRead', ...options];
   let uid = null,
     cache = blank(),
     storageAvailable = Boolean(storage);
@@ -56,7 +57,7 @@ export function createAiConsentStore({ storage = browserStorage() } = {}) {
       return state();
     },
     set(field, allowed) {
-      return options.includes(field) ? save(field, allowed) : state();
+      return !noticeOnly && options.includes(field) ? save(field, allowed) : state();
     },
     markNoticeRead() {
       return save('noticeRead', true);

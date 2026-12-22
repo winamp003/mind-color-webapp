@@ -53,9 +53,11 @@ export default defineConfig(({ command, mode }) => {
                       '/.netlify/functions/admin-users',
                       '/.netlify/functions/student-start',
                       '/.netlify/functions/record-delete',
+                      '/.netlify/functions/auto-sharing',
                       '/.netlify/functions/admin-directory',
                       '/.netlify/functions/account-management',
                       '/.netlify/functions/class-management',
+                      '/.netlify/functions/class-requests',
                       '/.netlify/functions/learning-worksheets',
                     ].includes(endpoint)
                   )
@@ -92,7 +94,11 @@ export default defineConfig(({ command, mode }) => {
                                 ? await import('./netlify/functions/account-management.mjs')
                                 : endpoint === '/.netlify/functions/class-management'
                                   ? await import('./netlify/functions/class-management.mjs')
-                                  : await import('./netlify/functions/record-delete.mjs')
+                                  : endpoint === '/.netlify/functions/class-requests'
+                                    ? await import('./netlify/functions/class-requests.mjs')
+                                    : endpoint === '/.netlify/functions/auto-sharing'
+                                      ? await import('./netlify/functions/auto-sharing.mjs')
+                                      : await import('./netlify/functions/record-delete.mjs')
                     ).default;
                     const headers = new Headers();
                     for (const [key, value] of Object.entries(req.headers)) {

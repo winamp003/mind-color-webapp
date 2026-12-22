@@ -83,7 +83,7 @@ export function renderResearch(state, context = null) {
           `   </label><label class="check-option">` +
           `<input type="checkbox" id="research-consent" ${state.consent ? 'checked' : ''}>\n` +
           `    <span><strong>선택한 주제를 OpenAI로 보내는 데 동의해요.</strong>` +
-          `<small>검색에는 내가 고른 주제만 사용해요.</small></span>\n` +
+          `<small>검색에는 내가 고른 주제만 사용해요. 이번 학년도 동안 이 계정에 선택을 기억해요.</small></span>\n` +
           `   </label>` +
           `<button id="research-search" type="submit" class="button primary small" ${
             state.busy || !state.consent || !state.topic ? 'disabled' : ''
@@ -114,6 +114,27 @@ export function renderResearch(state, context = null) {
   );
 }
 
+// Stage 6: in the real conversation, verified cards can inform the AI's first question. Only the
+// research server's account-bound reference is sent; the student's words never go to search.
+function renderAttach(state, attach) {
+  if (!attach || state.status !== 'ok' || !state.sources.length) return '';
+  const note = text => `<p class="record-meta research-attach-note" role="status">${text}</p>`;
+  if (attach.used) return note('이번 대화의 AI 질문은 이 연구의 일반적 경향을 참고하고 있어요.');
+  if (attach.locked)
+    return note('대화를 시작한 뒤에는 연구 참고를 바꿀 수 없어요. 새 대화에서 연결할 수 있어요.');
+  if (attach.attached)
+    return (
+      note('AI 질문에 이 연구를 참고하도록 연결했어요. 첫 메시지를 보내면 적용돼요.') +
+      '<button type="button" class="button ghost small" data-action="research-detach">연구 참고 빼기</button>'
+    );
+  if (!state.reference)
+    return note('이 근거는 지금 AI 대화에 연결할 수 없어요. 근거를 다시 확인해 주세요.');
+  return (
+    '<div class="research-attach">' +
+    '<button type="button" class="button primary small" data-action="research-attach">이 연구를 참고해 AI 질문 받기</button>' +
+    '<small>연구 주제와 승인된 자료 번호만 대화 서버로 보내요. 연구는 내 감정을 판단하는 데 쓰지 않아요.</small></div>'
+  );
+}
 function renderActivityResearch(state, context) {
   const available = context.available === true;
   const open = available && state.open;
@@ -149,8 +170,8 @@ function renderActivityResearch(state, context) {
     `${
       open
         ? `<form id="research-search-form" aria-busy="${state.busy}">` +
-          `<p class="record-meta">연결된 연구 주제: ${esc(RESEARCH_TOPICS[context.topic] || '')}` +
-          `</p><label class="check-option">` +
+          `<p class="record-meta">연결된 연구 주제: ${esc(RESEARCH_TOPICS[context.topic] || '')}</p>` +
+          `<label class="check-option">` +
           `<input type="checkbox" id="research-consent" ${state.consent ? 'checked' : ''} ${state.busy ? 'disabled' : ''}>` +
           `<span><strong>` +
           `${
@@ -158,7 +179,9 @@ function renderActivityResearch(state, context) {
               ? '고정된 연구 주제로 로컬 참고자료 시연을 확인해요.'
               : '정해진 연구 주제만 OpenAI로 보내는 데 동의해요.'
           }` +
-          `</strong><small>선택한 색, 사진, 사진 설명, 감정과 글은 검색에 전송하지 않아요.</small></span></label>` +
+          `</strong><small>선택한 색, 사진, 사진 설명, 감정과 글은 검색에 전송하지 않아요.${
+            context.demo ? '' : ' 이번 학년도 동안 이 계정에 선택을 기억해요.'
+          }</small></span></label>` +
           `<button id="research-search" class="button primary small" type="submit" ${state.busy || !state.consent ? 'disabled' : ''}>` +
           `${context.demo ? '참고자료 시연 확인' : '연구 근거 확인'}</button>` +
           `${
@@ -173,13 +196,15 @@ function renderActivityResearch(state, context) {
               : ''
           }${
             state.status === 'ok' && state.sources.length
-              ? `<ul id="research-results" class="research-results">` +
+              ? `<h3 class="research-results-heading">연구에서 확인한 내용</h3>` +
+                `<ul id="research-results" class="research-results">` +
                 `${state.sources
                   .map(source => renderSource(source, { demo: context.demo }))
                   .join('')}` +
                 `</ul><aside class="research-expression-question"><h3>내 표현을 돌아보는 질문</h3><p>` +
                 `${esc(context.question)}</p>` +
-                `<small>앱에서 마련한 자기표현 안내예요. 논문의 인용문이나 심리 진단이 아닙니다.</small></aside>`
+                `<small>앱에서 마련한 자기표현 안내예요. 논문의 인용문이나 심리 진단이 아닙니다.</small></aside>` +
+                renderAttach(state, context.attach)
               : ''
           }`
         : ''

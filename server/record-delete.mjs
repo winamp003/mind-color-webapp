@@ -1,3 +1,6 @@
+import { FieldValue } from 'firebase-admin/firestore';
+import { isConsentActive } from '../src/consent-policy.js';
+import { activeAutoShare } from '../src/auto-sharing.js';
 import { getFirebaseAdminServices, verifyFirebaseToken } from './firebase-admin.mjs';
 import { verifyAccountAccess } from './account-access.mjs';
 
@@ -111,12 +114,77 @@ export function createRecordDeleteHandler({ verifyToken, deleteRecord }) {
   };
 }
 
+// Query only the metadata needed for deletion, never an unrelated student's
+// expressions. The same record ID can appear under more than one owner.
+async function removeInactiveCopies(db, tx, uid, recordId) {
+  const matches = await tx.get(
+    db
+      .collectionGroup('autoRecords')
+      .where('recordId', '==', recordId)
+      .select('authorUid', 'grant', 'teacherEpoch'),
+  );
+  const own = matches.docs.filter(doc => {
+    const [collection, , type, id, ...extra] = doc.ref.path.split('/');
+    return (
+      collection === 'classes' &&
+      type === 'autoRecords' &&
+      id === recordId &&
+      !extra.length &&
+      doc.data().authorUid === uid
+    );
+  });
+  if (!own.length) return;
+  const policy = (await tx.get(db.doc('studentConsents/' + uid))).data();
+  if (isConsentActive(policy, 'teacher') && policy.autoShare) {
+    const { classId, grant } = policy.autoShare;
+    const copy = own.find(
+      doc =>
+        doc.ref.path === 'classes/' + classId + '/autoRecords/' + recordId &&
+        doc.data().grant === grant,
+    );
+    if (copy) {
+      const [room, member, mirror] = (
+        await tx.getAll(
+          db.doc('classes/' + classId),
+          db.doc('classes/' + classId + '/members/' + uid),
+          db.doc('users/' + uid + '/enrollments/' + classId),
+        )
+      ).map(snapshot => snapshot.data());
+      const scope = {
+        classId,
+        teacherEpoch: room?.consentEpoch ?? 0,
+        memberSince: member?.updatedAt ?? null,
+        active:
+          !!room &&
+          (room.status ?? 'active') === 'active' &&
+          member?.role === 'student' &&
+          member.status === 'active' &&
+          mirror?.role === 'student' &&
+          mirror.status === 'active' &&
+          (mirror.classId ?? classId) === classId,
+      };
+      if (
+        copy.data().teacherEpoch === scope.teacherEpoch &&
+        activeAutoShare({ ...policy.choices, autoShare: policy.autoShare }, scope)
+      )
+        fail(409, 'WITHDRAW_REQUIRED');
+    }
+  }
+  for (const copy of own) {
+    tx.delete(copy.ref);
+    tx.set(db.doc('classes/' + copy.ref.path.split('/')[1] + '/autoFeed/status'), {
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+  }
+}
+
 export function firebaseRecordDeleteDependencies({
   servicesFactory = getFirebaseAdminServices,
 } = {}) {
   return {
     verifyToken: token => verifyFirebaseToken(token, { servicesFactory }),
     async deleteRecord({ uid, recordId }, identity) {
+      if (identity?.uid !== uid || identity.role !== 'student') fail(403, 'FORBIDDEN');
       const { db } = servicesFactory();
       const privateReference = db.doc(`privateRecords/${uid}/records/${recordId}`);
       return db.runTransaction(async transaction => {
@@ -133,6 +201,7 @@ export function firebaseRecordDeleteDependencies({
           item => item.data()?.authorUid === uid && item.data()?.active === true,
         );
         if (activeShare || activeSubmission) fail(409, 'WITHDRAW_REQUIRED');
+        await removeInactiveCopies(db, transaction, uid, recordId);
         transaction.delete(privateReference);
         return { alreadyDeleted: false };
       });

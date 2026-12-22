@@ -46,6 +46,7 @@ export function renderAdminOverview({
   counts = null,
   classes = null,
   research = true,
+  directTasks = false,
 } = {}) {
   const pendingCount = number(pending.count);
   const disabled = number(counts?.disabled);
@@ -65,7 +66,7 @@ export function renderAdminOverview({
           : pendingCount === 0
             ? '기다리는 사람이 없어요.'
             : '가입 대기 목록을 확인하고 있어요.',
-      href: '#/admin/users',
+      href: directTasks ? '#/admin/users/pending' : '#/admin/users',
       action: '승인하러 가기',
     }),
     ...(classes
@@ -83,7 +84,7 @@ export function renderAdminOverview({
                 : noTeacher > 0
                   ? '담당 교사를 배정해야 학생이 공유한 기록을 선생님이 볼 수 있어요.'
                   : '모든 운영 중 학급에 담당 교사가 있어요.',
-            href: '#/admin/classes',
+            href: directTasks && noTeacher !== 0 ? '#/admin/classes/no-teacher' : '#/admin/classes',
             action: noTeacher ? '교사 배정하기' : '학급 보기',
           }),
         ]
@@ -100,21 +101,31 @@ export function renderAdminOverview({
           : disabled > 0
             ? '로그인할 수 없는 상태예요. 필요하면 다시 사용하게 할 수 있어요.'
             : '사용 중지된 계정이 없어요.',
-      href: '#/admin/users',
+      href: directTasks ? '#/admin/users/disabled' : '#/admin/users',
       action: '확인하기',
     }),
   ].join('');
   const shortcuts = [
+    ...(directTasks && classes
+      ? [
+          [
+            '#/admin/users/unassigned',
+            'users',
+            '학급 미배정 학생 확인',
+            '승인된 학생 중 현재 소속 학급이 없는 학생을 찾아요.',
+          ],
+        ]
+      : []),
     ...(classes
       ? [
           [
-            '#/admin/classes',
+            directTasks ? '#/admin/classes/create' : '#/admin/classes',
             'plus',
             '새 학급 만들기',
             '학년도·학년·반을 정하고 담당 교사와 학생을 배정해요.',
           ],
           [
-            '#/admin/classes',
+            directTasks ? '#/admin/classes/move' : '#/admin/classes',
             'users',
             '학생을 다른 학급으로 옮기기',
             '옮기기 전에 이전 학급의 공유·제출 동의가 철회되었는지 확인해요.',

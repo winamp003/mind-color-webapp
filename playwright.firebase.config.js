@@ -23,6 +23,11 @@ export default defineConfig({
       VITE_FIREBASE_AUTH_DOMAIN: 'demo-mind-color.firebaseapp.com',
       VITE_FIREBASE_PROJECT_ID: 'demo-mind-color',
       VITE_FIREBASE_APP_ID: 'emulator-only-not-a-real-app',
+      // This Vite process is limited to the synthetic Auth and Firestore emulators.
+      VITE_ACCOUNT_MANAGEMENT_ENABLED: 'true',
+      ACCOUNT_MANAGEMENT_ENABLED: 'true',
+      VITE_CLASS_MANAGEMENT_ENABLED: 'true',
+      CLASS_MANAGEMENT_ENABLED: 'true',
       VITE_FIREBASE_USE_EMULATORS: 'true',
       VITE_FIREBASE_AUTH_EMULATOR_HOST: '127.0.0.1',
       VITE_FIREBASE_AUTH_EMULATOR_PORT: '9099',

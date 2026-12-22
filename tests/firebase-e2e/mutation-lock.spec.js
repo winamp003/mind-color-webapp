@@ -1,3 +1,4 @@
+import { studentConsentFixture } from '../fixtures/student-consent.js';
 import { test, expect } from '@playwright/test';
 import { initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
@@ -30,6 +31,7 @@ test.beforeAll(async () => {
       });
     }
     await auth.setCustomUserClaims(user.uid, { role: 'student' });
+    await db.doc('studentConsents/' + user.uid).set(studentConsentFixture());
     await db.doc('users/' + user.uid).set({
       displayName: '잠금 검증 가상 학생',
       createdAt: Timestamp.now(),
@@ -206,15 +208,16 @@ test('pending save keeps its snapshot and one write through token and storage re
     body = '저장 전 확인한 가상 초안';
   await page.locator('#journal-title').fill(title);
   await page.locator('#journal-body').fill(body);
-  await page.evaluate(async () => {
-    const helper = await import('/tests/firebase-e2e/helpers/browser-session.js');
-    await helper.setRecordNetwork(false);
-  });
   try {
-    await page.evaluate(() => {
+    await page.evaluate(async () => {
+      const helper = await import('/tests/firebase-e2e/helpers/browser-session.js');
+      // Drop the connection as the authorized write begins. A new write after
+      // the offline notification must instead be denied (separate test below).
       const form = document.querySelector('#journal-save-form');
+      const offline = helper.setRecordNetwork(false);
       form.requestSubmit();
       form.requestSubmit();
+      await offline;
     });
     await assertLocked(page);
     await tokenRerender(page, 'b');
@@ -326,4 +329,38 @@ test('an old deletion response cannot unlock a different student pending mutatio
     await oldRef.delete();
     await newRef.delete();
   }
+});
+
+test('an offline account cannot begin a new write on an unconfirmed consent snapshot', async ({
+  page,
+}) => {
+  await login(page, 'b');
+  await page.locator('.activity-card[data-activity="write"]').click();
+  const title = '오프라인 확인 ' + crypto.randomUUID();
+  await page.locator('#journal-title').fill(title);
+  await page.locator('#journal-body').fill('동의 미확인 상태에서 유지할 가상 글');
+  try {
+    await page.evaluate(async () => {
+      const helper = await import('/tests/firebase-e2e/helpers/browser-session.js');
+      await helper.setRecordNetwork(false);
+    });
+    await expect(page.getByText(/서버에서 내 선택을 확인하지 못했어요/)).toBeVisible();
+    await page.locator('#journal-save-form button[type="submit"]').click();
+    await assertUnlocked(page);
+    await expect(page.locator('#journal-title')).toHaveValue(title);
+  } finally {
+    await page.evaluate(async () => {
+      const helper = await import('/tests/firebase-e2e/helpers/browser-session.js');
+      await helper.setRecordNetwork(true);
+    });
+  }
+  await expect(page.getByText(/서버에서 내 선택을 확인하지 못했어요/)).toHaveCount(0);
+  expect(
+    (
+      await db
+        .collection('privateRecords/' + students.b.uid + '/records')
+        .where('title', '==', title)
+        .get()
+    ).empty,
+  ).toBe(true);
 });

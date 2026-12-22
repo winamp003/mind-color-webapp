@@ -1,3 +1,4 @@
+import { studentConsentFixture } from '../fixtures/student-consent.js';
 import { test, expect } from '@playwright/test';
 import { createServer } from 'node:http';
 import { createHash, createHmac } from 'node:crypto';
@@ -5,7 +6,7 @@ import { initializeApp, deleteApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 import { createChatHandler } from '../../server/chat-core.mjs';
-import { verifyFirebaseToken, consumeFirestoreQuota } from '../../server/firebase-admin.mjs';
+import { studentAiAccess } from '../../server/firebase-admin.mjs';
 import { RESEARCH_SOURCES } from '../../server/research-sources.mjs';
 import { RESEARCH_SEARCH_TERMS } from '../../server/research-search.mjs';
 import { fileSearchResponse } from '../fixtures/research.js';
@@ -160,6 +161,8 @@ async function serve(req, res) {
   }
 }
 async function token(key) {
+  if (key !== 'teacher')
+    await db.doc('studentConsents/' + users[key]).set(studentConsentFixture({ text: true }));
   const response = await originalFetch(
     'http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=emulator-only',
     {
@@ -257,8 +260,7 @@ test.beforeAll(async () => {
     chat: (await import('../../netlify/functions/chat.mjs')).default,
     'research-search': (await import('../../netlify/functions/research-search.mjs')).default,
     'chat-clock': createChatHandler({
-      verifyToken: verifyFirebaseToken,
-      consumeQuota: consumeFirestoreQuota,
+      ...studentAiAccess('text'),
       now: () => state.clock,
     }),
   };
@@ -281,6 +283,9 @@ test.beforeEach(async ({ context }) => {
   state.clock = Date.now();
   const batch = db.batch();
   for (const uid of Object.values(users)) batch.delete(db.doc('aiUsage/' + quotaId(uid)));
+  // Each browser case opts in independently. Direct HTTP cases grant text explicitly.
+  for (const uid of [users.student, users.other])
+    batch.set(db.doc('studentConsents/' + uid), studentConsentFixture());
   for (const source of RESEARCH_SOURCES) {
     const approval = approved(source);
     batch.set(db.doc(catalog + source.id), {
@@ -322,6 +327,7 @@ test.afterAll(async () => {
     for (const uid of Object.values(users)) {
       batch.delete(db.doc('aiUsage/' + quotaId(uid)));
       batch.delete(db.doc('users/' + uid));
+      batch.delete(db.doc('studentConsents/' + uid));
     }
     for (const source of RESEARCH_SOURCES) batch.delete(db.doc(catalog + source.id));
     await batch.commit();

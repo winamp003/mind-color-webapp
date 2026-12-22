@@ -3,6 +3,7 @@ import { escapeHtml as esc } from '../ui.js';
 const roleOptions = [
   ['all', '전체 역할'],
   ['student', '학생'],
+  ['unassigned-student', '학급 미배정 학생'],
   ['teacher', '교사'],
   ['admin', '관리자'],
   ['pending', '승인 대기'],
@@ -31,6 +32,26 @@ function asOfLabel(value) {
     second: '2-digit',
     hour12: false,
   }).format(new Date(value));
+}
+function approvalInfo(approval) {
+  if (!approval) return '<span class="record-meta">—</span>';
+  const status =
+    approval.state === 'approved'
+      ? '승인'
+      : approval.state === 'processing'
+        ? '승인 처리 중'
+        : '승인 확인 필요';
+  return (
+    '<span class="record-meta">' +
+    esc(roleLabels[approval.role]) +
+    ' ' +
+    status +
+    '</span><br><time class="record-meta" datetime="' +
+    esc(approval.at) +
+    '">' +
+    esc(asOfLabel(approval.at)) +
+    '</time>'
+  );
 }
 function classesOf(user) {
   const classes = Array.isArray(user.classes) ? user.classes : [];
@@ -213,7 +234,7 @@ export function renderAdminDirectory(state = {}, { manage = false, currentUid = 
                           ? `<button type="button" class="button secondary small" data-action="directory-approval" data-uid="${esc(user.uid)}">가입 승인에서 확인</button>`
                           : user.role === 'pending'
                             ? '<span class="record-meta">승인 대상 확인 필요</span>'
-                            : '<span class="record-meta">—</span>'
+                            : approvalInfo(user.approval)
                       }` +
                       `</td>` +
                       `${

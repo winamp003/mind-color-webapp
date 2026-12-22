@@ -7,6 +7,7 @@ import {
 } from './research-sources.mjs';
 import { RESEARCH_TOPICS } from '../src/research-topics.js';
 import { createApiObservation } from './api-observation.mjs';
+import { issueResearchReference } from './research-reference.mjs';
 
 export const RESEARCH_SEARCH_TERMS = Object.freeze({
   'self-understanding':
@@ -420,6 +421,21 @@ export function createResearchSearchHandler({
       if (!identity?.uid || identity.role !== 'student') throw new ChatError(403, 'FORBIDDEN');
       const topic = await readRequest(request);
       requireActive();
+      // Stage 6: verified cards come with a short-lived reference bound to this student, so the
+      // chat server can use exactly these approved claims. It is made per reply, never cached.
+      const withReference = result => {
+        if (result.status !== 'ok') return result;
+        const issued = issueResearchReference({
+          uid: identity.uid,
+          topic,
+          sources: result.sources,
+          secret: env.CHAT_SESSION_SECRET,
+          now: now(),
+        });
+        return issued
+          ? { ...result, reference: issued.reference, referenceExpiresAt: issued.expiresAt }
+          : result;
+      };
       const storeId = env.VECTOR_STORE_ID?.trim();
       if (
         env.RESEARCH_API_ENABLED !== 'true' ||
@@ -466,7 +482,7 @@ export function createResearchSearchHandler({
           cardsAvailable: true,
           cache: 'hit',
         });
-        return observedReply(200, cached.result);
+        return observedReply(200, withReference(cached.result));
       }
       cache.delete(topic);
       observation.setRag({ cache: 'miss' });
@@ -509,7 +525,7 @@ export function createResearchSearchHandler({
       if (sources.length && !request.signal.aborted && key === revisionKey(after, storeId, model)) {
         cache.set(topic, { key, result, expiresAt: now() + CACHE_TTL_MS });
       }
-      return observedReply(200, result);
+      return observedReply(200, withReference(result));
     } catch (error) {
       const code =
         error instanceof ChatError && Object.hasOwn(notices, error.code)

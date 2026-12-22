@@ -56,7 +56,7 @@ test('단일 계정 claim 등록 후 재로그인하면 프로필 문서 없이 
 }) => {
   await page.route('https://**/*', route => route.abort());
   await signIn(page);
-  await expect(page.getByRole('heading', { name: '학생 승인을 확인해 주세요' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '이용 승인을 확인해 주세요' })).toBeVisible();
   const review = await inspectAdminTarget({ auth, target });
   expect(review.adminRegistered).toBe(false);
   expect((await db.doc('users/' + target.uid).get()).exists).toBe(false);
@@ -91,7 +91,7 @@ test('토큰 갱신 실패는 미승인 역할과 구분하고 재시도할 수 
   await auth.setCustomUserClaims(target.uid, {});
   await page.route('https://**/*', route => route.abort());
   await signIn(page);
-  await expect(page.getByRole('heading', { name: '학생 승인을 확인해 주세요' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '이용 승인을 확인해 주세요' })).toBeVisible();
   const refreshEndpoint = 'http://127.0.0.1:9099/securetoken.googleapis.com/**';
   let intercepted = 0;
   await page.route(refreshEndpoint, route => {
@@ -110,5 +110,5 @@ test('토큰 갱신 실패는 미승인 역할과 구분하고 재시도할 수 
   );
   await page.unroute(refreshEndpoint);
   await page.getByRole('button', { name: '권한 다시 확인', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '학생 승인을 확인해 주세요' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '이용 승인을 확인해 주세요' })).toBeVisible();
 });

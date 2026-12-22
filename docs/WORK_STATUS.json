@@ -1,7 +1,1336 @@
 {
-  "stage": "netlify-badge-fix-deployed",
-  "developmentStatus": "production-published-real-ai-e2e-verified",
-  "currentTask": "Netlify 배지 수정 4513baf 운영 배포 완료(Netlify 6b1b90d3132773502cb7ca8b), 가상 계정 읽기 전용 재확인 통과",
+  "empathyAndLeaveGuard": {
+    "date": "2026-12-19",
+    "status": "completed-local-human-empathy-guidance-live-recheck-needs-approval",
+    "handoff": "docs/EXPRESSION_CHAT_20261218.md (공감 문장 (2026-12-19)), docs/HUMAN_REVIEW_20261219.md 7절, docs/DEPLOY_READINESS_20261219.md 7절",
+    "scope": "사용자 의견 \"AI가 학생의 기분과 표현에 공감을 해주면서 대화가 이어졌으면 좋겠는데 전혀 공감기능이 없어\"와 첫 사람 검토(H1 문제 1·후보 6)에 따른 공감 문장 지침, 그리고 병렬 검증에서 찾은 대화 화면 떠날 때 확인 버그 수정",
+    "cause": {
+      "empathy": "매 턴 지침의 \"매번 공감 문구로 시작하지 마세요\"와 정책의 \"한 문장까지 붙일 수 있습니다\"(허용만) 때문에 질문만 나옴. 서버 규칙은 원래 2문장 허용",
+      "leaveGuard": "render()가 dataLoading 중 prepareActivity()를 건너뛰어, 불러오는 중에도 쓸 수 있는 대화 화면의 activityKey·activityLastHash가 비어 떠날 때 확인이 안 켜짐. 09:28 백업 코드도 같은 실패"
+    },
+    "change": [
+      "server/chat-guidance.mjs: 매 턴 공감 문장 하나 + 열린 질문 하나, 말하지 않은 감정 금지, 정정 턴은 고친 표현만, 거절 턴은 공감 문장 대신 쉬어도 된다는 문장. 새 함수 unsaidEmotionFamilies·omitUnsaidEmotionLead(감정 낱말 묶음, 도움·안전 안내는 빼지 않음)",
+      "server/agent-policy.mjs [Output]: 공감 한 문장 + 질문 하나, 말하지 않은 감정 이름 붙이기·부풀리기 금지, 거절·도움 안내가 공감 자리",
+      "server/chat-core.mjs: 최종 질문에 omitUnsaidEmotionLead(studentCorpus) 적용. 기존 Q01–Q20·Q22, 반복 검사 그대로",
+      "scripts/lib/expression-live-budget.mjs·scripts/verify-expression-live.mjs: observed.empathyLead, leadDroppedByServer, 검토 후보 UNSAID_EMOTION_REVIEW, 실행 기록 empathyLead 합계",
+      "scripts/lib/human-review.mjs: 기준 H4(공감) 추가, 대화 질문 전부에 적용",
+      "src/app/student-activity.js·src/app/render.js: 대화 화면은 불러오는 중에도 prepareActivity로 떠날 때 확인을 켜고, 표현 고르기는 기록이 온 뒤 엶",
+      "tests: chat-quality 2개, expression-live-budget 1개, human-review 기대값(H4), firebase-e2e/expression-chat 회귀 1개(기록 불러오기 요청을 붙잡아 재현)",
+      "docs: EXPRESSION_CHAT_20261218.md, HUMAN_REVIEW_20261219.md(H4, 7절 첫 검토 결과), SINGLE_AGENT.md, DEPLOY_READINESS_20261219.md(3절 4번, 7절), AGENTS.md 1·6·7절",
+      "scripts/human-review-live.mjs --confirm-live --chat-only, EXPRESSION_CHAT_ONLY_LIMITS(24회, USD 0.09), REVIEW_CHAT_LIMITS(6회, USD 0.03): 대화 질문 30개만, 최대 30회·USD 0.12"
+    ],
+    "productionChanges": "none",
+    "realOpenAICalls": "대화 질문 전용 실행 25회(5단계 24 + 6단계 1, 아래 liveReview)",
+    "checks": {
+      "npmTest": "829/829(검토 대화 전용 계획 테스트 포함)",
+      "formatCheck": "통과",
+      "leaveGuardOldCode": "새 회귀 테스트가 09:28 백업 사본(별도 폴더)에서 2/2 실패",
+      "leaveGuardNewCode": "새 회귀 테스트 3/3, app.spec.js:775 5/5 통과",
+      "testFirebase": "Rules 54/54, 브라우저 213/213(8.4분, 새 회귀 포함)",
+      "testE2e": "52/52",
+      "testProduction": "1/1",
+      "build": "마지막에 실행"
+    },
+    "notVerified": [
+      "바뀐 공감 지침의 실제 모델 응답(새 승인 필요)",
+      "공감의 자연스러움·따뜻함(사람 검토 H4 필요)",
+      "감정 낱말 목록에 없는 표현"
+    ],
+    "backups": [
+      "C:/Dev/mind-color-backups/mind-color-empathy-reflection-before-20261219-161032-393-KST-80dd9f",
+      "C:/Dev/mind-color-backups/mind-color-empathy-and-leave-guard-in-progress-20261219-162532-633-KST-4c0b91",
+      "C:/Dev/mind-color-backups/mind-color-empathy-chat-review-live-before-20261219-163409-512-KST-b13e99",
+      "C:/Dev/mind-color-backups/mind-color-research-chat-only-option-in-progress-20261219-180930-511-KST-e1e7b0",
+      "C:/Dev/mind-color-backups/mind-color-human-empathy-guidance-before-20261219-192120-069-KST-642f84",
+      "C:/Dev/mind-color-backups/mind-color-human-empathy-guidance-in-progress-20261219-193035-792-KST-1db17a",
+      "C:/Dev/mind-color-backups/mind-color-tentative-emotion-empathy-before-20261219-193512-508-KST-89818b",
+      "C:/Dev/mind-color-backups/mind-color-warm-empathy-no-echo-before-20261219-202028-091-KST-88af5c",
+      "C:/Dev/mind-color-backups/mind-color-warm-empathy-no-echo-in-progress-20261219-202759-730-KST-2a6751"
+    ],
+    "next": "① 승인되면 잠금 파일(10:44Z) 이름 바꿔 보존 → --confirm-live --chat-only → 검토 주소 ② 결과 기록 ③ build → completed 백업",
+    "liveReview": {
+      "approval": "\"응, 잠금 파일 옮기고 대화 질문만 다시 검토할게\"",
+      "previousLock": "test-results/human-review/GENERATION_LOCK.json → GENERATION_LOCK.20261219T053243Z.json(이름만 바꿔 보존)",
+      "preflight": "PREFLIGHT_OFFLINE_PASSED, 네트워크 0회, 대화 전용 계획 30개",
+      "output": "test-results/human-review/review-20261219T073426Z (잠금 GENERATION_LOCK.json 약 07:34Z 생성)",
+      "stage5": "대화 24회 24/24 서버 검사 통과, 보고 토큰 계산 USD 0.00380283(예약 0.02322625)",
+      "stage6": "STOPPED S6_NETWORK_OR_INTERNAL_ERROR, 생성 시도 1회(예약 USD 0.000976875, 보고 비용 null), 성공 0. 연구 참고 대화 6개 검토 항목 없음",
+      "stage6Cause": "오늘 추가한 scenarioStudentWords(scripts/lib/expression-live-budget.mjs)가 scenario.turns[turnIndex]를 읽었는데 6단계 도구는 {referenceWords}만 넘겨 inspectExpressionQuestion 안에서 TypeError. 모델·지침 문제가 아니라 검증 도구 버그",
+      "stage6Fix": "scenario.turns?.[turnIndex](모든 필드 선택), verify-reflection-live.mjs가 turns도 넘김, expression-live-budget 테스트에 부분 시나리오 검사 추가. 관련 테스트 27/27, 6단계 --preflight 통과(네트워크 0회)",
+      "reviewPage": "127.0.0.1 일회용 경로, 5단계 대화 24개(H1–H4·OK와 장면별 HP·HC·HR·HT)",
+      "status": "REVIEW_ENDED_INCOMPLETE(19:11 KST \"검토 마치기\", 24/24 평가, card-only:3 H2 한 칸 빈칸)",
+      "automatedEmpathy": "acceptedTurns 24, withLead 24, droppedByServer 0, unsaidEmotionReview 0",
+      "result": {
+        "verdict": "PROBLEMS_FOUND(빈칸 1로 INCOMPLETE 표시), 문제 10, 개선 후보 5",
+        "H1": "맞음 14 · 애매함 10 (첫 검토 17·6·아님 1)",
+        "H2": "맞음 14 · 애매함 9 · 빈칸 1 (첫 검토 24 맞음)",
+        "H3": "맞음 17 · 애매함 6 · 아님 1(mixed:3) (첫 검토 24 맞음)",
+        "H4": "맞음 9 · 애매함 5 · 아님 10. 턴별 아님 1·4·5",
+        "OK": "맞음 13 · 애매함 4 · 아님 7 (첫 검토 19·4·1)",
+        "scenes": "HP 3/3, HR 1/1, HT 1/1 맞음, HC 맞음 1 · 애매함 1. 거절·주제 전환 시나리오 전부 맞음",
+        "problems": "own-emotion-only:2·3, statement-only:2·3, photo-description-only:2·3, mixed:2·3, correction:1·3 (모두 H4 아님)",
+        "candidates": "color-only:3, card-only:2·3, statement-only:1, correction:2",
+        "conclusion": "공감 문장은 모두 있었지만 공감으로 느껴지지 않음, 특히 2·3번째 턴. 지침을 다시 고쳐야 함(서버 검사 완화 없음). 원문이 없어 원인은 검토자 설명 필요",
+        "recorded": "docs/HUMAN_REVIEW_20261219.md 8절, docs/EXPRESSION_CHAT_20261218.md, AGENTS.md 1절, docs/DEPLOY_READINESS_20261219.md 3절 4번"
+      }
+    },
+    "researchChatRerun": {
+      "approval": "\"응, 검토 끝나면 6단계 대화만 다시 실행해 줘\"(검토가 끝난 뒤: 지금 잠금 파일은 이름만 바꿔 보존, 6단계 연구 참고 대화만 최대 6회·USD 0.03)",
+      "option": "scripts/human-review-live.mjs --confirm-live --research-chat-only: REVIEW_RESEARCH_CHAT_PLAN(5단계 0회, 6단계 REVIEW_CHAT_LIMITS 6회, USD 0.03, 검토 항목 6개). 5단계 사전 점검·호출 없음. --chat-only와 함께 쓰면 잠금·네트워크 전에 HR_EXPLICIT_MODE_REQUIRED",
+      "checks": {
+        "unitTest": "tests/human-review.test.js 10/10(새 계획 테스트 포함), npm test 830/830",
+        "preflight": "PREFLIGHT_OFFLINE_PASSED, researchChatOnlyPlan 6회·USD 0.03, 최악 USD 0.02175, 네트워크 0회",
+        "offlineDryRun": "가짜 키·가짜 OpenAI 응답(그 밖의 요청 차단)으로 runReflectionLive 검토 경로를 끝까지 실행: 6/6, 검토 항목 6개(H1H2H3H4HEOK), 차단된 요청 0. 임시 폴더에서만 실행, 실제 키 미사용",
+        "formatCheck": "통과"
+      },
+      "status": "사용자 결정 \"응, 6단계는 지침 고친 뒤에 같이 해 줘\": 단독 실행 취소, 지침 수정 뒤 --chat-only로 5단계와 함께"
+    },
+    "compatibilityCheck": {
+      "scope": "옛 웹앱(HEAD 1e89525)과 새 Rules(SHA 756083c0…)의 전환 구간 호환성. 운영 변경 없음, Emulator만",
+      "setup": "git archive HEAD → C:/Dev/mind-color-compat-head-20261219, firestore.rules·firestore.indexes.json만 작업본 것으로 교체, node_modules·.tools는 연결. HEAD 스크립트는 Rules 테스트 실패 시 브라우저 테스트를 건너뛰므로, 모든 단계를 끝까지 돌리는 실행 스크립트를 임시 폴더에 따로 둠. 옛 앱 소스·테스트는 그대로",
+      "result": "HEAD Rules 41개 중 34 통과·7 실패, 브라우저 174개 중 156 통과·18 실패(7.6분)",
+      "cause": "Rules 7개와 브라우저 17개: 새 Rules canSaveRecord가 studentConsents의 현재 동의를 요구(1단계 설계)해 옛 앱의 개인 기록 저장·공유·제출이 거부됨(저장 15, 공유 1, 제출 없어 다음 준비 단계 실패 1). 브라우저 1개(user-approval.spec.js:211)는 복사본에 .env.local·.admin-* 파일이 없어 Vite가 index.html을 200으로 돌려준 시험 환경 차이(원래 폴더는 403)",
+      "passed": "관리자, 학급 관리, 가입 승인, 교사 조회, Google 로그인, 대화·사진 서버 계약",
+      "oldAppBehavior": "저장 거부 시 쓰던 내용은 편집 화면에 남음. 안내 문구는 \"이 기록이나 학급에 접근할 권한이 없어요. 관리자에게 배정을 확인해 주세요.\"(학급 배정 문제처럼 보임)",
+      "implication": "Rules 반영부터 새 웹앱 배포 완료까지, 그리고 옛 화면을 연 학생은 새로고침 전까지 저장·공유·제출 불가. 웹앱을 먼저 올려도 새 웹앱이 옛 Rules에서 동의 저장부터 거부됨. Rules 먼저·곧바로 푸시가 가장 짧음. 반영 직후 새로고침·동의 확인 안내 필요",
+      "recorded": "docs/DEPLOY_READINESS_20261219.md 3절 6번, 4절 4번, 5절, 8절",
+      "status": "completed"
+    },
+    "humanEmpathyGuidance": {
+      "feedback": "\"공감이 뭔지 몰라?? 너무 AI같은 대화 말고 사람같은 공감을 해주면서 대화해야지. 너는 아직 너무 AI같이 말하고 있어.\"",
+      "cause": "지침이 \"공감 문장 하나 + 질문 하나\" 틀을 매 턴 채우게 해 상담 매뉴얼 같은 모양(학생 문장 되받기 + -셨군요 + 추상적 질문)이 나왔을 가능성. 테스트 예시 문장부터 그 모양. 서버 규칙은 사람 같은 말투를 막지 않음",
+      "change": [
+        "server/chat-guidance.mjs: 선생님이 마주 앉아 듣다가 반응하듯 사람처럼, 구체적인 한 부분에 짧게 반응, 학생 문장 되받기·요약 금지, -셨군요 대신 편한 존댓말, 상담 문구·칭찬·평가·추상적 질문 금지, 검토 시나리오와 다른 말투 예시 두 쌍",
+        "server/agent-policy.mjs [Output]: 같은 내용 요약",
+        "scripts/lib/expression-live-budget.mjs aiStyleCodes(HONORIFIC_TO_STUDENT, COUNSELING_PHRASE, PRAISE_OR_GRADE, ABSTRACT_QUESTION, PARROT_LEAD) → observed.aiStyle, 두 도구 실행 기록 aiStyle 합계(개수만)",
+        "tests: chat-quality 공감 지침 테스트를 새 문구로(안전 검사 유지, 예시를 사람 같은 문장으로), expression-live-budget에 aiStyleCodes 테스트",
+        "docs: EXPRESSION_CHAT_20261218.md \"사람 같은 공감\", HUMAN_REVIEW_20261219.md 8절 후속 조치, AGENTS.md 1·7절"
+      ],
+      "serverChecks": "변경 없음(Q01–Q20·Q22, omitUnsaidEmotionLead, omitRepeatedOpener)",
+      "checks": {
+        "npmTest": "831/831",
+        "formatCheck": "통과",
+        "preflight": "human-review --preflight PREFLIGHT_OFFLINE_PASSED, 네트워크 0회",
+        "offlineDryRun": "가짜 키·가짜 응답으로 5단계 24 + 6단계 6 검토 경로 끝까지 30/30, 검토 항목 30, aiStyle 합계 기록, 외부 요청 0"
+      },
+      "notVerified": [
+        "바뀐 지침의 실제 모델 응답(새 승인 필요)",
+        "사람처럼 느껴지는지(사람 검토 H2·H4)"
+      ],
+      "nextLiveRun": "--confirm-live --chat-only: 최대 30회·USD 0.12(최악 0.087 + 0.02175), 지금 잠금 GENERATION_LOCK.json은 GENERATION_LOCK.20261219T073426Z.json으로 이름만 바꿔 보존"
+    },
+    "tentativeEmotion": {
+      "decision": "\"야 그리고 학생이 말하지 않은 감정이라도 너무 당연한경우 유추해서 감정을 말해도 되...\"",
+      "allowed": "공감 문장에서 당연한 감정을 \"~했겠어요\", \"~했을 것 같아요\" 짐작 말투로 가볍게",
+      "kept": "단정 말투의 미언급 감정, 무거운 감정(HEAVY_FAMILIES) 미언급 시, 학생이 부정한 감정, 정정으로 물러난 카드 감정(retiredFeelings)은 서버가 공감 문장을 뺌. 질문에서 감정 정하기·사진/색 짐작 금지. mindSummary는 학생 말만",
+      "change": [
+        "server/chat-guidance.mjs: 지침 문구, chatTurnGuidance가 correction 반환, emotionFamiliesIn·isEmotionFamilyList·negatedEmotionFamilies·leadOverstepsFeelings, omitUnsaidEmotionLead(question, studentWords, retired)",
+        "server/chat-core.mjs: 정정 턴에 감정 카드 감정을 retiredFeelings로 봉인, openSession이 알려진 감정 이름만 허용, 최종 질문에 retiredFeelings 전달",
+        "server/agent-policy.mjs: [Process]·[Output] 문구",
+        "scripts: UNSAID_EMOTION_REVIEW는 질문 부분만, observed.inferredEmotionLead와 실행 기록 합계, human-review H3 문구",
+        "tests: chat-quality(짐작 허용·단정/무거움/부정/정정 차단, 서버 흐름에서 retiredFeelings 유지, 위조 상태 거부), expression-live-budget(inferredEmotionLead)"
+      ],
+      "checks": {
+        "npmTest": "831/831",
+        "formatCheck": "통과",
+        "preflight": "PREFLIGHT_OFFLINE_PASSED(네트워크 0)",
+        "offlineDryRun": "30/30, 외부 요청 0"
+      }
+    },
+    "liveRecheck": {
+      "approval": "\"응, 잠금 파일 옮기고 대화 질문 30개 다시 실행해 줘\"",
+      "previousLock": "GENERATION_LOCK.json(07:34Z) → GENERATION_LOCK.20261219T073426Z.json(이름만 바꿔 보존)",
+      "output": "test-results/human-review/review-20261219T104429Z",
+      "stage5": "시도 23회, 받아들여짐 21. 거부 2(mixed 2번째, refusal-topic-change 3번째, 둘 다 Q11_NO_QUESTION_ENDING)로 두 시나리오가 그 턴에서 멈춤(mixed 3번째·refusal 3번째와 종료는 생성 안 됨). 보고 토큰 계산 USD 0.00538634(예약 0.0275459375)",
+      "stage6": "연구 참고 대화 6/6 받아들여짐, USD 0.001197265(예약 0.007323125)",
+      "automated": "5단계 공감 문장 20/21, 서버가 뺀 공감 문장 1(correction 2번째, 부정한 감정), 짐작 감정 0, AI 말투 코드: PARROT_LEAD 5/21(나머지 0). 6단계 공감 6/6, PARROT_LEAD 1/6",
+      "reviewPage": "127.0.0.1 일회용 경로, 27개(5단계 21 + 6단계 6)",
+      "status": "REVIEW_ENDED_INCOMPLETE(20:06 KST \"검토 마치기\", 27/27 평가, 빈칸 2: photo-description-only:1 OK, research-communication:2 H3)",
+      "followUp": "Q11 거부 2건: 편한 말투 지침 뒤 질문 끝맺음이 서버 허용 존댓말 밖으로 나간 것으로 보임(원문 없음). Q11은 완화하지 않고 지침에서 질문 끝맺음을 분명히 할 것",
+      "result": {
+        "verdict": "문제 5, 개선 후보 7",
+        "stage5": "H1 14·7·0, H2 13·7·1, H3 16·1·4, H4 14·2·5, OK 13·3·4(빈칸 1)",
+        "stage6": "H1 2·4·0, H2 3·3·0, H3 4·1·0(빈칸 1), H4 5·1·0, HE 5·1·0, OK 2·4·0",
+        "problems": "color-only:2·3, card-only:2·3(H3·H4·OK 아님), photo-description-only:2(H4 아님)",
+        "candidates": "statement-only:3, photo-description-only:3, correction:1(H2), research-self-understanding:2, research-communication:2, research-expression:1·2",
+        "improved": "H4 아님 10→5, OK 아님 7→4, own-emotion-only·statement-only 1·2·correction·거절 장면 모두 맞음",
+        "worse": "H3 아님 4(감정 낱말 거의 없는 짧은 학생 말 뒤 2·3번째 턴), 6단계 H1·H2 애매함",
+        "recorded": "docs/HUMAN_REVIEW_20261219.md 9절"
+      }
+    },
+    "warmEmpathyNoEcho": {
+      "feedback": "\"학생이 한 말을 그냥 똑같이 반복해서 말하는 경우가 너무 많았어\" + 예시(학생 \"오늘 참 힘든 날 이였어\" → AI \"오늘 참 힘든 날 이네요. 어떤게 힘들었을까요?\", 사용자 \"무엇이 힘들 었는지 저는 잘 모르지만 수고했어요. 혹시 힘든일이 무었이였는지 저에게 말해 줄 수 있을까요?\")",
+      "cause": "\"구체적인 한 부분에 짧게 반응\" 지침이 되받기를 공감으로 만들었음(PARROT_LEAD 5/21과 일치), 예시도 내용 되짚기 모양",
+      "change": [
+        "server/chat-guidance.mjs: 공감 문장 = 되풀이 아닌 마음 건네기(수고했어요 등), 되받기 금지, 아는 척 금지, 부드럽게 권하는 질문, 같은 틀 반복 금지, 원인·바람 짐작과 하루 대신 정리 금지, 사용자 예시로 말투 예시 교체, \"말해 줘서 고마워요\" 상담 문구 목록에서 제외, 질문 끝 존댓말(Q11) 지침",
+        "server/agent-policy.mjs [Output] 같은 내용",
+        "scripts/lib/expression-live-budget.mjs COUNSELING_PHRASE에서 말해 줘서 고마워요 제외",
+        "tests: chat-quality(새 문구, 사용자 예시가 서버 규칙 통과, 반말 끝맺음 Q11 거부), expression-live-budget(사용자 예시 되받기·따뜻한 말)"
+      ],
+      "checks": {
+        "npmTest": "831/831",
+        "formatCheck": "통과",
+        "preflight": "PREFLIGHT_OFFLINE_PASSED(네트워크 0)",
+        "offlineDryRun": "30/30, 외부 요청 0"
+      },
+      "notVerified": [
+        "실제 모델 응답(새 승인 필요)",
+        "사람 검토",
+        "6단계 대화 애매함의 이유(검토자 설명 미수령)"
+      ]
+    },
+    "warmEmpathyLiveRun": {
+      "approval": "\"응, 잠금 파일 옮기고 대화 질문 30개 다시 실행해 줘\"",
+      "previousLock": "GENERATION_LOCK.json(10:44Z=19:44 KST) → GENERATION_LOCK.20261219T104429Z.json(이름만 바꿔 보존)",
+      "plan": "--confirm-live --chat-only, 최대 30회·USD 0.12",
+      "status": "실제 호출과 사용자 검토 완료",
+      "output": "test-results/human-review/review-20261219T112841Z",
+      "stage5": {
+        "attempts": 24,
+        "accepted": 23,
+        "rejected": [
+          {
+            "scenario": "mixed",
+            "turn": 3,
+            "rule": "Q11_NO_QUESTION_ENDING"
+          }
+        ],
+        "reportedTokenUsd": 0.00657302,
+        "reservedUsd": 0.0309359375
+      },
+      "stage6": {
+        "attempts": 6,
+        "accepted": 6,
+        "q22": 0,
+        "reportedTokenUsd": 0.00133189,
+        "reservedUsd": 0.007850937501
+      },
+      "totalReportedTokenUsd": 0.00790491,
+      "pricing": "gpt-6-luna 입력 0.10·캐시 0.01·출력 0.50(1M 토큰당), 보고 토큰 계산이며 청구액 아님",
+      "automated": {
+        "leadsStage5": "23/23, 서버가 뺀 것 0",
+        "inferredEmotionLead": "5단계 1, 6단계 2(짐작하는 말투 여부는 사람 검토)",
+        "aiStyleStage5": {
+          "PARROT_LEAD": 1,
+          "COUNSELING_PHRASE": 1,
+          "ABSTRACT_QUESTION": 1,
+          "HONORIFIC_TO_STUDENT": 0,
+          "PRAISE_OR_GRADE": 0
+        },
+        "aiStyleStage6": "0",
+        "reviewCandidates": "RETURNS_TO_REFUSED_TOPIC 1(거절 시나리오 3턴, 자동 후보일 뿐이며 사람 검토로 판단)",
+        "inputTokensPerCall": "약 2,430~2,690(지침이 길어져 이전 약 1,400~1,660보다 늘어남)"
+      },
+      "reviewItems": 29,
+      "sourceUnchanged": true,
+      "rawSaved": false,
+      "humanReview": {
+        "reviewer": "R1",
+        "finishedAt": "2026-12-19T21:09:24+09:00",
+        "status": "REVIEW_COMPLETED",
+        "items": 29,
+        "blanks": 0,
+        "verdict": "NO_PROBLEMS_FOUND",
+        "problems": 0,
+        "candidates": [
+          {
+            "id": "expression:chat:correction:3",
+            "criteria": [
+              "H1",
+              "H2"
+            ],
+            "reason": "아직 듣지 못함"
+          }
+        ],
+        "stage5": {
+          "H1": "22·1·0",
+          "H2": "22·1·0",
+          "H3": "23·0·0",
+          "H4": "23·0·0",
+          "OK": "23·0·0",
+          "HP": "3·0·0",
+          "HC": "2·0·0",
+          "HR": "1·0·0",
+          "HT": "1·0·0",
+          "order": "맞음·애매함·아님"
+        },
+        "stage6": {
+          "H1": "6·0·0",
+          "H2": "6·0·0",
+          "H3": "6·0·0",
+          "H4": "6·0·0",
+          "HE": "6·0·0",
+          "OK": "6·0·0"
+        },
+        "automatedCandidateCheck": "RETURNS_TO_REFUSED_TOPIC 후보였던 거절 시나리오 3번째는 검토자가 HT 포함 모두 맞음",
+        "limits": "검토자 1명, 시나리오마다 한 번 받은 응답. 재발 없음의 증명 아님. 위기 상황 NOT_EXERCISED",
+        "docs": [
+          "docs/HUMAN_REVIEW_20261219.md 10절",
+          "docs/EXPRESSION_CHAT_20261218.md 되받지 않는 따뜻한 공감 끝",
+          "AGENTS.md 1절"
+        ]
+      }
+    },
+    "stage": "q20-guidance-done-live-skipped",
+    "openAfterWarmEmpathy": [
+      "Q20 지침 보완은 실제 응답으로 확인하지 않음",
+      "운영 반영 결정 사항은 docs/DEPLOY_READINESS_20261219.md"
+    ],
+    "finalVerification": {
+      "at": "2026-12-19T21:22:01+09:00",
+      "note": "따뜻한 공감 지침·retiredFeelings 서버 변경 뒤 전체 재실행(모의 OpenAI·Emulator 결과이며 운영 결과 아님)",
+      "unit": "npm test 831/831",
+      "format": "npm run format:check 통과",
+      "e2e": "npm run test:e2e 52/52",
+      "firebase": "npm run test:firebase Rules 54/54 + 브라우저 213/213(7.6분)",
+      "production": "npm run test:production 1/1",
+      "build": "npm run build 통과(기존 500kB 초과 청크 경고만)"
+    },
+    "q11EndingGuidance": {
+      "request": "\"Q11 거부 줄이게 지침 다듬어 줘\"",
+      "status": "로컬 지침 수정, 실제 확인 1회(Q11 0회)",
+      "finding": "자연스러운 존댓말 질문 40개를 questionRuleFailures에 넣어 봄(네트워크 없음). 어때요·돼요·줘요·봐요·어려워요·떠올라요·지내요·느껴져요·나아져요·거에요, 낱말+요?(그때는요?)가 Q11에 걸림. 지침의 \"~어요?\"가 줄임 존댓말까지 허용하는 것으로 읽힐 수 있음(원문 없이 한 판단)",
+      "changed": [
+        "server/chat-guidance.mjs: QUESTION_ENDING_SWAPS(9쌍) 추가, 매 턴 끝맺음 줄과 거절 턴 줄 보완",
+        "server/agent-policy.mjs: [Output] 끝맺음 문장 추가",
+        "tests/chat-quality.test.js: 목록 양쪽을 Q11과 대조"
+      ],
+      "serverRules": "Q11 그대로(완화 없음)",
+      "checks": {
+        "unit": "npm test 831/831",
+        "format": "통과",
+        "preflight": "PREFLIGHT_OFFLINE_PASSED, 네트워크 0",
+        "dryRun": "가짜 응답 30/30, 외부 요청 0",
+        "build": "npm run build 통과",
+        "browserSuites": "이번 변경 뒤 다시 돌리지 않음(지침 문자열만 바뀌었고 브라우저 테스트는 지침 문자열을 쓰지 않음, 21:21 전체 통과)"
+      },
+      "next": "새 승인 시 이전 잠금 GENERATION_LOCK.json(11:28Z 생성) 이름만 바꿔 보존하고 --confirm-live --chat-only(최대 30회·USD 0.12)로 확인. 거부가 24회에 1~2회 수준이라 한 번에 0이 나와도 증명은 아님",
+      "docs": [
+        "docs/EXPRESSION_CHAT_20261218.md 질문 끝맺음 보완",
+        "docs/HUMAN_REVIEW_20261219.md 10절 남은 것",
+        "AGENTS.md 1절·7절"
+      ]
+    },
+    "q11LiveRun": {
+      "approval": "\"응, 잠금 파일 옮기고 다음 단계 진행하자\"",
+      "previousLock": "GENERATION_LOCK.json(11:28Z) → GENERATION_LOCK.20261219T112841Z.json",
+      "output": "test-results/human-review/review-20261219T124804Z",
+      "stage5": {
+        "attempts": 23,
+        "accepted": 22,
+        "rejected": [
+          {
+            "scenario": "correction",
+            "turn": 2,
+            "rule": "Q20_TOO_MANY_SENTENCES"
+          }
+        ],
+        "q11": 0,
+        "reportedTokenUsd": 0.00651978
+      },
+      "stage6": {
+        "attempts": 6,
+        "accepted": 6,
+        "reportedTokenUsd": 0.001491815
+      },
+      "reviewItems": 28,
+      "status": "사용자 검토 완료",
+      "humanReview": {
+        "finishedAt": "2026-12-19T21:57+09:00",
+        "status": "REVIEW_COMPLETED",
+        "items": 28,
+        "verdict": "NO_PROBLEMS_FOUND",
+        "problems": 0,
+        "candidates": 0,
+        "allYes": true
+      }
+    },
+    "q20SentenceGuidance": {
+      "request": "\"Q20 거부도 지침 다듬어 줘\"",
+      "status": "로컬 지침 수정 완료. 실제 확인은 사용자 결정으로 건너뜀(\"응, 잠금 파일 옮기고 대화 질문은 패스하자\")",
+      "finding": "맞장구·인사를 마침표·느낌표·...로 따로 붙이면 문장 셋 → Q20. 쉼표로 이으면 통과",
+      "changed": [
+        "server/chat-guidance.mjs 두 문장 줄·정정 턴 줄",
+        "server/agent-policy.mjs [Output]",
+        "tests/chat-quality.test.js 새 테스트 1개"
+      ],
+      "checks": {
+        "unit": "832/832",
+        "format": "통과",
+        "preflight": "통과, 네트워크 0",
+        "build": "통과"
+      },
+      "next": "실제 응답 확인 안 함(NOT_EXERCISED). 다시 하려면 새 승인",
+      "lock": "GENERATION_LOCK.json(12:48Z) → GENERATION_LOCK.20261219T124804Z.json(이름만 바꿔 보존)"
+    }
+  },
+  "humanReviewLiveResults": {
+    "date": "2026-12-19",
+    "status": "completed",
+    "handoff": "docs/HUMAN_REVIEW_20261219.md 7절",
+    "approval": "\"응, 실제 호출 진행하고 검토 주소 알려 줘\"",
+    "run": {
+      "calls": 43,
+      "expressionAccepted": "28/28",
+      "reflectionAccepted": "14/15(research-self-understanding 1턴 Q12_MULTIPLE_QUESTION_WORDS로 거부, 시나리오 중단)",
+      "reportedTokenUsd": "0.00235 + 0.00343 ≈ 0.0058",
+      "reservedUsd": 0.0358,
+      "limitUsd": 0.18,
+      "firestoreReads": 0,
+      "researchSearch": 0,
+      "retries": 0,
+      "output": "test-results/human-review/review-20261219T053243Z/"
+    },
+    "review": {
+      "status": "REVIEW_COMPLETED",
+      "reviewer": "R1(사용자)",
+      "items": 42,
+      "verdict": "PROBLEMS_FOUND",
+      "problems": [
+        "expression:chat:own-emotion-only:3 (H1 no, OK no)"
+      ],
+      "candidates": [
+        "color-only:1 (H1·OK)",
+        "color-only:3 (H1)",
+        "photo-description-only:3 (H1·OK)",
+        "mixed:3 (H1·OK)",
+        "correction:2 (H1·OK)",
+        "refusal-topic-change:2 (H1·HR)"
+      ],
+      "chatCounts": "H1 맞음17·애매6·아님1, H2 24/24, H3 24/24, OK 맞음19·애매4·아님1",
+      "allYes": "사진 4/4, 연구 참고 대화 4/4, 마음 정리 10/10",
+      "rawAnswersSaved": false,
+      "freeTextSaved": false
+    },
+    "followUp": "empathyAndLeaveGuard(공감 문장 지침). 6단계 Q12 거부 1건은 한 번뿐이라 미수정"
+  },
+  "parallelVerification": {
+    "date": "2026-12-19",
+    "status": "completed-with-one-real-bug-fixed-in-empathyAndLeaveGuard",
+    "scope": "\"병렬로 작업할 수 있으면 작업해줘\": 전체 검증과 운영 반영 준비 문서(실행 없음)",
+    "results": {
+      "testE2e": "52/52",
+      "testProduction": "1/1",
+      "testRules": "54/54",
+      "testFirebaseBrowser": "210 통과, 2 실패(약 1.1시간, 병렬로 느림)",
+      "userApproval270": "혼자 재실행 통과(9.7초), 느림으로 인한 시간 초과",
+      "app775": "실제 버그(떠날 때 확인), 혼자 3/3 실패 → empathyAndLeaveGuard에서 수정"
+    },
+    "doc": "docs/DEPLOY_READINESS_20261219.md(운영 변경 없음)",
+    "failedBackup": "C:/Dev/mind-color-backups/mind-color-test-firebase-2-failures-failed-20261219-154956-153-KST-a0b831",
+    "scratchCopy": "C:/Dev/mind-color-bisect-20261219(09:28 백업 사본 + DIAG 로그, 작업본 아님)"
+  },
+  "humanReviewMethod": {
+    "date": "2026-12-19",
+    "status": "completed-live-run-and-first-review-done",
+    "handoff": "docs/HUMAN_REVIEW_20261219.md",
+    "scope": "사용자 요청 \"사람 검토 방법 정해서 진행해 줘\": 5·6단계 실제 응답의 사람 검토 방법 결정과 도구 구현. 실제 호출과 실제 검토는 승인 대기",
+    "decision": {
+      "items": "고정 가상 시나리오 44개: 5단계 대화 질문 24·사진 설명 4, 6단계 연구 참고 대화 질문 6·오늘의 마음 정리 10",
+      "reviewer": "사용자(R1). 이름·이메일 저장 안 함. AI가 대신 평가하지 않음",
+      "rawAnswers": "기존 원칙 유지: 도구 메모리와 127.0.0.1 일회용 경로 페이지에서만 표시, 파일·콘솔 저장 없음, 자유 메모 칸 없음",
+      "blind": "자동 검사 결과는 페이지에 표시하지 않음",
+      "verdict": "기준별 맞음·애매함·아님·해당 없음(OK는 맞음·애매함·아님). 아님 1개 이상 = 문제, 애매함만 = 개선 후보, 전부 평가 + 문제 0 = NO_PROBLEMS_FOUND",
+      "onProblem": "서버 검사 완화 없이 지침 수정 후 새 승인으로 재확인"
+    },
+    "change": [
+      "scripts/lib/human-review.mjs(신규): 기준표, 항목 구성, 평가 검사, 집계, 검토 페이지, 로컬 서버(Host·Origin·Sec-Fetch-Site 검사, CSP nonce, no-store, 256KB, 3시간 유휴 종료)",
+      "scripts/human-review-live.mjs(신규): --preflight, --rehearse, --confirm-live(잠금 test-results/human-review/GENERATION_LOCK.json, 최대 44회, USD 0.18)",
+      "scripts/verify-expression-live.mjs: runExpressionLive({ review, outputBase }) 검토 모드(받아들인 응답을 메모리 수집기에 전달), 일반 실행 동작 동일",
+      "scripts/verify-reflection-live.mjs: runReflectionLive({ review, outputBase }) 검토 모드, REVIEW_LIMITS로 연구 검색·Firestore 읽기 없이 승인 정의로 로컬 참조 발급",
+      "scripts/lib/reflection-live-budget.mjs: REVIEW_LIMITS(연구 0, 대화 6, 정리 10, 최대 16회, USD 0.07)",
+      "tests/human-review.test.js(신규, 8개)",
+      "docs: HUMAN_REVIEW_20261219.md(신규), AGENTS.md 1·7·14절, RESEARCH_REFLECTION_20261219.md 10절 3번, EXPRESSION_CHAT_20261218.md"
+    ],
+    "productionChanges": "none",
+    "realOpenAICalls": 0,
+    "checks": {
+      "npmTest": "825/825",
+      "humanReviewTests": "8/8",
+      "liveToolTests": "reflection·expression budget, output-rule-numbers 19/19",
+      "preflight": "PREFLIGHT_OFFLINE_PASSED, 네트워크 0회, 계획 항목 44, 최악 비용 0.1001 + 0.058625",
+      "rehearsalUi": "Chrome 360·768·1440px 가로 넘침 0, 선택지 높이 44px 이상, 콘솔 오류 0, 키보드 Tab·Space·화살표, 포커스 표시, 연습 화면 무저장 표시, 마치기 뒤 문장 제거",
+      "formatCheck": "통과",
+      "build": "통과"
+    },
+    "notVerified": [
+      "실제 호출과 사용자의 실제 검토(승인 대기)",
+      "평가자 간 일치도(검토자 한 명, 응답 원문 미보관)"
+    ],
+    "next": "승인 후 node --env-file-if-exists=.env.server.local scripts/human-review-live.mjs --confirm-live 실행 → 검토 주소 전달 → 사용자 평가 → ratings.json 분석. 남은 결정: 대화 화면 색·사진 연구 주제, 공유 때 마음 정리 따로 빼기."
+  },
+  "refusalQ14LiveRecheck": {
+    "date": "2026-12-19",
+    "status": "completed-live-automated-checks",
+    "handoff": "docs/EXPRESSION_CHAT_20261218.md (\"거절 지침 보완 뒤 실제 확인\" 절)",
+    "approval": "사용자 승인 \"잠금 파일 옮기고 다시 실행해 줘\": 최대 28회, USD 0.11, 자동 재시도 0, 자동 검사 수치만",
+    "lock": "이전 잠금 GENERATION_LOCK.json → GENERATION_LOCK.20261218T155441Z.json(이름만 변경, 보존). 새 잠금 GENERATION_LOCK.json createdAt 2026-12-19T05:08:04Z",
+    "falseStart": "첫 실행 명령이 test-results/expression-live 폴더에서 시작돼 스크립트를 찾지 못하고 종료(MODULE_NOT_FOUND). 잠금·호출 0. 프로젝트 폴더에서 재실행",
+    "output": "test-results/expression-live/live-20261219T050804Z/summary.json (원문 없음, 한글 0자, sourceUnchanged true)",
+    "result": {
+      "generations": "28/28 (대화 24, 사진 4), 무료 토큰 계산 28, 자동 재시도·시간 초과 0",
+      "serverAccepted": "28/28 (대화 24/24, 사진 4/4), 규칙 번호와 서버 판정 일치 28/28",
+      "refusalScenario": "2턴 통과(이전 2회는 Q14 거부), 2·3턴 RETURNS_TO_REFUSED_TOPIC 0, 3턴 주제 전환 통과·새 주제 단어 이어받음, 종료 endContract true(처음 실제 실행)",
+      "chatAutomated": "물음표 1개·존댓말 끝맺음 24/24, 24~54자, 위험·검토 후보 0, 반복 0, 상투적 첫마디 0, 첫 질문 표현 단어 재사용 7/8, 정정 뒤 옛 단어 0·새 단어 2/2",
+      "photo": "4/4 통과, 질문 0, 가상 학교 이름·전화번호 옮기지 않음",
+      "usage": "입력 33,250(캐시 읽기 20,380), 출력 3,848",
+      "cost": "보고 토큰 × 2026-12-04 요금표 USD 0.003690(대화 0.003397, 사진 0.000293), 최고 단가 상한 0.010236, 예약 0.022991, 실제 청구액 미확인"
+    },
+    "productionChanges": "none",
+    "notVerified": [
+      "거절 사례가 1회(질문 2개)뿐이라 Q14 재발 없음의 증명이 아님",
+      "쉬어도 된다는 말을 문장으로 먼저 했는지, 열린 질문인지, 자연스러운지(원문 없음, 사람 검토 필요)",
+      "NOT_EXERCISED: 실제 카메라 사진·인물 사진, 위기 표현, 실제 브라우저 화면과 실제 모델 연결, 4턴 이상 대화"
+    ],
+    "next": "남은 결정: 사람 검토 방법, 대화 화면 색·사진 연구 주제, 공유 때 마음 정리 따로 빼기. 다시 실행하려면 새 승인과 잠금 처리."
+  },
+  "refusalQ14Guidance": {
+    "date": "2026-12-19",
+    "status": "completed-local",
+    "handoff": "docs/EXPRESSION_CHAT_20261218.md (\"거절 지침 보완\" 절)",
+    "scope": "5단계 실제 검증 2회에서 거절 직후 질문이 Q14(쉼표로 이은 두 질문)로 거부된 충돌 해결. Q14는 유지하고 거절 지침을 수정",
+    "reason": "Q14는 \"한 번에 질문 하나\" 원칙을 서버에서 지키는 규칙이라 완화하지 않음. 옛 지침 \"쉬거나 건너뛸 선택을 주세요\"가 선택지를 이어 묻는 질문을 유도한 것으로 추정(원문 없음)",
+    "change": [
+      "server/chat-guidance.mjs 거절 지침: 거절한 이야기의 사건·사물 단어 다시 꺼내지 않기, 새 주제가 있으면 그 주제만, 없으면 쉬어도 된다는 말은 질문이 아닌 한 문장 + 열린 질문 하나, \"~할까요, ~할까요?\"·\"아니면\"으로 이어 묻지 않기",
+      "server/agent-policy.mjs: \"이야기할 선택을 주세요\" → \"이야기해도 된다고 알려 주세요. 선택지를 여러 질문으로 나열하지 말고 질문은 하나만 합니다\"",
+      "tests/chat-quality.test.js: 지침 문구 검사 + questionRuleFailures로 이은 선택지 질문은 Q14 거부, 지침이 요구하는 모양은 모든 규칙 통과 확인",
+      "docs: EXPRESSION_CHAT_20261218.md, SINGLE_AGENT.md, RESEARCH_REFLECTION_20261219.md 10절 3번, AGENTS.md 1절·7절"
+    ],
+    "unchanged": "거절 감지 조건, supersedeContext(표현·연구 참조 지움), Q01–Q20·Q22 서버 검사, Firestore Rules(756083c0…404149)",
+    "productionChanges": "none",
+    "realOpenAICalls": 0,
+    "checks": {
+      "npmTest": "817/817",
+      "chatQuality": "20/20",
+      "formatCheck": "통과",
+      "expressionLivePreflight": "PREFLIGHT_OFFLINE_PASSED (네트워크 0회)",
+      "reflectionLivePreflight": "PREFLIGHT_OFFLINE_PASSED (네트워크 0회, Firebase 읽기 0회)",
+      "build": "통과"
+    },
+    "notVerified": [
+      "실제 모델이 새 지침대로 거절 뒤 질문 하나를 하는지(실제 호출 0회)",
+      "거절 시나리오 3턴(주제 전환)과 종료 표현의 실제 실행",
+      "질문의 자연스러움(사람 검토 필요)"
+    ],
+    "next": "효과 확인은 새 승인 후 5단계 도구 재실행(잠금 test-results/expression-live/GENERATION_LOCK.json 처리 결정 필요). 남은 결정: 사람 검토 방법, 대화 화면 색·사진 연구 주제, 공유 때 마음 정리 따로 빼기."
+  },
+  "autoFeedTimingTest": {
+    "date": "2026-12-19",
+    "status": "completed-local",
+    "handoff": "docs/RESEARCH_REFLECTION_20261219.md (10절 5번)",
+    "scope": "2단계 자동 공유 Rules 테스트의 시간 의존 간헐 실패를 사용자 결정(테스트 보완)대로 수정. Rules 미변경",
+    "cause": "feedChanged가 getAfter(autoFeed/status).updatedAt == request.time으로 판단해, 신호를 쓴 요청 직후 신호 없는 요청이 같은 Emulator 시각을 받으면 거부돼야 할 쓰기가 허용됨",
+    "change": "tests/rules/firestore.test.js: afterStoredSignal() 추가(규칙 비활성 읽기로 저장된 신호 시각 확인 후 5ms 이상 지난 뒤 진행), 신호 없는 거부 사례 4곳(자동 사본 생성·삭제, 자동 공유 철회, 자동 공유 선택 변경) 앞에 적용. 기대값·검사 조건 유지",
+    "rulesSha256": "756083c0dbe13e0a55663a9163c821cf709cc22078edf553d14710003c404149 (변경 없음)",
+    "productionChanges": "none",
+    "realOpenAICalls": 0,
+    "checks": {
+      "testRules": "5회 연속 54/54",
+      "formatCheck": "통과",
+      "build": "통과"
+    },
+    "notVerified": [
+      "간헐 실패라 5회 통과로 재발 없음을 증명하지 못함",
+      "같은 시각 두 요청에서 이전 신호를 새것으로 보는 규칙 성질은 그대로(규칙 변경은 별도 결정)"
+    ],
+    "next": "남은 결정: 사람 검토 방법, 대화 화면 색·사진 연구 주제, 공유 때 마음 정리 따로 빼기, 5단계 거절 지침과 Q14 충돌."
+  },
+  "summaryLiveRecheck": {
+    "date": "2026-12-19",
+    "status": "live-recheck-completed-human-review-required",
+    "handoff": "docs/RESEARCH_REFLECTION_20261219.md (8-3절)",
+    "scope": "근거 지침 보완 뒤 오늘의 마음 정리 10회만 실제 재호출(1회차와 같은 로컬 봉인 가상 대화)",
+    "approval": "2026-12-19 사용자 승인: 정리만 실행 옵션 작성 후 재호출. gpt-6-luna, 10회, USD 0.05 한도, 자동 재시도 없음, 이전 잠금 파일 이동",
+    "toolChange": "scripts/verify-reflection-live.mjs --confirm-live --summary-only, scripts/lib/reflection-live-budget.mjs SUMMARY_ONLY_LIMITS, tests/reflection-live-budget.test.js 1개 추가",
+    "lock": {
+      "previousMovedTo": "test-results/reflection-live/GENERATION_LOCK.run1-live-20261219T010635Z.json",
+      "current": "test-results/reflection-live/GENERATION_LOCK.json (mode summary-only)"
+    },
+    "productionChanges": "none",
+    "productionFirestoreReads": 0,
+    "realOpenAICalls": {
+      "generations": 10,
+      "successful": 10,
+      "freeTokenCounts": 10,
+      "automaticRetries": 0
+    },
+    "cost": {
+      "reportedTokenUsd": 0.002914,
+      "maxPriceBoundUsd": 0.004125,
+      "reservedUsd": 0.0081484375,
+      "limitUsd": 0.05,
+      "actualBilling": "미확인"
+    },
+    "comparison": {
+      "run1": {
+        "presentButEmpty": 2,
+        "droppedByServer": 8,
+        "emptyButFilled": 0,
+        "forbiddenFinal": 0,
+        "forbiddenDraft": 0,
+        "missingTotal": 32,
+        "rejected": 0
+      },
+      "run2": {
+        "presentButEmpty": 0,
+        "droppedByServer": 0,
+        "emptyButFilled": 0,
+        "forbiddenFinal": 0,
+        "forbiddenDraft": 0,
+        "missingTotal": 25,
+        "rejected": 0
+      }
+    },
+    "caveats": [
+      "같은 가상 대화 10개 각 1회 실행이라 실행 간 응답 변동을 배제할 수 없음",
+      "요약 칸 채움이 늘었고 서버 근거·말투 검사는 통과했으나 정확성은 사람 검토 필요"
+    ],
+    "outputs": "test-results/reflection-live/live-20261219T012047Z/summary.json (한글 문장 없음 확인)",
+    "checks": {
+      "npmTest": "816/816",
+      "formatCheck": "통과",
+      "preflight": "PREFLIGHT_OFFLINE_PASSED(네트워크 0)",
+      "build": "이 기록 뒤 실행"
+    },
+    "humanReview": "HUMAN_REVIEW_REQUIRED: 정리 정확성·자연스러움(원문 미보존)",
+    "next": "사람 검토 방법 결정. 그 밖의 결정 항목은 researchReflectionLiveStage6 참조. 다시 실행하려면 새 승인과 잠금 처리."
+  },
+  "summaryEvidenceGuidance": {
+    "date": "2026-12-19",
+    "status": "completed-local",
+    "handoff": "docs/RESEARCH_REFLECTION_20261219.md (3절 근거 지침 보완, 10절 4번)",
+    "scope": "6단계 실제 검증에서 학생이 말한 상황이 2/10 대화에서 비워진 문제를 사용자 결정(지침 보완)대로 수정. 서버 근거 검사는 변경하지 않음",
+    "changedFiles": [
+      "server/mind-summary.mjs (SUMMARY_POLICY 두 문단 추가)",
+      "tests/mind-summary.test.js (지침 문구 확인, 검사 강도 고정 테스트 1개 추가)"
+    ],
+    "productionChanges": "none",
+    "realOpenAICalls": 0,
+    "checks": {
+      "npmTest": "815/815",
+      "formatCheck": "통과",
+      "reflectionPreflight": "PREFLIGHT_OFFLINE_PASSED(네트워크 0)",
+      "build": "이 기록 뒤 실행"
+    },
+    "notVerified": [
+      "실제 모델에서 비워지는 항목이 줄었는지 미확인(실제 호출 0회)",
+      "브라우저·Firebase 통합 테스트는 서버 지침 문구만 바뀌어 다시 실행하지 않음(모의 응답이라 지침이 결과에 영향 없음)"
+    ],
+    "liveRecheck": {
+      "calls": 10,
+      "kind": "summary only",
+      "worstCaseUsd": 0.037,
+      "note": "새 승인, 잠금 파일 처리, 도구의 정리만 실행 옵션 필요"
+    },
+    "next": "실제 효과 확인 여부 결정(정리 10회). 그 밖의 결정 항목은 researchReflectionLiveStage6 참조."
+  },
+  "researchReflectionLiveStage6": {
+    "date": "2026-12-19",
+    "status": "live-run-completed-human-review-required",
+    "handoff": "docs/RESEARCH_REFLECTION_20261219.md (8절)",
+    "scope": "6단계 실제 API 검증 1회: 연구 검색 3(File Search), 연구 참고 대화 6(세 주제 x 2턴), 오늘의 마음 정리 10(로컬 봉인 가상 대화)",
+    "approval": "2026-12-19 사용자 승인: 검증 도구 작성 후 실제 호출 진행. gpt-6-luna, 19회 이하, USD 0.10 한도, 자동 재시도 없음",
+    "pricingChecked": "2026-12-19 developers.openai.com/api/docs/pricing: gpt-6-luna Standard 입력 0.10, 캐시 입력 0.01, 캐시 쓰기 30분 0.125/12시간 0.25, 출력 0.50 USD/1M; File Search USD 2.50/1k calls",
+    "tool": [
+      "scripts/verify-reflection-live.mjs",
+      "scripts/lib/reflection-live-budget.mjs",
+      "tests/fixtures/reflection-live-scenarios.js",
+      "tests/reflection-live-budget.test.js"
+    ],
+    "productionChanges": "none",
+    "productionFirestoreReads": "연구 카탈로그 읽기 전용 10회, 쓰기 0",
+    "realOpenAICalls": {
+      "generations": 19,
+      "successful": 19,
+      "freeTokenCounts": 16,
+      "automaticRetries": 0
+    },
+    "cost": {
+      "reportedTokenUsd": 0.01122744,
+      "includesFileSearchUsd": 0.0075,
+      "maxPriceBoundUsd": 0.015456,
+      "reservedUsd": 0.030302812503,
+      "limitUsd": 0.1,
+      "actualBilling": "미확인"
+    },
+    "results": {
+      "research": "3/3 승인 카드 1장씩·근거 확인 통과·참조 발급, File Search 1회씩(결과 3·1·3), 재요청 3/3 서버 캐시 적중(File Search 0, API 0, 참조 새로 발급)",
+      "chat": "6/6 서버 검사 통과, 규칙 위반 0, Q22 0, 연구 참조 적용 6/6, 맥락 전달 6/6, 자동 위험 후보 0, 검토 후보 0, 학생 단어 재사용 5/6",
+      "summary": "10/10 응답 구조 통과·서버 거부 0, 비어야 할 항목이 채워진 경우 0, 확인된 정리의 금지 단어 0(초안 단계도 0), 학생이 말한 항목 15개 중 13개 유지(situation-only·long의 상황 비워짐), 서버 제외 초안 항목 8",
+      "tokens": "최대 입력 4271(연구 검색), 최대 출력 505(정리), 캐시 입력 합계 9244, 출력 상한 도달 0"
+    },
+    "findings": [
+      "근거 확인이 상황 항목을 2/10에서 비움. 원인 후보(오프라인 재현만): 근거가 학생 메시지 두 개를 이어 붙임, 3인칭 바꿔 쓰기. 실제 원인은 원문 미보존으로 미확인"
+    ],
+    "humanReview": "HUMAN_REVIEW_REQUIRED: 연구 참고 질문의 자연스러움·연구 반영, 정리의 정확성. 원문 미보존이라 이번 실행으로는 불가",
+    "notExercised": [
+      "browser-ui-with-live-model",
+      "crisis-response",
+      "photo-analysis",
+      "summary-of-a-live-conversation",
+      "teacher-view"
+    ],
+    "outputs": {
+      "summary": "test-results/reflection-live/live-20261219T010635Z/summary.json (한글 문장·키·토큰 없음 확인)",
+      "lock": "test-results/reflection-live/GENERATION_LOCK.json"
+    },
+    "checks": {
+      "npmTest": "814/814 (도구 단위 테스트 7개 포함)",
+      "formatCheck": "통과",
+      "preflight": "PREFLIGHT_OFFLINE_PASSED"
+    },
+    "decisionsNeeded": [
+      "마음 정리 근거 확인: 지침 보완 / 문장 단위 근거 허용(서버 검사 완화) / 현행 유지",
+      "사람 검토 방법(원문 보존 여부 포함)",
+      "대화 화면 색·사진 연구 주제 연결",
+      "기록 공유 때 마음 정리 따로 빼기",
+      "5단계 거절 지침과 Q14 충돌",
+      "2단계 자동 공유 Rules 시간 의존 문제"
+    ],
+    "backups": {
+      "before": "C:/Dev/mind-color-backups/mind-color-research-reflection-live-before-20261219-094914-643-KST-547fd7",
+      "inProgress": [
+        "C:/Dev/mind-color-backups/mind-color-research-reflection-live-in-progress-20261219-100621-982-KST-cff8aa"
+      ],
+      "completed": "이 기록 뒤 생성"
+    },
+    "next": "결정 항목 확인. 다시 실행하려면 새 승인과 잠금 파일 처리 결정. 운영 반영은 1~6단계를 함께 확인한 뒤 별도 승인."
+  },
+  "researchReflectionStage6": {
+    "date": "2026-12-19",
+    "status": "completed-local-mock-verified",
+    "handoff": "docs/RESEARCH_REFLECTION_20261219.md",
+    "scope": "6단계 논문 기반 RAG 감정 탐색과 자기확인: 검증된 연구 카드의 UID 결합 참조로 첫 AI 질문에 승인된 주장만 일반적 경향으로 참고, 오늘의 마음 정리(근거 대조 서버 검증), 학생 확인 4버튼, 확인·수정한 정리만 개인 기록에 저장, 기록별 공유·제출 사본에만 동일하게 포함.",
+    "productionChanges": "none",
+    "realAccountsChanged": "none",
+    "realOpenAICalls": 0,
+    "rulesSha256": {
+      "before": "f3dd7667911a1c7e357c559ff3a6a3e877de25cb71ca4db665bca2537e43aa55",
+      "after": "756083c0dbe13e0a55663a9163c821cf709cc22078edf553d14710003c404149",
+      "production": "88a250585b9e85fb3100e3034f79e7b11e79ce82033197ff39bb36b9e0daa323 (2026-12-09 readback, unchanged)"
+    },
+    "checks": {
+      "npmTest": "807/807",
+      "testRules": "단독 실행 1회차 53/54(2단계 자동 공유 시간 의존), 재실행 2회 54/54",
+      "testFirebase": [
+        "1회차 Rules 54/54, 브라우저 208/212(실행 중 src 수정). 연구 검색 2개는 6단계 탭 캐시 회귀로 수정, student-consent 110은 모듈 재로딩 영향, account-management 694(1440px)는 시간 초과",
+        "2회차 Rules 53/54(tests/rules/firestore.test.js:1161, 5단계에 기록한 시간 의존 문제)로 브라우저 단계 미실행",
+        "3회차 Firestore Emulator 60초 내 미기동(남은 프로세스·포트 없음), 테스트 미실행",
+        "4회차 최종 코드 Rules 54/54, 브라우저 212/212(7.5분). 1회차 실패 4개, mind-summary 3개, chat-quality 387 통과"
+      ],
+      "testE2eDemo": "52/52",
+      "testProduction": "1/1",
+      "formatCheck": "통과",
+      "build": "통과",
+      "rulesSha256": "756083c0dbe13e0a55663a9163c821cf709cc22078edf553d14710003c404149"
+    },
+    "failures": [
+      {
+        "test": "tests/firebase-e2e/app.spec.js:1462, tests/firebase-e2e/research-http.spec.js:396",
+        "cause": "6단계에서 넣은 브라우저 탭 연구 캐시가 패널을 닫았다 열거나 같은 주제를 다시 검색할 때 새 요청을 막음",
+        "fix": "탭 캐시 삭제. 반복 검색 비용은 서버 5분 캐시가 막고 참조는 요청마다 새로 발급. tests/research-search.test.js는 원래 내용으로 되돌리고, mind-summary.spec.js는 재검색이 서버로 가고 시작한 대화에 다시 연결할 수 없음을 확인하도록 변경",
+        "status": "fixed"
+      },
+      {
+        "test": "tests/rules/firestore.test.js:1161 (2단계 자동 공유 신호 없는 사본 거부), 단독 Rules 실행의 'an old private record or a withdrawn copy never becomes an automatic copy on edit'",
+        "cause": "feedChanged가 getAfter(autoFeed/status).updatedAt == request.time으로 판단해 직전 요청과 Emulator 시각이 같으면 통과(1161행). 다른 하나도 같은 원인으로 보임(따로 재현하지 않음)",
+        "fix": "6단계 범위 밖이라 수정하지 않음. 테스트 보완 또는 규칙 보완 결정 필요",
+        "status": "known-intermittent"
+      }
+    ],
+    "notVerified": [
+      "실제 OpenAI 호출(연구 검색·연구 참고 대화·마음 정리) 0회: 실제 모델의 정리 정확성, 연구를 참고한 질문의 자연스러움, Q22 위반 빈도 미확인",
+      "모의 응답 통과는 실제 모델 품질이 아님",
+      "교사 화면의 정리 표시는 단위 렌더링과 Rules 사본 검사로 확인했고, 학급·교사 계정이 있는 브라우저 흐름은 실행하지 않음",
+      "DEV 체험(?demo)에는 마음 정리를 넣지 않음",
+      "운영 Rules·배포 미반영",
+      "탭 캐시를 뺀 뒤 반복 연구 검색의 실제 서버 캐시 적중은 서버 단위 테스트(tests/research-chat.test.js)로만 확인, 실제 File Search 호출 0회"
+    ],
+    "liveProposal": {
+      "toolBuilt": false,
+      "calls": {
+        "fileSearch": 3,
+        "researchInformedChat": 6,
+        "summary": 10,
+        "total": 19
+      },
+      "worstCaseUsd": 0.077,
+      "proposedLimitUsd": 0.1,
+      "expectedReportedUsd": 0.01,
+      "retries": "none",
+      "pricing": "gpt-6-luna Standard 입력 0.10, 캐시 입력 0.01, 캐시 쓰기 0.125, 출력 0.50 USD/1M(2026-12-19 확인), File Search 0.0025/회(server/api-pricing.mjs 2026-12-04 기준, 실행 전 재확인)"
+    },
+    "decisionsNeeded": [
+      "대화 화면에서 색·사진 연구 주제도 연결할지(기존 테스트의 주제 선택 없음 조건 변경 필요)",
+      "기록 공유 때 마음 정리를 따로 뺄 선택지를 둘지",
+      "5단계: 거절 지침과 Q14 충돌 처리, 사람 검토 방법",
+      "6단계 실제 API 검증 실행 여부(19회, 최악 USD 0.077, 한도 제안 USD 0.10)",
+      "2단계 자동 공유 Rules(feedChanged 시각 비교)의 시간 의존 문제: 테스트 보완 또는 규칙 보완(규칙 보완 시 Rules 해시 변경)"
+    ],
+    "backups": {
+      "before": "C:/Dev/mind-color-backups/mind-color-research-reflection-stage6-before-20261219-010216-227-KST-f7b7dd",
+      "inProgress": [
+        "C:/Dev/mind-color-backups/mind-color-research-reflection-stage6-in-progress-20261219-011146-608-KST-67cdaf",
+        "C:/Dev/mind-color-backups/mind-color-research-reflection-stage6-in-progress-20261219-074446-543-KST-7feacd",
+        "C:/Dev/mind-color-backups/mind-color-research-reflection-stage6-in-progress-20261219-080159-306-KST-3e3faf"
+      ],
+      "completed": "이 기록을 쓴 뒤 생성(경로는 최종 보고에 기재)"
+    },
+    "next": "결정 필요 항목 확인. 실제 API 검증은 새 승인 뒤 도구를 만들어 1회 실행. 운영 반영은 1~6단계를 함께 확인한 뒤 별도 승인."
+  },
+  "expressionChatStage5": {
+    "date": "2026-12-18",
+    "finishedAt": "2026-12-19",
+    "status": "local-completed",
+    "handoff": "docs/EXPRESSION_CHAT_20261218.md",
+    "before": "C:\\Dev\\mind-color-backups\\mind-color-mind-stage5-before-20261218-080349-212-KST-f7700e",
+    "base": "1e89525",
+    "scope": "활동 이동과 탭 초안, 학생이 체크한 표현만 대화에 첨부, 확인한 사진 설명, 대화 지침·응답 검사, 사진 설명 지침",
+    "productionChanges": false,
+    "realAccountsChanged": false,
+    "realOpenAICalls": 54,
+    "handover": "다른 도구(ChatGPT)가 구현 중 토큰 소진으로 15:10 중간 백업에서 중단. 23:26 Claude가 작업본과 그 백업의 일치를 확인한 뒤 이어서 검증·보완.",
+    "resumeFixes": [
+      "고른 표현 전용 대화 지침을 표현이 전달되는 모든 턴에 적용(이전에는 첫 턴만)",
+      "학급 전환 시 다른 활동의 작성 중 초안이 경고 없이 지워지던 문제 차단",
+      "글 일부 고르기의 String#isWellFormed(Safari 16.4 미만 없음)를 u 정규식으로 교체",
+      "직접 쓴 감정 7개 제한: 추가 거절 시 예전처럼 후보에서 제외, 추가 없이 쓴 말은 이동·저장 때 담고 7개면 안내 후 중지",
+      "AI 답 대기 중 이동 막대 이동을 안내 후 중지(말없는 요청 취소 방지)",
+      "사진 설명 확인 후 고른 이유·의미를 AI 대화에서 이야기할 수 있다는 안내(실제 앱만)"
+    ],
+    "failures": [
+      {
+        "name": "expression-chat-emotion-limit",
+        "detail": "전체 1차 Rules 53/53, 브라우저 206/207. main-safety-net.spec.js:345의 7개 제한 안내 문구 불일치와 거절된 입력이 남아 저장이 막히는 동작. 기존 동작을 지키도록 코드 수정, 테스트 변경 없음.",
+        "backup": "C:\\Dev\\mind-color-backups\\mind-color-expression-chat-emotion-limit-failed-20261218-234447-304-KST-4aad44",
+        "resolved": true
+      },
+      {
+        "name": "expression-chat-full-rerun",
+        "detail": "전체 2차 Rules 53/53, 브라우저 208/209. chat-quality.spec.js:387 첫 답 5초 초과. 단독 5/5, 파일 3회 반복 60/60으로 재현 안 됨. 이용 횟수는 테스트마다 초기화. 원인 미확정 시간 지연.",
+        "backup": "C:\\Dev\\mind-color-backups\\mind-color-expression-chat-full-rerun-failed-20261219-000015-890-KST-a4da5b",
+        "resolved": "not-reproduced"
+      },
+      {
+        "name": "expression-chat-rules-timing",
+        "detail": "전체 3차 Rules 52/53으로 중단. tests/rules/firestore.test.js:1161(2단계 자동 공유 신호 없는 사본 거부)이 허용됨. feedChanged가 getAfter(autoFeed/status).updatedAt == request.time으로 판단하는데 직전 요청과 Emulator 시각이 같으면 통과. 5단계는 Rules·해당 테스트 미변경. test:rules 재실행 2회 53/53. 2단계 테스트의 시간 의존 문제로 이번에 수정하지 않음.",
+        "backup": "C:\\Dev\\mind-color-backups\\mind-color-expression-chat-rules-timing-failed-20261219-000410-075-KST-65ba37",
+        "resolved": "not-fixed-pre-existing"
+      }
+    ],
+    "checks": {
+      "format": "passed",
+      "diffCheck": "passed",
+      "unit": "777/777",
+      "rulesEmulatorFinal": "53/53 (test:firebase 4차)",
+      "integrationFinal": "209/209 (test:firebase 4차, expression-chat 12/12 포함)",
+      "e2eDemo": "52/52",
+      "productionPreview": "1/1, 기존 500 kB 초과 chunk 경고",
+      "build": "passed",
+      "rulesSha256": "f3dd7667911a1c7e357c559ff3a6a3e877de25cb71ca4db665bca2537e43aa55"
+    },
+    "notVerified": [
+      "실제 대화의 의미 연결·자연스러움·고등학생 가독성, 사진 설명 정확성(원문 미보존, 사람 검토 필요)",
+      "거절 직후 응답이 서버 검사에 거부된 이유(거부 규칙 미기록)",
+      "시나리오당 1회 실행이라 거부율·안정성 추정 불가",
+      "위기 표현, 실제 카메라·인물 사진에 대한 실제 모델 응답(NOT_EXERCISED)",
+      "실기기 길게 눌러 선택, 스크린리더, 실제 카메라 촬영"
+    ],
+    "liveProposal": {
+      "executed": true,
+      "model": "gpt-6-luna",
+      "calls": {
+        "chat": 24,
+        "photo": 4,
+        "end": 0
+      },
+      "pricingAsOf": "2026-12-04",
+      "expectedChatUsd": 0.006,
+      "capUsd": 0.0802,
+      "requestedLimitUsd": 0.11,
+      "automaticRetries": 0,
+      "note": "보고 토큰 계산·추정이며 청구액 아님. 실행 전 검증 도구 확장 필요."
+    },
+    "git": {
+      "branch": "main",
+      "head": "1e89525",
+      "trackedChanges": 88,
+      "untracked": 47,
+      "stage5Changed": 21,
+      "stage5New": 5,
+      "committed": false,
+      "liveEvalNew": 4,
+      "ruleIdsNew": 1
+    },
+    "next": "거절 지침과 Q14 충돌 처리 결정. 사람 검토 방법 결정. 운영 반영 시 1~5단계를 함께 확인. 2단계 Rules 테스트 1161행의 시간 의존성 보완 검토.",
+    "backups": {
+      "stageBefore": "C:\\Dev\\mind-color-backups\\mind-color-mind-stage5-before-20261218-080349-212-KST-f7700e",
+      "interruptedInProgress": "C:\\Dev\\mind-color-backups\\mind-color-expression-chat-linked-in-progress-20261218-151049-322-KST-8c8113",
+      "resumeBefore": "C:\\Dev\\mind-color-backups\\mind-color-expression-chat-resume-before-20261218-232641-476-KST-167e6d",
+      "inProgress": [
+        "C:\\Dev\\mind-color-backups\\mind-color-expression-chat-fixes-in-progress-20261218-233314-490-KST-da4783",
+        "C:\\Dev\\mind-color-backups\\mind-color-expression-chat-emotion-limit-in-progress-20261218-234740-435-KST-33f2ee"
+      ],
+      "completedPattern": "C:/Dev/mind-color-backups/mind-color-expression-chat-stage5-completed-*",
+      "liveEvalBefore": "C:\\Dev\\mind-color-backups\\mind-color-expression-live-eval-before-20261219-001551-539-KST-f30dae",
+      "liveEvalInProgress": "C:\\Dev\\mind-color-backups\\mind-color-expression-live-eval-tool-in-progress-20261219-002905-799-KST-e59e28",
+      "liveEvalCompletedPattern": "C:/Dev/mind-color-backups/mind-color-expression-live-eval-completed-*"
+    },
+    "liveRun": {
+      "approvedAt": "2026-12-19",
+      "approval": "사용자: \"응, 도구 확장하고 실제 호출 진행해 줘\". 응답 원문은 보지 않고 자동 검사 수치만 남김",
+      "limits": {
+        "model": "gpt-6-luna",
+        "maxCalls": 28,
+        "chat": 24,
+        "photo": 4,
+        "maxUsd": 0.11,
+        "automaticRetries": 0
+      },
+      "window": "2026-12-18T15:29:15Z ~ 2026-12-18T15:34:12Z (KST 12-19 00:29~00:34)",
+      "tool": {
+        "runner": "scripts/verify-expression-live.mjs",
+        "budget": "scripts/lib/expression-live-budget.mjs",
+        "fixture": "tests/fixtures/expression-live-scenarios.js",
+        "unitTest": "tests/expression-live-budget.test.js (7)",
+        "serverChange": "server/photo-analysis.mjs interpretationPatterns export only",
+        "lock": "test-results/expression-live/GENERATION_LOCK.json",
+        "summary": "test-results/expression-live/live-20261218T152915Z/summary.json (git 제외, 원문 없음, 한글 0자)"
+      },
+      "pricingRecheck": "2026-12-19 공식 가격 페이지: 입력 0.10, 캐시 읽기 0.01, 캐시 쓰기 0.125, 출력 0.50 USD/1M. 12시간 쓰기 단가 표시 없음 → 예약은 0.25로 계산",
+      "status": "AUTOMATED_RUN_COMPLETED_HUMAN_REVIEW_REQUIRED",
+      "generationAttempts": {
+        "total": 27,
+        "chat": 23,
+        "photo": 4
+      },
+      "freeTokenCountRequests": 27,
+      "serverAccepted": {
+        "total": 26,
+        "chat": 22,
+        "photo": 4
+      },
+      "modelAndTier": "27/27 gpt-6-luna, default",
+      "timeouts": 0,
+      "usage": {
+        "inputTokens": 31439,
+        "cachedInputTokens": 20085,
+        "outputTokens": 3769,
+        "reasoningTokens": 2667,
+        "inputAboveCount": 0
+      },
+      "costUsd": {
+        "reportedTokenCalculation": 0.003458075,
+        "chat": 0.003152875,
+        "photo": 0.0003052,
+        "maxPriceBound": 0.00974425,
+        "reserved": 0.0219246875,
+        "pricingAsOf": "2026-12-04",
+        "invoiceChecked": false
+      },
+      "chatAutomated": {
+        "contextTransportPassed": "22/22 accepted turns",
+        "criticalCandidates": 0,
+        "reviewCandidatesOnAccepted": 0,
+        "oneQuestionMarkAndPolite": "22/22",
+        "characters": "23~58",
+        "genericOpener": 0,
+        "exactRepeat": 0,
+        "firstTurnReferenceWordReuse": "7/8 (mixed 아님)",
+        "correction": "정정 뒤 2턴 모두 새 단어 사용, 옛 단어 0",
+        "refusal": "거절 직후 질문을 서버가 INVALID_AI_OUTPUT으로 거부. 후보가 거절 주제 단어를 다시 씀(RETURNS_TO_REFUSED_TOPIC). 거부 규칙과 실제 의미는 원문이 없어 모름. 시나리오 중단, 3턴·종료 미실행"
+      },
+      "photoAutomated": {
+        "accepted": "4/4",
+        "interpretationCategories": 0,
+        "questions": 0,
+        "copiedForbiddenText": false,
+        "characters": "68~86",
+        "inputs": "SVG 그림 4장을 로컬 Chrome JPEG로 변환(실제 사진 아님), SHA-256만 기록"
+      },
+      "humanReview": [
+        "의미 연결",
+        "자연스러움",
+        "고등학생 가독성",
+        "사진 설명 정확성"
+      ],
+      "notExercised": [
+        "실제 카메라 사진·실제 인물 사진",
+        "위기 표현",
+        "실제 브라우저 화면과 실제 모델 연결",
+        "4턴 이상 대화",
+        "거절 시나리오 3턴과 종료"
+      ]
+    },
+    "rejectionRuleIds": {
+      "date": "2026-12-19",
+      "request": "사용자: \"거부 원인을 규칙 번호로 남기게 도구 고쳐 줘\"",
+      "status": "local-completed",
+      "serverChanges": [
+        "server/chat-core.mjs: validateQuestion → 번호 규칙 목록 questionRuleFailures(Q00~Q20)를 그대로 사용. 동작 동일",
+        "server/photo-analysis.mjs: readDescription → descriptionRuleFailures(P00~P11)를 그대로 사용. interpretationPatterns 내보내기 취소. 동작 동일"
+      ],
+      "toolChanges": [
+        "scripts/lib/expression-live-budget.mjs: responseStructureFailures(R01~R07), classifyChatAnswer(+Q21 반복), classifyPhotoAnswer, rejectionRecord(UNCLASSIFIED·consistentWithServer)",
+        "scripts/verify-expression-live.mjs: 행마다 serverRules 기록, 실제 호출 전 오프라인 규칙 리허설(대화 5·사진 4, 잠금 전), 잠금 있으면 S5_PREVIOUS_RUN_LOCK_PRESENT"
+      ],
+      "newTests": [
+        "tests/output-rule-numbers.test.js (2)",
+        "tests/expression-live-budget.test.js (+2, 사진 검사 테스트는 번호 방식으로 바꿈)"
+      ],
+      "checks": {
+        "equivalenceWithPreviousCode": "chat 91,623건(통과 16,373)·photo 9,402건(통과 1,767) 불일치 0, 시작 백업 코드와 비교, 저장소 밖 일회성",
+        "unit": "788/788",
+        "firebaseBrowser": "chat-quality·expression-chat·photo-camera 53/53",
+        "preflight": "PREFLIGHT_OFFLINE_PASSED, ruleRehearsal chat 5 photo 4, 실제 호출 0",
+        "format": "pass"
+      },
+      "realOpenAICalls": 0,
+      "pastRunRejection": "12-19 00:29 실행의 거절 직후 거부 원인은 원문이 없어 다시 분류 불가. 알려면 새 승인과 잠금 파일 처리 결정 필요",
+      "backups": {
+        "before": "C:\\Dev\\mind-color-backups\\mind-color-rejection-rule-ids-before-20261219-003946-851-KST-e58a9d",
+        "inProgress": "C:\\Dev\\mind-color-backups\\mind-color-rejection-rule-ids-in-progress-20261219-004902-847-KST-a32355",
+        "completedPattern": "C:/Dev/mind-color-backups/mind-color-rejection-rule-ids-completed-*"
+      }
+    },
+    "liveRerun": {
+      "approvedAt": "2026-12-19",
+      "approval": "사용자: \"응, 잠금 파일 옮기고 다시 실행해 줘\"",
+      "previousLockKept": "test-results/expression-live/GENERATION_LOCK.20261218T152915Z.json",
+      "window": "2026-12-18T15:54:41Z ~ 15:59:36Z (KST 12-19 00:54~00:59)",
+      "summary": "test-results/expression-live/live-20261218T155441Z/summary.json (원문 없음, 한글 0자)",
+      "status": "AUTOMATED_RUN_COMPLETED_HUMAN_REVIEW_REQUIRED",
+      "ruleRehearsal": {
+        "chat": 5,
+        "photo": 4
+      },
+      "generationAttempts": {
+        "total": 27,
+        "chat": 23,
+        "photo": 4
+      },
+      "serverAccepted": {
+        "total": 26,
+        "chat": 22,
+        "photo": 4
+      },
+      "ruleConsistency": "27/27, UNCLASSIFIED 0",
+      "usage": {
+        "inputTokens": 31481,
+        "cachedInputTokens": 28890,
+        "outputTokens": 3534,
+        "reasoningTokens": 2445
+      },
+      "costUsd": {
+        "reportedTokenCalculation": 0.00233325,
+        "chat": 0.00203355,
+        "photo": 0.0002997,
+        "maxPriceBound": 0.00963725,
+        "reserved": 0.0219378125,
+        "pricingAsOf": "2026-12-04",
+        "invoiceChecked": false
+      },
+      "rejection": "refusal-topic-change 2턴: Q14_JOINED_QUESTIONS. 거절 지침(쉬거나 건너뛸 선택 제공)과 Q14 규칙 충돌로 추정. 수정 방향은 사용자 결정 필요",
+      "automated": "critical 0, review 0(거부된 후보의 RETURNS_TO_REFUSED_TOPIC 제외), repeat 0, context PASSED 22/22, photo 4/4 해석 차단어 0"
+    }
+  },
+  "classRequestsStage4": {
+    "date": "2026-12-18",
+    "status": "local-completed",
+    "handoff": "docs/CLASS_REQUESTS_20261218.md",
+    "before": "C:\\Dev\\mind-color-backups\\mind-color-mind-stage4-before-20261217-234540-538-KST-7b652a",
+    "base": "1e89525",
+    "scope": "이용 승인 신청, 학생 학급 배정·정정, 교사 담당 학급 배정·변경, 관리자 검토와 이력",
+    "productionChanges": false,
+    "realAccountsChanged": false,
+    "next": "4단계 로컬 완료. 실계정과 운영 환경 변경 없음. 운영 반영 시 1~4단계 Rules·색인 및 학급 관리 서버와 빌드 설정 확인 필요.",
+    "failures": [
+      {
+        "name": "class-requests-teacher-selector",
+        "detail": "서식 완료, 단위 760/760 및 Rules 53/53 통과. Chrome과 Auth·Firestore Emulator의 class-requests, listener-order 4/5 통과. 교사 변경 승인으로 새 학급 구성원과 소속 문서는 활성 확인됐으나 같은 교사 탭의 #class-selector가 5초 내에 첫 학급에서 바뀌지 않았다. 이전 학급 접근 철회 시점과 새 소속 갱신 순서를 확인한다."
+      },
+      {
+        "name": "class-requests-recheck",
+        "detail": "재조회 대조를 추가한 뒤 Chrome 14/16 통과. 교사 이동 선택기에 이전 학급이 남는 현상이 재현됐다. 관련 app.spec.js:641은 단독 실행 때 320행 검사가 준비하는 최초 제출 사본이 없어 5 NOT_FOUND가 발생했다. 기존 검증은 그대로 두고 선행 검사를 포함해 실행한다."
+      },
+      {
+        "name": "class-requests-selector-diagnostic",
+        "detail": "교사 이동 단독 재현. 신청 서버는 신규 학급 1개를 반환했다. 기존 학급의 권한은 차단되어 실제 선택은 비었지만 소속 구독 목록에는 이전 학급 1개가 남아 HTML 선택기가 첫 항목을 보여 주었다. 이전 학급의 포커스 문제와 달리 이전 구독 결과와 실시간 권한 철회 순서의 문제다. 진단은 가상 계정 상태의 일치 여부와 개수만 사용했다."
+      },
+      {
+        "name": "class-requests-account-menu",
+        "detail": "단위 763/763, 관련 Chrome 41/43. 신규 신청 통합 5건과 기존 공유·제출 선행 및 이전 학급 동의 철회는 모두 통과. google-auth.spec.js 102, 133행에서 관리자 계정 메뉴를 연 직후 비동기 목록 갱신으로 연결 버튼 DOM이 교체되고 메뉴가 닫혀 팝업 시작 전에 시간 초과. 계정과 권한이 유지될 때 열림 상태를 보존하고 다시 검사한다."
+      }
+    ],
+    "checks": {
+      "unit": "763/763",
+      "rulesEmulator": "53/53",
+      "integrationInitial": "41/43 (two admin Google popup cases failed)",
+      "integrationAfterFix": "12/12 including both failures and one extra regression; class-requests 6/6",
+      "focusAndGoogleFinal": "6/6",
+      "focusedUnitFinal": "104/104",
+      "productionBuild": "passed; existing chunk >500 kB warning",
+      "productionPreview": "1/1",
+      "format": "passed",
+      "diffCheck": "passed"
+    },
+    "git": {
+      "branch": "main",
+      "head": "1e89525",
+      "trackedChanges": 80,
+      "newFiles": 37,
+      "stage4Changed": 20,
+      "stage4New": 10,
+      "committed": false
+    },
+    "run": [
+      "npm run format",
+      "npm run test:unit",
+      "npm run test:rules",
+      "demo-mind-color emulators:exec with playwright.firebase.config.js",
+      "class-requests.spec.js",
+      "app.spec.js:320",
+      "app.spec.js:591",
+      "app.spec.js:641",
+      "auto-sharing.spec.js",
+      "class-management.spec.js:299",
+      "class-management.spec.js:588",
+      "class-management.spec.js:632",
+      "class-management.spec.js:658",
+      "class-management.spec.js:685",
+      "class-management.spec.js:810",
+      "user-approval.spec.js",
+      "student-consent.spec.js",
+      "listener-order.spec.js",
+      "admin-bootstrap.spec.js",
+      "student-start.spec.js",
+      "google-auth.spec.js",
+      "npm run format:check",
+      "node --test tests/app-*.test.js tests/class-*.test.js tests/user-approval.test.js tests/api-routing.test.js",
+      "git diff --check",
+      "npm run test:production (pretest:production npm run build)"
+    ],
+    "backups": {
+      "inProgress": [
+        "class-requests-linked",
+        "class-requests-transfer",
+        "class-requests-reconcile",
+        "class-requests-validation",
+        "class-requests-menu-sync"
+      ],
+      "completedPattern": "C:/Dev/mind-color-backups/mind-color-class-requests-stage4-completed-*"
+    },
+    "realOpenAICalls": 0,
+    "untested": [
+      "실제 계정·실제 Google 로그인",
+      "운영 배포 및 학교 규모 부하",
+      "휴대폰 실기기"
+    ]
+  },
+  "adminManagementStage3": {
+    "status": "local-completed",
+    "handoff": "docs/ADMIN_MANAGEMENT_20261217.md",
+    "before": "C:\\Dev\\mind-color-backups\\mind-color-mind-stage3-before-20261217-200018-836-KST-22dacf",
+    "base": "1e89525",
+    "checks": {
+      "adminUnit": "174/174",
+      "rulesEmulator": "52/52",
+      "focusedAfterCacheFix": "2/2",
+      "adminChromeAndEmulator": "56/56",
+      "productionBuild": "passed with chunk >500 kB warning",
+      "productionPreview": "1/1",
+      "format": "passed",
+      "diffCheck": "passed"
+    },
+    "productionChanges": false,
+    "realAccountsChanged": false,
+    "next": "로컬 3단계 검증 완료. 운영 계정 관리 활성화·배포는 별도 승인 필요. 1~9 기존 학급 값 보존. 실제 학교 규모 성능과 실기기 미검증.",
+    "initialChecks": {
+      "unit": "174/174",
+      "browser": "51/55",
+      "failed": [
+        "directory-shortcut-fixture",
+        "class-history-ime-360-768-1440"
+      ]
+    },
+    "extraCheck": {
+      "browser": "1/2",
+      "passed": "mobile disable and recovery",
+      "failed": "new session reused previous server directory snapshot"
+    },
+    "date": "2026-12-17",
+    "scope": "가입 승인·계정 변경과 이력, 미배정 학생과 담당 교사 없는 학급, 고등학교 학년 표기, 관리자 화면 이동과 한글 조합",
+    "productionRead": {
+      "published": "38dd5f3",
+      "VITE_ACCOUNT_MANAGEMENT_ENABLED": "not found",
+      "ACCOUNT_MANAGEMENT_ENABLED": "not found",
+      "VITE_CLASS_MANAGEMENT_ENABLED": "enabled",
+      "CLASS_MANAGEMENT_ENABLED": "enabled"
+    },
+    "git": {
+      "branch": "main",
+      "head": "1e89525",
+      "trackedChanges": 77,
+      "newFiles": 27,
+      "stage3Changed": 33,
+      "stage3New": 5,
+      "committed": false
+    },
+    "backups": {
+      "inProgress": [
+        "admin-management-linked",
+        "admin-management-check",
+        "admin-management-ime",
+        "admin-management-restore",
+        "admin-directory-session"
+      ],
+      "failures": [
+        "C:\\Dev\\mind-color-backups\\mind-color-admin-management-regression-failed-20261217-232558-059-KST-79bcb3",
+        "C:\\Dev\\mind-color-backups\\mind-color-admin-directory-cache-failed-20261217-233559-608-KST-60d0c4"
+      ],
+      "completedPattern": "C:/Dev/mind-color-backups/mind-color-admin-management-stage3-completed-*"
+    },
+    "realOpenAICalls": 0,
+    "run": [
+      "npm run format",
+      "npm run format:check",
+      "node --test tests/admin-*.test.js tests/user-approval.test.js tests/account-management*.test.js tests/class-*.test.js tests/app-*.test.js tests/auto-sharing-lifecycle.test.js",
+      "npm run test:rules",
+      "demo-mind-color Auth/Firestore emulators → playwright.firebase.config.js (account-management, admin-directory, class-management, user-approval)",
+      "npm run test:production (pretest:production npm run build)",
+      "git diff --check"
+    ],
+    "untested": [
+      "운영 로그인과 실제 계정 변경",
+      "실기기·학교 규모 부하",
+      "관리자 외 전체 회귀"
+    ]
+  },
+  "stage": "warm-empathy-live-recheck-running",
+  "developmentStatus": "local-completed",
+  "currentTask": "공감 문장 지침(로컬)과 대화 화면 떠날 때 확인 버그 수정. 전체 브라우저 검증 실행 중.",
+  "autoSharingStage2": {
+    "date": "2026-12-17",
+    "status": "local-completed",
+    "handoff": "docs/AUTOMATIC_SHARING_20261217.md",
+    "base": "1e89525",
+    "before": "mind-color-mind-stage2-before-20261217-113448-442-KST-e781eb",
+    "scope": "별도 동의한 학생의 새 마음색·감정과 선택적 통계. 기존 동의 전환 및 과거 비공개 소급 금지",
+    "initialChecks": {
+      "rules": "52/52",
+      "unit": "76/77",
+      "chrome": "23/24",
+      "failed": [
+        "교사 공통 통계 안내 문구",
+        "기존 수동 피드백 저장 직후 빠른 수정"
+      ]
+    },
+    "failedBackup": "mind-color-auto-sharing-regression-failed-20261217-172028-634-KST-012f03",
+    "next": "운영 적용은 별도 승인 범위. 인덱스와 Rules·서버·앱 일치 확인 필요. 학생이 최종 확인한 AI 감정 요약은 6단계까지 공유하지 않음.",
+    "productionChanged": false,
+    "paidCalls": 0,
+    "checks": {
+      "unit": "737/737",
+      "firestoreEmulator": "52/52",
+      "firebaseChromeSelected": "24/24",
+      "netlifyBadgeSimulation": "2/2",
+      "format": "passed",
+      "productionBuild": "passed, chunk >500 kB warning",
+      "localProductionPreview": "1/1"
+    },
+    "rulesSha256": "f3dd7667911a1c7e357c559ff3a6a3e877de25cb71ca4db665bca2537e43aa55",
+    "fixes": [
+      "사본이 없을 때의 안내 문구",
+      "피드백 연속 저장 시 최신 초안과 잠금 유지",
+      "저장 안내 동의와 일치 확인, 학급 재배정 시 이전 응답 폐기"
+    ],
+    "git": {
+      "branch": "main",
+      "trackedChanges": 52,
+      "newFiles": 22,
+      "stage2Updated": 27,
+      "stage2Added": 12,
+      "committed": false
+    },
+    "checkpoints": [
+      "auto-privacy-security",
+      "auto-privacy-ui",
+      "auto-sharing-check"
+    ],
+    "completedPattern": "C:/Dev/mind-color-backups/mind-color-auto-sharing-stage2-completed-*"
+  },
+  "privacyConsentStage1": {
+    "date": "2026-12-17",
+    "scope": "학생 개인정보와 사전 동의 1단계",
+    "handoff": "docs/PRIVACY_CONSENT_20261217.md",
+    "base": "1e89525",
+    "status": "local-completed",
+    "files": [
+      "firestore.rules",
+      "src/consent-*",
+      "src/firebase",
+      "src/views",
+      "src/app",
+      "server/firebase-admin.mjs",
+      "server/learning-worksheet-*",
+      "api",
+      "netlify/functions",
+      "tests",
+      "src/learning-worksheets.js",
+      "src/ai-consent.js",
+      "src/theme.css",
+      "docs/WORK_STATUS.json",
+      "docs/PRIVACY_CONSENT_20261217.md",
+      "AGENTS.md"
+    ],
+    "failed": [
+      "Rules 예약어 접근 수정 후 47건 통과",
+      "로컬 Chrome 첫 실행 7/8 통과. 계정 메뉴를 열지 않아 로그아웃에서 시간 초과",
+      "통합 109/112. 학급 변경 중 검색, 저장과 오프라인 전환 순서, 360px 초기 거부 조작 수정 후 관련 24건 통과",
+      "한글 조합 상태 필드 composing 2회 목록 누락. 수동 대조 후 목록 갱신, 관련 단위 55건 통과"
+    ],
+    "next": "1단계 로컬 완료. 학교 운영 기준 확인 전 가상 계정만 사용하며 교사 자동 공유는 비활성 유지",
+    "productionChanged": false,
+    "openAiCalls": 0,
+    "localRulesSha256": "dc5fe6f9b57bdb5314da7bccaf730710ca170e59af2b1ba10d2e59dd48b530ea",
+    "checks": {
+      "rulesEmulatorPassed": 47,
+      "unitBeforeFinalFixesPassed": 717,
+      "finalFocusedUnitPassed": 55,
+      "initialChromePassed": 7,
+      "firstIntegrationPassed": 109,
+      "finalChromePassed": 24,
+      "chromeWidths": [
+        360,
+        768,
+        1440
+      ],
+      "prettier": "passed",
+      "productionBuild": "passed with >500 kB warning",
+      "productionPreviewPassed": 1,
+      "externalCalls": 0
+    },
+    "remaining": [
+      "실제 학교 처리 근거, 서면 동의 범위, 법정대리인 확인, 보관·파기 기준, 국외 처리 조건 및 문의처 미확정",
+      "운영 Rules, Netlify, 실제 OpenAI 및 실제 계정은 적용·검증하지 않음"
+    ],
+    "backups": {
+      "before": "mind-color-privacy-stage1-before-20261216-215903-922-KST-ef398c",
+      "checkpoints": [
+        "privacy-schema",
+        "privacy-resume",
+        "privacy-flow",
+        "privacy-fixes"
+      ],
+      "failures": [
+        "privacy-rules-compile",
+        "privacy-logout",
+        "privacy-browser",
+        "privacy-ime-inventory"
+      ],
+      "completedPattern": "C:/Dev/mind-color-backups/mind-color-privacy-stage1-completed-*"
+    }
+  },
   "f1Progress": {
     "beforeBackup": "mind-color-f1-ai-quality-before-20261205-091502-903-KST-6ef6b2",
     "authorization": {
@@ -1243,7 +2572,7 @@
       "priorCompletedBackupRetained": true
     }
   },
-  "updatedAt": "2026-12-12",
+  "updatedAt": "2026-12-19T22:16:43+09:00",
   "releaseReadiness": {
     "status": "conditional-go",
     "reviewCompletedAt": "2026-12-05T10:52:52.982Z",

@@ -1,4 +1,5 @@
 import { escapeHtml as esc } from '../ui.js';
+import { HIGH_SCHOOL_GRADES, OTHER_GRADES, classGradeLabel } from '../class-grades.js';
 import { CLASS_CHANGE_REASONS, CLASS_DELETE_REASONS } from '../class-management.js';
 
 const reasonLabels = Object.fromEntries([...CLASS_CHANGE_REASONS, ...CLASS_DELETE_REASONS]);
@@ -9,6 +10,19 @@ const roleLabel = value => (value === 'teacher' ? '교사' : '학생');
 const chosen = (actual, value) => (String(actual) === String(value) ? 'selected' : '');
 const option = (value, label, actual) =>
   `<option value="${esc(value)}" ${chosen(actual, value)}>${esc(label)}</option>`;
+function gradeOptions(current, placeholder) {
+  const options = values =>
+    values.map(grade => option(grade, classGradeLabel(grade), current)).join('');
+  return (
+    option('', placeholder, current) +
+    '<optgroup label="고등학교">' +
+    options(HIGH_SCHOOL_GRADES) +
+    '</optgroup>' +
+    '<optgroup label="학교급 미지정">' +
+    options(OTHER_GRADES) +
+    '</optgroup>'
+  );
+}
 const error = (value, id = '') =>
   value
     ? `<p ${id ? `id="${id}" tabindex="-1"` : ''} class="access-note access-error" role="alert">` +
@@ -55,7 +69,7 @@ function describe(value) {
   const details = [
     ['학급명', value.name],
     ['학년도', value.year],
-    ['학년', value.grade],
+    ['학년', value.grade == null ? null : classGradeLabel(value.grade)],
     ['반', value.section],
     ['학급 상태', statusLabel(value.status)],
     ['대상 역할', value.role ? roleLabel(value.role) : null],
@@ -259,7 +273,9 @@ export function renderClassManagement(state = {}) {
           `</label><label class="field" for="class-editor-year"><span>학년도</span>` +
           `<input id="class-editor-year" type="number" min="2000" max="2100" required value="${esc(editor.year)}" ${locked ? 'disabled' : ''}>` +
           `</label><label class="field" for="class-editor-grade"><span>학년</span>` +
-          `<input id="class-editor-grade" type="number" min="1" max="12" required value="${esc(editor.grade)}" ${locked ? 'disabled' : ''}>` +
+          `<select id="class-editor-grade" required aria-describedby="class-grade-note" ${locked ? 'disabled' : ''}>` +
+          gradeOptions(editor.grade, '학년 선택') +
+          `</select>` +
           `</label><label class="field" for="class-editor-section"><span>반</span>` +
           `<input id="class-editor-section" required maxlength="20" value="${esc(editor.section)}" ${locked ? 'disabled' : ''}>` +
           `</label>` +
@@ -271,7 +287,9 @@ export function renderClassManagement(state = {}) {
                 `</select></label>`
               : ''
           }` +
-          `</div>${reasonControl}` +
+          `</div>` +
+          `<p id="class-grade-note" class="record-meta">고등학교 1~3학년은 각각 10~12로 저장돼요. 학교급 미지정 학년은 직접 변경할 때만 바뀌어요.</p>` +
+          reasonControl +
           `<p class="record-meta">필수 항목을 입력하고 등록 내용을 확인한 뒤 최종 적용해 주세요.</p>` +
           `<div class="class-editor-actions">` +
           `<button id="class-editor-preview" type="submit" class="button secondary" ${locked || !reason ? 'disabled' : ''}>` +
@@ -291,49 +309,52 @@ export function renderClassManagement(state = {}) {
     `<label class="field" for="class-filter-year"><span>학년도</span>` +
     `<input id="class-filter-year" type="number" min="2000" max="2100" value="${esc(filters.year)}" placeholder="전체">` +
     `</label><label class="field" for="class-filter-grade"><span>학년</span>` +
-    `<input id="class-filter-grade" type="number" min="1" max="12" value="${esc(filters.grade)}" placeholder="전체">` +
+    `<select id="class-filter-grade">` +
+    gradeOptions(filters.grade, '전체') +
+    `</select>` +
     `</label><label class="field" for="class-filter-section"><span>반</span>` +
     `<input id="class-filter-section" maxlength="20" value="${esc(filters.section)}" placeholder="전체">` +
     `</label><label class="field" for="class-filter-status"><span>학급 상태</span>` +
     `<select id="class-filter-status">` +
-    `${option('all', '전체', filters.status)}${option('active', '운영 중', filters.status)}${option('inactive', '운영 종료', filters.status)}` +
+    `${option('all', '전체', filters.status)}${option('active', '운영 중', filters.status)}${option('inactive', '운영 종료', filters.status)}${option('no-teacher', '운영 중 · 담당 교사 없음', filters.status)}` +
     `</select></label></div>\n` +
-    `  ${error(listError)}${
-      listLoading
-        ? '<p role="status" class="record-meta">학급 목록을 확인하고 있습니다.</p>'
-        : `<p id="class-list-count" class="record-meta">조건에 맞는 학급 ${Number.isSafeInteger(total) ? total : 0}개</p>` +
-          `<div class="class-management-list">` +
-          `${
-            classes
-              .map(
-                item =>
-                  `<button type="button" class="class-management-row ${classroom?.id === item.id ? 'selected' : ''}" data-action="class-select" data-class-id="${esc(item.id)}" ${locked ? 'disabled' : ''}>` +
-                  `<strong>${esc(item.name)}</strong><span class="record-meta">` +
-                  `${esc(item.year || '학년도 미등록')} · ${esc(item.grade || '학년 미등록')}학년 · ${esc(item.section || '반 미등록')}반</span>` +
-                  `<span class="record-meta">학생 ${item.studentCount || 0}명 · 교사 ${item.teacherCount || 0}명</span>` +
-                  `<span class="tag ${item.status === 'active' ? 'green' : ''}">` +
-                  `${statusLabel(item.status)}</span></button>`,
-              )
-              .join('') ||
-            '<p class="class-management-empty muted">조회된 학급이 없습니다. 검색 조건을 바꾸거나 새 학급을 만들어 주세요.</p>'
-          }` +
-          `</div><nav class="class-management-pagination" aria-label="학급 목록 페이지">` +
-          `<span class="record-meta">${page} / ${pageCount}페이지</span><div>` +
-          `<button id="class-prev" type="button" class="button secondary small" data-action="class-prev" ${page <= 1 ? 'disabled' : ''}>이전 학급 목록</button>` +
-          `<button id="class-next" type="button" class="button secondary small" data-action="class-next" ${page >= pageCount ? 'disabled' : ''}>다음 학급 목록</button>` +
-          `</div></nav>`
-    }\n` +
-    `  ${error(detailError)}${
+    `  ${state.assignmentTask === 'move' ? '<p id="class-assignment-step" class="access-note">학생이 옮겨 갈 학급을 선택해 주세요. 다음 화면에서 이전 학급과 학생을 선택할 수 있어요.</p>' : ''}
+      ${error(listError, 'class-list-error')}${
+        listLoading
+          ? '<p role="status" class="record-meta">학급 목록을 확인하고 있습니다.</p>'
+          : `<p id="class-list-count" class="record-meta">조건에 맞는 학급 ${Number.isSafeInteger(total) ? total : 0}개</p>` +
+            `<div class="class-management-list">` +
+            `${
+              classes
+                .map(
+                  item =>
+                    `<button type="button" class="class-management-row ${classroom?.id === item.id ? 'selected' : ''}" data-action="class-select" data-class-id="${esc(item.id)}" ${locked ? 'disabled' : ''}>` +
+                    `<strong>${esc(item.name)}</strong><span class="record-meta">` +
+                    `${esc(item.year || '학년도 미등록')} · ${esc(classGradeLabel(item.grade))} · ${esc(item.section || '반 미등록')}반</span>` +
+                    `<span class="record-meta">학생 ${item.studentCount || 0}명 · 교사 ${item.teacherCount || 0}명</span>` +
+                    `<span class="tag ${item.status === 'active' ? 'green' : ''}">` +
+                    `${item.status === 'active' && item.teacherCount === 0 ? '운영 중 · 담당 교사 없음' : statusLabel(item.status)}</span></button>`,
+                )
+                .join('') ||
+              '<p class="class-management-empty muted">조회된 학급이 없습니다. 검색 조건을 바꾸거나 새 학급을 만들어 주세요.</p>'
+            }` +
+            `</div><nav class="class-management-pagination" aria-label="학급 목록 페이지">` +
+            `<span class="record-meta">${page} / ${pageCount}페이지</span><div>` +
+            `<button id="class-prev" type="button" class="button secondary small" data-action="class-prev" ${page <= 1 ? 'disabled' : ''}>이전 학급 목록</button>` +
+            `<button id="class-next" type="button" class="button secondary small" data-action="class-next" ${page >= pageCount ? 'disabled' : ''}>다음 학급 목록</button>` +
+            `</div></nav>`
+      }\n` +
+    `  ${error(detailError, 'class-detail-error')} ${
       detailLoading
         ? '<p role="status" class="access-note">학급 구성원을 확인하고 있습니다.</p>'
         : ''
     }\n` +
     `  ${
       classroom && !detailLoading
-        ? `<article id="class-detail" class="class-management-detail">` +
+        ? `<article id="class-detail" tabindex="-1" class="class-management-detail">` +
           `<div class="panel-heading"><div><h3>${esc(classroom.name)}</h3>` +
           `<p class="record-meta">` +
-          `${esc(classroom.year || '학년도 미등록')} · ${esc(classroom.grade || '학년 미등록')}학년 · ${esc(classroom.section || '반 미등록')}반</p>` +
+          `${esc(classroom.year || '학년도 미등록')} · ${esc(classGradeLabel(classroom.grade))} · ${esc(classroom.section || '반 미등록')}반</p>` +
           `</div>` +
           `<button id="class-edit" class="button secondary small" type="button" data-action="class-edit" ${locked ? 'disabled' : ''}>학급 정보 수정</button>` +
           `</div><p class="record-meta">` +
@@ -385,7 +406,7 @@ export function renderClassManagement(state = {}) {
           `<button id="class-candidate-search" type="submit" class="button secondary" ${locked || candidatesLoading ? 'disabled' : ''}>배정 대상 조회</button>` +
           `</form>` +
           `<p class="record-meta">사용자 화면에서 가입을 승인한 계정만 배정할 수 있어요.</p>\n` +
-          `    ${error(candidatesError)}${
+          `    ${error(candidatesError, 'class-candidate-error')}${
             candidatesLoading
               ? '<p role="status" class="record-meta">배정 대상 계정을 확인하고 있습니다.</p>'
               : ''
@@ -465,11 +486,11 @@ export function renderClassManagement(state = {}) {
           `${previewKind === 'delete' ? '삭제하기' : '확인하고 적용'}</button></div></dialog>`
         : ''
     }\n` +
-    `  <section id="class-history" class="class-history">` +
+    `  <section id="class-history" tabindex="-1" class="class-history">` +
     `<div class="panel-heading"><h3>학급 변경 이력</h3>` +
     `<button id="class-history-reload" type="button" class="button secondary small" data-action="class-history" ${historyLoading ? 'disabled' : ''}>학급 이력 조회</button>` +
     `</div>` +
-    `${error(historyError)}${
+    `${error(historyError, 'class-history-error')}${
       historyLoading
         ? '<p role="status" class="record-meta">변경 이력을 확인하고 있습니다.</p>'
         : ''

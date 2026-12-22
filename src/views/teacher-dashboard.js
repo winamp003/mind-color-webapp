@@ -159,7 +159,7 @@ function studentList(model) {
           `<span class="student-number">${esc(student.number)}</span>${esc(student.name)}` +
           `</th><td>${student.recordCount}개</td><td>${student.sharedCount}개</td><td>` +
           `${student.submissionCount}개</td><td>${student.pendingFeedbackCount}개</td><td>` +
-          `${student.lastRecordDate || '공유 기록 없음'}</td><td>` +
+          `${student.lastRecordDate || '집계 기록 없음'}</td><td>` +
           `<button type="button" class="button secondary small" data-action="teacher-select-student" data-student-id="${esc(student.id)}">학생 상세</button>` +
           `</td></tr>`,
       )
@@ -171,7 +171,26 @@ function studentList(model) {
     `</section>`
   );
 }
+export function renderAutomaticCopy(copy, studentName = '') {
+  const standalone = Boolean(studentName);
+  const style = standalone ? 'panel detail-panel' : 'teacher-copy-card';
+  const title = copy.color ? (copy.emotions.length ? '마음색과 감정' : '마음색') : '감정';
+  return (
+    `<article class="${style}" data-copy-id="${esc(copy.id)}">` +
+    `<div class="panel-heading"><h3>${title}</h3><span class="tag">자동 공유</span></div>` +
+    `<p class="record-meta">${standalone ? esc(studentName) + ' · ' : ''}${formatDate(copy.date, true)}</p>` +
+    `<div class="detail-color">` +
+    (copy.color
+      ? `<span class="record-swatch" style="background:${esc(copy.color)}" aria-hidden="true"></span>` +
+        `<span>${esc(copy.color)}</span>`
+      : '') +
+    copy.emotions.map(label => `<span class="tag">${esc(label)}</span>`).join(' ') +
+    `</div><p class="record-meta">열람 전용 · ${copy.statistics ? '통계 포함' : '통계 제외'}</p>` +
+    `</article>`
+  );
+}
 function copyArticle(copy, selectedId) {
+  if (copy.autoShared) return renderAutomaticCopy(copy);
   const selected = copy.id === selectedId;
   return (
     `<article class="teacher-copy-card" data-copy-id="${esc(copy.id)}">` +
@@ -227,7 +246,9 @@ function studentSupport(model, studentId, { alerts = null, demo = false } = {}) 
     completed: '확인 완료',
   };
   const sourceIds = new Set(
-    model.copies.filter(copy => copy.studentId === studentId).map(copy => copy.id),
+    model.copies
+      .filter(copy => copy.studentId === studentId && !copy.autoShared)
+      .map(copy => copy.id),
   );
   const visible = alerts.filter(
     alert =>
@@ -267,11 +288,19 @@ function detail(model, studentId, selectedId, supportOptions) {
       `</section>`
     );
   const copies = student.records.flatMap(record => record.copies);
-  const selected = copies.find(copy => copy.id === selectedId) || copies[0];
+  const readOnly = model.copies.filter(
+    copy => copy.studentId === student.id && copy.autoShared && !copy.statistics,
+  );
+  if (readOnly.length) {
+    copies.push(...readOnly);
+    copies.sort((a, b) => b.date.localeCompare(a.date));
+  }
+  const targets = copies.filter(copy => !copy.autoShared);
+  const selected = targets.find(copy => copy.id === selectedId) || targets[0];
   return (
     `<section id="teacher-student-detail"><div class="page-heading"><div><h1>` +
     `${esc(student.name)} 학생의 공유 기록</h1><p class="muted">` +
-    `${model.range.label} · ${student.recordCount}개 기록 · ${copies.length}개 동의 사본</p>` +
+    `${model.range.label} · ${copies.some(copy => copy.autoShared) ? `통계에 포함된 기록 ${student.recordCount}개` : `${student.recordCount}개 기록 · ${copies.length}개 동의 사본`}</p>` +
     `</div>` +
     `<button type="button" class="button secondary" data-action="teacher-dashboard-home">학급 현황으로</button>` +
     `</div><p class="principle-note">${model.privacyNote}</p>` +

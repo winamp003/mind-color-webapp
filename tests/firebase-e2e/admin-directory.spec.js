@@ -615,3 +615,61 @@ for (const width of [360, 768, 1440])
       await expect(page.locator('#admin-directory-table-wrap')).toBeFocused();
     },
   );
+
+test('관리자 바로가기에서 미배정·담당 교사 없음·학급 만들기·이동 양식이 바로 열린다', async ({
+  page,
+}) => {
+  test.setTimeout(75000);
+  await page.setViewportSize({ width: 360, height: 800 });
+  const initial = page.waitForRequest(
+    req => req.url().endsWith(endpoint) && req.method() === 'POST',
+  );
+  await login(page);
+  expect((await initial).postDataJSON().refresh).toBe(true);
+  const main = async () => {
+    await openAdminPage(page, 'admin');
+    await expect(page.locator('[data-admin-task="no-teacher"] strong')).toHaveText(/^\d+$/);
+  };
+  await main();
+  await page.locator('[href="#/admin/users/unassigned"]').press('Enter');
+  await expect(page.locator('#admin-directory-role')).toHaveValue('unassigned-student');
+  await search(page, '디렉터리 회귀');
+  await expect(page.locator('[data-directory-user="' + uid(9) + '"]')).toContainText('학급 미배정');
+  await expect(page.locator('[data-directory-user="' + uid(3) + '"]')).toHaveCount(0);
+  await expect(page.locator('[data-directory-user="' + uid(6) + '"]')).toHaveCount(0);
+  await expect(page.locator('[data-directory-user="' + uid(1) + '"]')).toHaveCount(0);
+  await main();
+  await page.locator('[data-admin-task="disabled"] a').click();
+  await expect(page.locator('#admin-directory-status')).toHaveValue('disabled');
+  await page.locator('#admin-directory-result-count').waitFor();
+  await main();
+  await page.locator('[data-admin-task="pending"] a').click();
+  await expect(page.locator('#admin-directory-role')).toHaveValue('pending');
+  await main();
+  await page.locator('[href="#/admin/classes/create"]').press('Enter');
+  await expect(page.locator('#class-editor-name')).toBeFocused();
+  await expect(page.locator('#class-editor-name')).toBeInViewport({ ratio: 1 });
+  await page.locator('[data-action="class-cancel-editor"]').click();
+  const target = page.locator('[data-class-id="' + prefix + 'class"]');
+  const selectRoom = async () => {
+    await page.locator('#class-list-query').fill('디렉터리 검증 학급');
+    await page.locator('#class-list-query').press('Enter');
+    await expect(target).toContainText('담당 교사 없음');
+    await target.click();
+  };
+  await main();
+  await page.locator('[data-admin-task="no-teacher"] a').click();
+  await expect(page.locator('#class-filter-status')).toHaveValue('no-teacher');
+  await selectRoom();
+  await expect(page.locator('#class-candidate-role')).toHaveValue('teacher');
+  await expect(page.locator('#class-candidate-query')).toBeFocused();
+  await main();
+  await page.locator('[href="#/admin/classes/move"]').click();
+  await expect(page.locator('#class-assignment-step')).toBeVisible();
+  await selectRoom();
+  await expect(page.locator('#class-membership-mode')).toHaveValue('move');
+  await expect(page.locator('#class-change-reason')).toHaveValue('student-transfer');
+  await expect(page.locator('#class-membership-source')).toBeFocused();
+  await expect(page.locator('#class-membership-source')).toBeInViewport({ ratio: 1 });
+  await expect(page.locator('main')).not.toContainText(privateCanary);
+});

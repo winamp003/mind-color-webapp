@@ -22,11 +22,17 @@ import {
 import { dataErrorMessage } from './messages.js';
 import { observeAccountSession } from '../firebase/account-session.js';
 import { dateKey } from '../data.js';
+import { studentConsentAccount } from '../firebase/student-consent.js';
 import { createFirebaseRepository } from '../firebase/repository.js';
-import { resetPhotoAnalysis, discardPhotoLoad } from './student-activity.js';
+import {
+  resetPhotoAnalysis,
+  discardPhotoLoad,
+  clearExpressionSession,
+} from './student-activity.js';
 import { route, render, renderPreservingFocus } from './render.js';
 import {
   aiConsent,
+  noticePreference,
   worksheets,
   chat,
   admin,
@@ -34,6 +40,7 @@ import {
   adminDirectory,
   accountManagement,
   classManagement,
+  classRequests,
   research,
   studentStart,
   accountManagementAvailable,
@@ -65,13 +72,16 @@ function clearSessionData() {
   adminDirectory.reset();
   accountManagement.reset();
   classManagement.reset();
+  classRequests.reset();
   studentStart.reset();
   admin.reset();
   research.reset();
   researchAdmin.reset();
+  clearExpressionSession();
   resetPhotoAnalysis(true);
   chat.reset();
   aiConsent.bind(null);
+  noticePreference.bind(null);
   temporaryRecords.clear();
   photoDescriptions.clear();
   appState.chatCompleted = false;
@@ -99,6 +109,7 @@ function clearSessionData() {
   appState.recordQuery = '';
   appState.dataError = '';
   appState.dataLoading = false;
+  appState.teacherClassRequest = null;
   appState.mutationBusy = false;
   appState.savingRoute = '';
 }
@@ -118,7 +129,12 @@ async function acceptSession(next) {
   const version = ++appState.sessionVersion;
   clearSessionData();
   appState.session = { ...next };
-  if (next.user && next.role === 'student') chat.setConsent(aiConsent.bind(next.user.uid).text);
+  if (next.user && classManagementAvailable() && (next.role || next.status === 'unapproved'))
+    classRequests.reset(next.role || 'pending');
+  if (next.user && next.role === 'student') {
+    noticePreference.bind(next.user.uid);
+    aiConsent.bind(studentConsentAccount(appState.firebase.db, next.user.uid));
+  }
   appState.loginBusy = false;
   appState.loginError = next.error || '';
   if (!next.user || !next.role) {
@@ -130,8 +146,12 @@ async function acceptSession(next) {
       history.replaceState(null, '', '#/admin');
     render();
     void admin.load();
-    void adminDirectory.load();
-    if (classManagementAvailable()) void classManagement.loadList();
+    // A previous administrator session may have cached the directory before a new signup.
+    void adminDirectory.load({ refresh: true });
+    if (classManagementAvailable()) {
+      void classManagement.loadList();
+      void classRequests.act('refresh', undefined, undefined, { silent: true });
+    }
     return;
   }
   if (!location.hash.startsWith('#/' + next.role + '/'))
@@ -145,6 +165,8 @@ async function acceptSession(next) {
     db: appState.firebase.db,
     uid: next.user.uid,
     role: next.role,
+    getToken: () => next.user.getIdToken(),
+    getConsent: () => aiConsent.state,
     onChange: () => {
       if (
         version !== appState.sessionVersion ||
@@ -167,6 +189,10 @@ async function acceptSession(next) {
         appState.draft.submitted = false;
       }
       renderPreservingFocus();
+    },
+    onClassReady: () => {
+      if (version === appState.sessionVersion && next.role === 'teacher' && navigator.onLine)
+        appState.dataError = '';
     },
     onError: error => {
       if (version === appState.sessionVersion) {

@@ -1,8 +1,10 @@
+import { renderSavePrivacy } from './auto-sharing.js';
 import { renderStudentHome } from './student-home.js';
 import { COLORS, EMOTIONS } from '../data.js';
 import { escapeHtml as esc, icon, formatDate } from '../ui.js';
 import { recordLabel } from '../domain.js';
 import { PHOTO_DESCRIPTION_MAX_LENGTH } from '../photo-analysis.js';
+import { renderSavedMindSummary } from './mind-summary.js';
 const ownRecords = (records, studentId) =>
   records
     .filter(record => record.studentId === studentId)
@@ -22,7 +24,8 @@ const colorAndEmotions = value =>
       `</div>`
     : '';
 const recordBody = value =>
-  value.body.trim() ? `<div class="record-body">${esc(value.body)}</div>` : '';
+  (value.body.trim() ? `<div class="record-body">${esc(value.body)}</div>` : '') +
+  renderSavedMindSummary(value);
 const recordEditors = record =>
   `<div class="review-editor-actions" aria-label="기록의 활동별 수정">` +
   `${(record.temporary
@@ -57,19 +60,23 @@ const recordCard = record =>
       : ''
   }` +
   `<span class="record-meta visibility">` +
-  `${icon(record.shared || record.submitted ? 'share' : 'lock')}${
+  `${icon(record.autoShared || record.shared || record.submitted ? 'share' : 'lock')}${
     record.temporary
       ? '이 탭에 임시 보관'
-      : record.needsTeacherConsent
-        ? '이전 동의 보존 · 현재 교사 비공개'
-        : record.shared
-          ? '교사에게 공유'
-          : record.submitted
-            ? '수행평가 제출'
-            : '현재 학급에 공유 안 함'
+      : record.autoShared
+        ? record.shared
+          ? '자동·개별 공유 중'
+          : '자동 공유 중'
+        : record.needsTeacherConsent
+          ? '이전 동의 보존 · 현재 교사 비공개'
+          : record.shared
+            ? '교사에게 공유'
+            : record.submitted
+              ? '수행평가 제출'
+              : '현재 학급에 공유 안 함'
   }${record.feedback ? '<span class="feedback-dot">피드백 도착</span>' : ''}` +
   `</span></span></button>`;
-function renderPhotoAnalysis(state, allowed) {
+function renderPhotoAnalysis(state, allowed, linked = false) {
   let controls;
   if (state.phase === 'loading')
     controls = '<p class="chat-status" role="status">장면 설명을 준비하고 있어요.</p>';
@@ -89,7 +96,10 @@ function renderPhotoAnalysis(state, allowed) {
       `<div class="review-editor-actions">` +
       `<button type="button" class="button secondary small" data-action="edit-photo-description">설명 수정</button>` +
       `<button type="button" class="button secondary small" data-action="clear-photo-description">설명 삭제</button>` +
-      `</div>`;
+      `</div>` +
+      (linked
+        ? '<p class="record-meta">이 사진을 고른 이유나 나에게 담긴 의미를 이야기하고 싶다면 위의 AI 대화에서 이 설명을 골라 보세요.</p>'
+        : '');
   else
     controls =
       `<button type="button" class="button secondary small" data-action="write-photo-description">사진 설명 직접 적기</button>` +
@@ -99,14 +109,14 @@ function renderPhotoAnalysis(state, allowed) {
           : `<label class="check-option">` +
             `<input id="photo-analysis-consent" type="checkbox"><span>` +
             `<strong>내가 요청할 때 선택한 사진을 OpenAI로 보내는 데 동의해요.</strong>` +
-            `<small>이 브라우저에서 선택을 기억해요. 얼굴·이름·학교 등 개인정보가 없는 사진을 골라 주세요.</small></span>` +
+            `<small>이번 학년도 동안 이 계정에 선택을 기억해요. 얼굴·이름·학교 등 개인정보가 없는 사진을 골라 주세요.</small></span>` +
             `</label>`
       }` +
       `<button type="button" class="button secondary small" data-action="analyze-photo" ${allowed ? '' : 'disabled'}>AI 장면 설명 받기</button>`;
   return (
     `<section class="panel photo-analysis" aria-labelledby="photo-analysis-title">` +
     `<h2 id="photo-analysis-title">사진 설명 · 선택</h2>` +
-    `<p class="muted">사진에 보이는 장면을 설명해요. 확인한 설명은 이 탭의 사진 활동에서만 사용하며 AI 대화에 자동 첨부하지 않아요.</p>` +
+    `<p class="muted">장면 설명을 내 말로 고친 뒤 확인해 주세요. AI 대화에서는 내가 따로 고른 설명만 보내요. 사진은 첨부하지 않아요.</p>` +
     `${controls}<p id="photo-analysis-error" class="form-error" role="alert">` +
     `${esc(state.error)}</p>` +
     `${
@@ -130,21 +140,26 @@ export function renderStudent({
   canShare = false,
   error = '',
   assistContent = '',
+  expressionSwitch = '',
+  expressionDrafts = {},
   demo = false,
   photoAnalysis = null,
   photoConsent = false,
+  teacherPermission = true,
+  savePlan = null,
   researchContent = '',
   chatCompleted = false,
 }) {
   const mine = ownRecords(records, studentId);
-  if (page === 'home') return renderStudentHome({ records, studentId, chatCompleted });
+  if (page === 'home')
+    return renderStudentHome({ records, studentId, chatCompleted, expressionDrafts });
   if (page === 'records') {
     const needle = recordQuery.trim().toLocaleLowerCase('ko-KR');
     const visible = mine.filter(
       r =>
         (recordFilter === 'all' ||
-          (recordFilter === 'private' && !r.shared && !r.submitted) ||
-          (recordFilter === 'shared' && r.shared) ||
+          (recordFilter === 'private' && !r.shared && !r.autoShared && !r.submitted) ||
+          (recordFilter === 'shared' && (r.shared || r.autoShared)) ||
           (recordFilter === 'submitted' && r.submitted)) &&
         (!needle ||
           `${r.title} ${r.body} ${r.emotions.join(' ')}`
@@ -192,7 +207,7 @@ export function renderStudent({
         `<a class="button secondary" href="#/student/records">기록 목록으로</a>`
       );
     if (page === 'record' && !record.temporary && !demo) {
-      const blocked = record.shared || record.submitted;
+      const blocked = record.shared || record.autoShared || record.submitted;
       const deleteHelp = blocked
         ? '다른 학급을 포함한 모든 공유와 제출을 철회한 뒤 삭제할 수 있어요.'
         : '삭제한 개인 기록은 복구할 수 없어요.';
@@ -214,6 +229,9 @@ export function renderStudent({
             : ''
         }` +
         `</article><aside class="panel sharing-panel">` +
+        (record.autoShared
+          ? '<p class="access-note">자동 공유 중 · 공유·제출 관리에서 이 기록만 취소할 수 있어요.</p>'
+          : '') +
         `<a class="button secondary full" href="#/student/sharing/${esc(record.id)}">공유·제출 관리</a>` +
         `<div class="record-delete-panel"><h2>개인 기록 관리</h2><p class="record-meta">` +
         `${deleteHelp}</p>` +
@@ -267,24 +285,38 @@ export function renderStudent({
       `<section class="panel sharing-panel"><span class="tiny-icon">${icon('lock')}` +
       `</span><h1>공유·제출 관리</h1>` +
       `<p class="muted">학급별로 동의를 확인해요. 이전 학급에서도 기존 공유·제출을 철회할 수 있어요.</p>` +
+      (teacherPermission
+        ? ''
+        : '<p class="principle-note">새로 공유하려면 <a href="#/student/settings" class="text-link">개인정보와 AI 이용</a>에서 교사 공유를 켜 주세요. 기존 공유는 여기서 취소할 수 있어요.</p>') +
       `<form id="sharing-form" data-id="${esc(record.id)}">` +
+      (record.autoShared
+        ? '<label class="check-option"><input type="checkbox" name="automatic" checked><span><strong>이 기록의 자동 공유 유지</strong><small>선택을 해제하고 저장하면 자동 공유가 취소돼요. 다시 자동 공유되지 않아요.</small></span></label>'
+        : '') +
       `<label class="check-option">` +
-      `<input type="checkbox" name="shared" ${canShare || record.shared ? '' : 'disabled'} ${record.shared ? 'checked' : ''}>` +
+      `<input type="checkbox" name="shared" ${(canShare && teacherPermission) || record.shared ? '' : 'disabled'} ${record.shared ? 'checked' : ''}>` +
       `<span><strong>선생님께 공유</strong>` +
-      `<small>이 기록의 색, 감정, 글을 승인된 학급의 선생님께 공유해요. 사진은 전송하지 않아요.</small></span></label>` +
+      `<small>이 기록의 ${
+        record.mindSummary ? '색, 감정, 글과 내가 확인한 마음 정리를' : '색, 감정, 글을'
+      } 승인된 학급의 선생님께 공유해요. 사진은 전송하지 않아요.${
+        record.mindSummary ? ' AI 대화 원문과 AI 초안은 공유하지 않아요.' : ''
+      }</small></span></label>` +
       `<label class="check-option">` +
       `<input type="checkbox" name="submitted" ${
         (canShare && assignment.id) || record.submitted ? '' : 'disabled'
       } ${record.submitted ? 'checked' : ''}>` +
       `<span><strong>수행평가로 제출</strong>` +
-      `<small>제출 당시의 글과 색·감정 사본을 보존해 선생님께 보여줘요. 사진은 전송하지 않아요.</small></span></label>` +
-      `<p class="record-meta">두 항목을 모두 해제하면 현재 학급의 선생님 화면에서 숨겨져요. 다른 학급은 학급을 바꿔 별도로 확인해요. 제출 사본의 내용은 보존되며, 제출 취소는 교사 열람을 차단해요. 이전 학급에서는 새 공유·제출을 할 수 없으며 기존 사본은 원본 수정과 분리됩니다.</p>` +
+      // The submitted copy carries the confirmed summary too (contentOf, Rules source()).
+      `<small>제출 당시의 ${
+        record.mindSummary ? '글, 색·감정과 내가 확인한 마음 정리' : '글과 색·감정'
+      } 사본을 보존해 선생님께 보여줘요. 사진은 전송하지 않아요.</small></span></label>` +
+      `<p class="record-meta">공유와 제출을 모두 해제하면 현재 학급의 선생님 화면에서 숨겨져요. 다른 학급은 학급을 바꿔 별도로 확인해요. 제출 사본의 내용은 보존되며, 제출 취소는 교사 열람을 차단해요. 이전 학급에서는 새 공유·제출을 할 수 없으며 기존 사본은 원본 수정과 분리됩니다.</p>` +
       `<button class="button primary full" type="submit">공유 범위 저장</button></form>` +
       `</section>`
     );
   }
   const actions = (kind, submit = '저장하고 홈으로') =>
     `<div class="flow-actions">` +
+    (demo || kind === 'photo' ? '' : renderSavePrivacy(savePlan, draft)) +
     `<button type="button" class="button secondary" data-action="activity-home">홈으로 돌아가기</button>` +
     `<button class="button primary" type="submit">${submit}</button></div>` +
     `<p class="save-note">` +
@@ -293,7 +325,7 @@ export function renderStudent({
         ? '사진 원본과 설명은 서버에 저장하지 않아요. 새로고침하거나 로그아웃하면 사라져요.'
         : demo
           ? '이 체험의 기록은 탭 메모리에만 보관해요.'
-          : '이 활동의 기록만 저장해요. 다른 활동은 하지 않아도 괜찮아요. 공유·제출은 저장한 기록에서 따로 선택해요.'
+          : '이 활동의 기록만 저장해요. 일기 원문 공유와 수행평가 제출은 저장한 기록에서 따로 선택해요.'
     }` +
     `</p>`;
   let content = '';
@@ -342,7 +374,7 @@ export function renderStudent({
       `</div><section class="panel custom-emotion">` +
       `<label class="field" for="custom-emotion"><span>내 말로 직접 표현하기</span>` +
       `<span class="inline-input">` +
-      `<input id="custom-emotion" maxlength="30" placeholder="예: 뿌듯하면서 조금 아쉬워요">` +
+      `<input id="custom-emotion" value="${esc(draft.pendingEmotion || '')}" maxlength="30" placeholder="예: 뿌듯하면서 조금 아쉬워요">` +
       `<button class="button secondary" data-action="add-emotion" type="button">추가</button>` +
       `</span></label><div class="selected-emotions" aria-live="polite">` +
       `${draft.emotions
@@ -377,7 +409,9 @@ export function renderStudent({
       `<span class="record-meta">JPG, JPEG, PNG, WebP · 최대8MB · 3,200만 화소</span>` +
       `</section>` +
       `${
-        draft.photo && photoAnalysis ? renderPhotoAnalysis(photoAnalysis, photoConsent) : ''
+        draft.photo && photoAnalysis
+          ? renderPhotoAnalysis(photoAnalysis, photoConsent, Boolean(expressionSwitch))
+          : ''
       }${actions('photo', '이 탭에 보관하고 홈으로')}` +
       `</form>`;
   if (page === 'write' || page === 'review')
@@ -407,7 +441,7 @@ export function renderStudent({
     `<div class="activity-editor">` +
     `${
       error ? `<p class="form-error" role="alert">${esc(error)}</p>` : ''
-    }${content}${researchContent}` +
+    }${expressionSwitch}${content}${researchContent}` +
     `</div>`
   );
 }

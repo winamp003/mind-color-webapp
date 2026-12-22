@@ -79,6 +79,10 @@ function validResponse(data, request) {
       rowRoles.includes(user.role) &&
       typeof user.disabled === 'boolean' &&
       typeof user.approvalEligible === 'boolean' &&
+      (user.approval === undefined ||
+        (['approved', 'processing', 'needs-verification'].includes(user.approval?.state) &&
+          ['student', 'teacher'].includes(user.approval.role) &&
+          timestamp(user.approval.at))) &&
       ['verified', 'unassigned', 'needs-review'].includes(user.membershipStatus) &&
       Array.isArray(user.classes) &&
       user.classes.length <= 200 &&
@@ -171,14 +175,15 @@ export function createAdminDirectoryController({
       state.errorCode = '';
       changed();
     },
-    updateFilters(values = {}) {
-      if (roles.includes(values.role)) state.role = values.role;
+    updateFilters(values = {}, { refresh = false } = {}) {
+      if (roles.includes(values.role) || values.role === 'unassigned-student')
+        state.role = values.role;
       if (statuses.includes(values.status)) state.status = values.status;
       if (sorts.includes(values.sort)) state.sort = values.sort;
       if (directions.includes(values.direction)) state.direction = values.direction;
       const pageSize = Number(values.pageSize);
       if (pageSizes.includes(pageSize)) state.pageSize = pageSize;
-      return api.load({ page: 1 });
+      return api.load({ page: 1, refresh });
     },
     async load({ page = state.page, refresh = false } = {}) {
       const requestedPage = refresh
@@ -250,6 +255,15 @@ export function createAdminDirectoryController({
           approvalEligible: user.role === 'pending' && !user.disabled && user.approvalEligible,
           classes: user.classes.map(item => ({ id: item.id, name: item.name })),
           membershipStatus: user.membershipStatus,
+          ...(user.approval
+            ? {
+                approval: {
+                  role: user.approval.role,
+                  state: user.approval.state,
+                  at: user.approval.at,
+                },
+              }
+            : {}),
         }));
         state.counts = Object.fromEntries(
           ['total', ...rowRoles, 'enabled', 'disabled'].map(key => [key, data.counts[key]]),

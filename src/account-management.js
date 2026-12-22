@@ -94,6 +94,7 @@ function cleanOperation(value) {
   };
 }
 const initial = () => ({
+  reveal: null,
   selected: null,
   changeType: 'role',
   nextRole: 'student',
@@ -132,7 +133,10 @@ export function createAccountManagementController({
     historyController = null,
     intent = null;
   const state = initial(),
-    changed = () => onChange(state);
+    changed = (target, context) => {
+      if (target) state.reveal = { target, context };
+      onChange(state);
+    };
   function stop() {
     version++;
     controller?.abort();
@@ -155,6 +159,8 @@ export function createAccountManagementController({
     changed();
   }
   function invalidatePreview() {
+    state.reveal = null;
+    state.operation = null;
     state.preview = null;
     state.confirming = false;
     state.requestId = '';
@@ -229,7 +235,8 @@ export function createAccountManagementController({
         ? messages[operation.code]
         : '처리 결과를 추가로 확인해야 합니다. 결과 재확인을 눌러 주세요.';
     if (state.manualRequired) intent = null;
-    void api.loadHistory();
+    // A background refresh must not take focus away from the outcome.
+    void api.loadHistory({ reveal: false });
   }
   async function writeIntent() {
     if (!intent || state.busy) return false;
@@ -283,7 +290,10 @@ export function createAccountManagementController({
         state.busy = false;
         state.phase = '';
         controller = null;
-        changed();
+        changed(
+          state.error ? 'account-change-error' : 'account-change-notice',
+          'account-change-outcome',
+        );
       }
     }
   }
@@ -315,8 +325,7 @@ export function createAccountManagementController({
       state.nextRole = roleValues.includes(state.selected.role) ? state.selected.role : 'student';
       state.nextDisabled = !state.selected.disabled;
       state.reason = '';
-      state.operation = null;
-      changed();
+      changed('account-change-type', 'account-change-target');
       return true;
     },
     clearTarget() {
@@ -324,9 +333,8 @@ export function createAccountManagementController({
       stop();
       invalidatePreview();
       state.selected = null;
-      state.operation = null;
       state.reason = '';
-      changed();
+      changed('admin-directory-search');
     },
     setChangeType(value) {
       if (!editable() || !['role', 'disabled'].includes(value)) return;
@@ -358,7 +366,7 @@ export function createAccountManagementController({
       if (!state.selected || !reasonCodes.includes(state.reason)) {
         state.error = messages.INVALID_REQUEST;
         state.errorCode = 'INVALID_REQUEST';
-        changed();
+        changed('account-change-error');
         return false;
       }
       const change =
@@ -410,7 +418,8 @@ export function createAccountManagementController({
           state.busy = false;
           state.phase = '';
           controller = null;
-          changed();
+          if (state.error) changed('account-change-error');
+          else changed('account-open-confirm', 'account-change-preview');
         }
       }
     },
@@ -449,7 +458,7 @@ export function createAccountManagementController({
       state.confirming = false;
       state.requestId = '';
       intent = null;
-      changed();
+      changed('account-open-confirm', 'account-change-preview');
     },
     apply() {
       if (!state.confirming || !state.preview || !intent) return Promise.resolve(false);
@@ -468,6 +477,7 @@ export function createAccountManagementController({
       controller = active;
       state.busy = true;
       state.phase = 'recover';
+      state.notice = '';
       state.confirming = false;
       state.error = '';
       state.errorCode = '';
@@ -500,11 +510,14 @@ export function createAccountManagementController({
           state.busy = false;
           state.phase = '';
           controller = null;
-          changed();
+          changed(
+            state.error ? 'account-change-error' : 'account-change-notice',
+            'account-change-outcome',
+          );
         }
       }
     },
-    async loadHistory({ next = false } = {}) {
+    async loadHistory({ next = false, reveal = true } = {}) {
       const cursor = next ? state.historyCursor : null;
       if (next && !cursor) return false;
       stopHistory();
@@ -559,7 +572,9 @@ export function createAccountManagementController({
         if (stamp === historyVersion) {
           state.historyLoading = false;
           historyController = null;
-          changed();
+          if (reveal && !state.busy && !state.confirming)
+            changed(state.historyError ? 'account-history-error' : 'account-history-title');
+          else changed();
         }
       }
     },

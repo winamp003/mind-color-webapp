@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { openAdminPage } from './helpers/admin-pages.js';
+import { addAdminBadge, expectVisibleAdminFocus } from './helpers/admin-action-focus.js';
 import { initializeApp, deleteApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
@@ -658,8 +659,11 @@ test('a committed Auth change can complete its Firestore audit and gate after a 
 test('the existing administrator UI previews, cancels and explicitly confirms one account change', async ({
   page,
 }) => {
+  await page.setViewportSize({ width: 360, height: 900 });
   await login(page);
+  await addAdminBadge(page);
   await findUser(page, 'ui');
+  await expectVisibleAdminFocus(page, '#account-change-type');
   await page.locator('#account-change-type').selectOption('role');
   await page.locator('#account-next-role').selectOption('student');
   await page.locator('#account-change-reason').selectOption('role-correction');
@@ -677,7 +681,11 @@ test('the existing administrator UI previews, cancels and explicitly confirms on
     .poll(async () => (await auth.getUser(user('ui').uid)).customClaims.role)
     .toBe('student');
   await expect(page.locator('#account-change-confirm-dialog')).not.toBeVisible();
+  await expect(page.locator('#admin-directory-search-submit')).toBeEnabled();
+  await expectVisibleAdminFocus(page, '#account-change-notice');
+  await expect(page.locator('#account-change-result')).toContainText('완료');
   await page.locator('[data-action="account-history-reload"]').click();
+  await expectVisibleAdminFocus(page, '#account-history-title');
   await expect(page.locator('#account-history-section')).toContainText(user('ui').uid);
   expect((await auth.getUser(user('ui').uid)).customClaims.fixturePermission).toBe('preserve');
 });
@@ -688,13 +696,23 @@ for (const width of [360, 768, 1440])
     async ({ page }) => {
       await page.setViewportSize({ width, height: 1000 });
       await login(page);
+      await addAdminBadge(page);
       await findUser(page, 'ui');
+      await expectVisibleAdminFocus(page, '#account-change-type');
       await page.locator('#account-change-type').selectOption('disabled');
+      // The synthetic account is already active. A no-op must bring the server refusal into view.
+      await page.locator('#account-next-disabled').selectOption('enabled');
+      await page.locator('#account-change-reason').selectOption('access-review');
+      await page.locator('#account-change-preview-submit').press('Enter');
+      await expectVisibleAdminFocus(page, '#account-change-error');
+      await expect(page.locator('#account-change-error')).toContainText('현재 상태와 같은 변경');
+      await expect(page.locator('#account-change-preview')).toHaveCount(0);
       await page.locator('#account-next-disabled').selectOption('disabled');
       await page.locator('#account-change-reason').selectOption('access-review');
       await page.locator('#account-change-preview-form').evaluate(form => form.requestSubmit());
       await expect(page.locator('#account-change-preview')).toBeVisible();
       const open = page.locator('[data-action="account-open-confirm"]');
+      await expectVisibleAdminFocus(page, '#account-open-confirm');
       await open.focus();
       await page.keyboard.press('Enter');
       const dialog = page.locator('#account-change-confirm-dialog');
@@ -708,6 +726,42 @@ for (const width of [360, 768, 1440])
       expect(bounds.x + bounds.width).toBeLessThanOrEqual(width + 1);
       await page.keyboard.press('Escape');
       await expect(dialog).not.toBeVisible();
+      await expectVisibleAdminFocus(page, '#account-open-confirm');
       expect((await auth.getUser(user('ui').uid)).disabled).toBe(false);
     },
   );
+
+test('관리자 화면에서 가상 학생의 이용 중지와 복구를 확인하고 기존 기록을 보존한다', async ({
+  page,
+}) => {
+  test.setTimeout(60000);
+  const key = 'security',
+    uid = user(key).uid;
+  const before = await retained(key);
+  await page.setViewportSize({ width: 360, height: 920 });
+  await login(page);
+  await addAdminBadge(page);
+  for (const disabled of [true, false]) {
+    await findUser(page, key);
+    await expectVisibleAdminFocus(page, '#account-change-type');
+    await page.locator('#account-change-type').selectOption('disabled');
+    await page.locator('#account-next-disabled').selectOption(disabled ? 'disabled' : 'enabled');
+    await page.locator('#account-change-reason').selectOption('access-review');
+    await page.locator('#account-change-preview-submit').press('Enter');
+    await expectVisibleAdminFocus(page, '#account-open-confirm');
+    expect((await auth.getUser(uid)).disabled).toBe(!disabled);
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#account-change-confirm-dialog')).toBeVisible();
+    await page.locator('#account-change-apply').click();
+    await expectVisibleAdminFocus(page, '#account-change-notice');
+    await expect(page.locator('#account-change-result')).toContainText('완료');
+    expect((await auth.getUser(uid)).disabled).toBe(disabled);
+    expect((await db.doc('accountAccess/' + uid).get()).data().blocked).toBe(disabled);
+    expect(await retained(key)).toEqual(before);
+    const row = page.locator('[data-directory-user="' + uid + '"]');
+    await expect(row.locator('.tag').last()).toHaveText(disabled ? '비활성' : '활성');
+  }
+  await page.locator('[data-action="account-history-reload"]').click();
+  await expectVisibleAdminFocus(page, '#account-history-title');
+  await expect(page.locator('#account-history-section')).toContainText(uid);
+});

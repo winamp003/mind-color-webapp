@@ -1,3 +1,4 @@
+import { studentConsentFixture } from '../fixtures/student-consent.js';
 import { test, expect } from '@playwright/test';
 import { createServer } from 'node:http';
 import { createHash, createHmac } from 'node:crypto';
@@ -188,6 +189,7 @@ async function openChat(page) {
 }
 async function sendChat(page, text, count) {
   if (await page.locator('#chat-consent').count()) await page.locator('#chat-consent').click();
+  await expect(page.locator('#chat-form button[type="submit"]')).toBeEnabled();
   await page.locator('#chat-input').fill(text);
   await page.locator('#chat-input').press('Enter');
   await expect(page.locator('.guide-message')).toHaveCount(count);
@@ -201,6 +203,7 @@ async function choose(page) {
   );
   if (!(await page.locator('#research-consent').isChecked()))
     await page.locator('#research-consent').click();
+  await expect(page.locator('#research-search')).toBeEnabled();
 }
 async function token(key) {
   const response = await originalFetch(
@@ -279,6 +282,11 @@ test.beforeEach(async ({ context }) => {
   state.fail = false;
   state.gate = null;
   await seed();
+  // Non-browser topic requests share the same student as the UI.
+  await db
+    .doc('studentConsents/' + users.student)
+    .set(studentConsentFixture({ text: true, research: true }));
+  await db.doc('studentConsents/' + users.other).set(studentConsentFixture({ text: true }));
   await context.route(/^https?:\/\/(?!(?:127\.0\.0\.1|localhost)(?::\d+)?\/)/, route =>
     route.abort(),
   );
@@ -494,4 +502,22 @@ test('HTTP functions enforce student role, consent and UID-bound continuation', 
   ).toBe(400);
   expect(state.chats.length).toBe(1);
   expect(state.searches.length).toBe(0);
+});
+
+test('server consent revocation overrides asserted chat and search flags, even on a cache hit', async () => {
+  const student = await token('student');
+  const research = { topic: 'expression', consent: true };
+  expect((await post('research-search', student, research)).status).toBe(200);
+  expect(state.searches).toHaveLength(1);
+  await db.doc('studentConsents/' + users.student).set(studentConsentFixture());
+  for (const [endpoint, body] of [
+    ['research-search', research],
+    ['chat', { message: 'Synthetic blocked request.', consent: true }],
+  ]) {
+    const response = await post(endpoint, student, body);
+    expect(response.status).toBe(403);
+    expect((await response.json()).error.code).toBe('CONSENT_REQUIRED');
+  }
+  expect(state.searches).toHaveLength(1);
+  expect(state.chats).toHaveLength(0);
 });

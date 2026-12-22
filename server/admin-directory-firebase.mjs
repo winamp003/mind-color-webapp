@@ -1,3 +1,4 @@
+import { readDirectoryApprovals } from './user-approval-firebase.mjs';
 import { getFirebaseAdminServices, verifyFirebaseToken } from './firebase-admin.mjs';
 
 export const DIRECTORY_CLASS_LIMIT = 50;
@@ -24,6 +25,7 @@ export function firebaseDirectoryDependencies({ servicesFactory = getFirebaseAdm
   return {
     verifyToken: token => verifyFirebaseToken(token, { servicesFactory }),
     getUser: uid => servicesFactory().auth.getUser(uid),
+    readApprovals: accounts => readDirectoryApprovals(servicesFactory().db, accounts),
     listUsers: (size, cursor) => servicesFactory().auth.listUsers(size, cursor),
     readClasses: async (uid, role) => {
       if (!segment(uid)) return { classes: [], membershipStatus: 'needs-review' };

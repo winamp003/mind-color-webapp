@@ -83,6 +83,9 @@ test('membership input permits at most twenty distinct explicit identities and r
     fromClassId: 'old',
   };
   assert.deepEqual(validateClassChange(move).uids, ['a', 'b']);
+  const teacherMove = { ...move, role: 'teacher', uids: ['a'] };
+  assert.deepEqual(validateClassChange(teacherMove), teacherMove);
+  assert.throws(() => validateClassChange({ ...teacherMove, fromClassId: 'new' }));
   for (const invalid of [
     { uids: ['a', 'a'] },
     { role: 'admin' },
@@ -314,6 +317,8 @@ test('only an empty class with the exact name and current version produces a del
   for (const filled of [
     'classes/class-empty/members',
     'classes/class-empty/sharedRecords',
+    'classes/class-empty/autoRecords',
+    'classes/class-empty/autoFeed',
     'classes/class-empty/activities',
     'classes/class-empty/feedback',
     'learningWorksheets?where',

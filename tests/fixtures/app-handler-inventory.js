@@ -235,7 +235,17 @@ export default {
     },
     {
       'kind': 'action',
+      'name': 'research-attach',
+      'count': 1,
+    },
+    {
+      'kind': 'action',
       'name': 'research-cancel',
+      'count': 1,
+    },
+    {
+      'kind': 'action',
+      'name': 'research-detach',
       'count': 1,
     },
     {
@@ -266,6 +276,31 @@ export default {
     {
       'kind': 'action',
       'name': 'student-start',
+      'count': 1,
+    },
+    {
+      'kind': 'action',
+      'name': 'summary-confirm',
+      'count': 1,
+    },
+    {
+      'kind': 'action',
+      'name': 'summary-continue',
+      'count': 2,
+    },
+    {
+      'kind': 'action',
+      'name': 'summary-discard',
+      'count': 2,
+    },
+    {
+      'kind': 'action',
+      'name': 'summary-edit',
+      'count': 1,
+    },
+    {
+      'kind': 'action',
+      'name': 'summary-request',
       'count': 1,
     },
     {
@@ -310,8 +345,18 @@ export default {
     },
     {
       'kind': 'dataset',
+      'name': 'composing',
+      'count': 2,
+    },
+    {
+      'kind': 'dataset',
       'name': 'expressionContext',
       'count': 1,
+    },
+    {
+      'kind': 'dataset',
+      'name': 'summaryField',
+      'count': 2,
     },
     {
       'kind': 'id',
@@ -395,6 +440,11 @@ export default {
     },
     {
       'kind': 'id',
+      'name': 'auto-sharing-form',
+      'count': 1,
+    },
+    {
+      'kind': 'id',
       'name': 'camera-file',
       'count': 1,
     },
@@ -430,6 +480,11 @@ export default {
     },
     {
       'kind': 'id',
+      'name': 'custom-emotion',
+      'count': 1,
+    },
+    {
+      'kind': 'id',
       'name': 'feedback-form',
       'count': 2,
     },
@@ -441,7 +496,7 @@ export default {
     {
       'kind': 'id',
       'name': 'journal-save-form',
-      'count': 4,
+      'count': 5,
     },
     {
       'kind': 'id',
@@ -451,6 +506,11 @@ export default {
     {
       'kind': 'id',
       'name': 'login-form',
+      'count': 1,
+    },
+    {
+      'kind': 'id',
+      'name': 'mind-summary-form',
       'count': 1,
     },
     {
@@ -466,6 +526,11 @@ export default {
     {
       'kind': 'id',
       'name': 'photo-file',
+      'count': 1,
+    },
+    {
+      'kind': 'id',
+      'name': 'private-only',
       'count': 1,
     },
     {

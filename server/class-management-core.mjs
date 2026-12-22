@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { isClassGrade } from '../src/class-grades.js';
 
 export const CLASS_REASONS = [
   'class-setup',
@@ -100,7 +101,7 @@ export function validateClassChange(change) {
       classFail(400, 'INVALID_REQUEST');
     if (
       change.mode === 'move' &&
-      (change.role !== 'student' ||
+      ((change.role === 'teacher' && change.uids.length !== 1) ||
         !id(change.fromClassId) ||
         change.fromClassId === change.classId)
     )
@@ -119,9 +120,7 @@ export function validateClassChange(change) {
     !Number.isInteger(change.year) ||
     change.year < 2000 ||
     change.year > 2100 ||
-    !Number.isInteger(change.grade) ||
-    change.grade < 1 ||
-    change.grade > 12
+    !isClassGrade(change.grade)
   )
     classFail(400, 'INVALID_REQUEST');
   if (change.kind === 'update' && !['active', 'inactive'].includes(change.status))
@@ -174,17 +173,24 @@ function input(body) {
       (!Number.isInteger(body.page) || body.page < 1 || body.page > 1000)
     )
       classFail(400, 'INVALID_REQUEST');
-    if (body.status !== undefined && !['', 'all', 'active', 'inactive'].includes(body.status))
+    if (
+      body.status !== undefined &&
+      !['', 'all', 'active', 'inactive', 'no-teacher'].includes(body.status)
+    )
       classFail(400, 'INVALID_REQUEST');
-    for (const field of ['year', 'grade'])
-      if (
-        body[field] !== undefined &&
-        body[field] !== '' &&
-        (!Number.isInteger(Number(body[field])) ||
-          Number(body[field]) < 1 ||
-          Number(body[field]) > 2100)
-      )
-        classFail(400, 'INVALID_REQUEST');
+    if (
+      body.year !== undefined &&
+      body.year !== '' &&
+      (!Number.isInteger(Number(body.year)) || Number(body.year) < 1 || Number(body.year) > 2100)
+    )
+      classFail(400, 'INVALID_REQUEST');
+    if (body.grade !== undefined && body.grade !== '') {
+      const grade =
+        typeof body.grade === 'string' && /^\d{1,2}$/.test(body.grade)
+          ? Number(body.grade)
+          : body.grade;
+      if (!isClassGrade(grade)) classFail(400, 'INVALID_REQUEST');
+    }
     if (
       body.section !== undefined &&
       (typeof body.section !== 'string' || body.section.length > 20)

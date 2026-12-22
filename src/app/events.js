@@ -10,8 +10,13 @@ import { searchActivityResearch } from '../activity-research.js';
 import { submitLogin, submitGoogleLogin, connectGoogleAccount, endSession } from './session.js';
 import {
   invalidateDraftChatContext,
+  clearExpressionSession,
+  hasPendingExpressionDrafts,
+  switchExpression,
+  openExpressionPicker,
+  applyExcerpt,
   resetPhotoAnalysis,
-  applyAiConsent,
+  changeAiConsent,
   discardPhotoLoad,
   currentActivityPage,
   researchContext,
@@ -25,6 +30,7 @@ import { submitRecordMutation } from './record-mutations.js';
 import { app, route, toast, render, renderPreservingFocus } from './render.js';
 import {
   aiConsent,
+  noticePreference,
   worksheets,
   photoAnalysis,
   chat,
@@ -32,11 +38,12 @@ import {
   researchAdmin,
   adminDirectory,
   accountManagement,
+  classRequests,
   research,
   studentStart,
   accountManagementAvailable,
 } from './controllers.js';
-import { handleAdminClick, handleAdminChange } from './events-admin.js';
+import { handleAdminClick, handleAdminChange, openAdminTask } from './events-admin.js';
 import { handleStudentClick, handleStudentChange, sendChatMessage } from './events-student.js';
 import { handleTeacherClick, handleTeacherChange } from './events-teacher.js';
 // src/main.js calls this once, after createControllers(). The registration order is the
@@ -46,6 +53,17 @@ export function bindAppEvents() {
     'click',
     event => {
       const link = event.target.closest('a[href^="#/"]');
+      if (
+        link?.getAttribute('href') === '#/student/chat' &&
+        appState.session.role === 'student' &&
+        isStudentActivity(appState.activityPage) &&
+        appState.activityPage !== 'chat'
+      ) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        switchExpression('chat');
+        return;
+      }
       if (
         link &&
         !appState.mutationBusy &&
@@ -71,7 +89,7 @@ export function bindAppEvents() {
     true,
   );
   window.addEventListener('beforeunload', event => {
-    if (hasActivityChanges()) {
+    if (hasActivityChanges() || hasPendingExpressionDrafts()) {
       event.preventDefault();
       event.returnValue = '';
     }
@@ -83,6 +101,50 @@ export function bindAppEvents() {
       return;
     }
 
+    if (appState.session.role === 'student' && !appState.mutationBusy) {
+      const expression = event.target.closest('[data-expression-go]');
+      if (expression) {
+        switchExpression(expression.dataset.expressionGo);
+        return;
+      }
+      if (appState.activityPage === 'chat' && !chat.state.busy && !chat.state.continuation) {
+        if (event.target.closest('[data-expression-open]')) {
+          openExpressionPicker();
+          renderPreservingFocus();
+          document.querySelector('.chat-expression-options input')?.focus();
+          return;
+        }
+        if (event.target.closest('[data-expression-excerpt]') && appState.expressionPicker) {
+          appState.expressionPicker.excerptOpen = !appState.expressionPicker.excerptOpen;
+          renderPreservingFocus();
+          document.querySelector('#expression-source')?.focus();
+          return;
+        }
+        if (event.target.closest('[data-expression-apply]')) {
+          applyExcerpt();
+          return;
+        }
+      }
+    }
+    const requestButton = event.target.closest('#class-requests [data-request-action]');
+    if (requestButton) {
+      if (!appState.mutationBusy && !appState.adminDirectoryDenied && appState.session.user) {
+        const { requestAction, id, kind } = requestButton.dataset;
+        await classRequests.act(requestAction, id, kind);
+      }
+      return;
+    }
+    const decision = event.target.closest('[data-consent-action]')?.dataset.consentAction;
+    if (decision && appState.session.role === 'student' && !appState.mutationBusy) {
+      if (decision === 'accept' || decision === 'decline')
+        await changeAiConsent('service', decision === 'accept');
+      if (decision === 'history') await aiConsent.history();
+      if (decision === 'retry') {
+        aiConsent.retry();
+        renderPreservingFocus();
+      }
+      return;
+    }
     const button = event.target.closest('[data-action]');
     if (!button) return;
     const action = button.dataset.action;
@@ -147,7 +209,7 @@ export function bindAppEvents() {
     if (action === 'guide') document.querySelector('#guide-dialog').showModal();
   });
   app.addEventListener('input', event => {
-    if (worksheets.input(event)) return;
+    if (classRequests.input(event) || worksheets.input(event)) return;
     const target = event.target;
     // The three search fields re-render the page. While a Korean syllable is still being
     // composed that would break it, so they wait for the compositionend listener below.
@@ -155,8 +217,17 @@ export function bindAppEvents() {
       if (!event.isComposing) adminDirectory.setQuery(target.value);
       return;
     }
+    if (target.id === 'custom-emotion') {
+      appState.draft.pendingEmotion = target.value;
+      return;
+    }
     if (target.id === 'color-meaning') {
+      if (appState.draft.colorName !== target.value) invalidateDraftChatContext();
       appState.draft.colorName = target.value;
+      return;
+    }
+    if (target.dataset?.summaryField && appState.session.role === 'student') {
+      chat.setSummaryField(target.dataset.summaryField, target.value);
       return;
     }
     if (target.id === 'chat-input') {
@@ -168,7 +239,10 @@ export function bindAppEvents() {
       photoAnalysis.setDescription(target.value);
       return;
     }
-    if (target.id === 'journal-title') appState.draft.title = target.value;
+    if (target.id === 'journal-title') {
+      if (appState.draft.title !== target.value) invalidateDraftChatContext();
+      appState.draft.title = target.value;
+    }
     if (target.id === 'journal-body') {
       if (appState.draft.body !== target.value) invalidateDraftChatContext();
       appState.draft.body = target.value;
@@ -179,6 +253,7 @@ export function bindAppEvents() {
       if (!event.isComposing) renderPreservingFocus();
     }
     if (target.id === 'record-search') {
+      target.dataset.composing = String(event.isComposing === true);
       appState.recordQuery = target.value;
       if (!event.isComposing) renderPreservingFocus();
     }
@@ -186,6 +261,7 @@ export function bindAppEvents() {
       feedbackDrafts.set(target.closest('form').dataset.id, target.value);
   });
   app.addEventListener('compositionend', event => {
+    if (classRequests.input(event)) return;
     const target = event.target;
     if (appState.session.role === 'admin' && target.id === 'admin-directory-search') {
       adminDirectory.setQuery(target.value);
@@ -196,15 +272,25 @@ export function bindAppEvents() {
       renderPreservingFocus();
     }
     if (target.id === 'record-search') {
+      delete target.dataset.composing;
       appState.recordQuery = target.value;
       renderPreservingFocus();
     }
   });
   app.addEventListener('change', async event => {
-    if (await worksheets.change(event)) return;
+    if (classRequests.change(event) || (await worksheets.change(event))) return;
     const target = event.target;
     if (appState.session.role === 'admin' && (await handleAdminChange(target)) !== CONTINUE) return;
     if (handleStudentChange(target) !== CONTINUE) return;
+    if (
+      target.id === 'private-only' &&
+      appState.session.role === 'student' &&
+      !appState.mutationBusy
+    ) {
+      appState.draft.privateOnly = target.checked;
+      renderPreservingFocus();
+      return;
+    }
     if (target.id === 'class-selector') {
       if (hasActivityChanges()) {
         target.value = appState.repository.classId;
@@ -215,6 +301,12 @@ export function bindAppEvents() {
         target.value = appState.repository.classId;
         return;
       }
+      if (hasPendingExpressionDrafts()) {
+        target.value = appState.repository.classId;
+        toast('작성 중인 활동이 있어요. 홈에서 이어 써서 저장하거나 정리한 뒤 학급을 바꿔 주세요.');
+        return;
+      }
+      clearExpressionSession();
       resetPhotoAnalysis(true);
       chat.reset(false, { keepConsent: true });
       appState.draft = newDraft();
@@ -233,14 +325,29 @@ export function bindAppEvents() {
       // A logout or account change during the load must not receive this class's result.
       const version = appState.sessionVersion,
         repository = appState.repository;
+      // A class emits several snapshots while it loads. Wait for the full set
+      // before mounting the teacher's search box and enabling Korean input.
+      const request = appState.session.role === 'teacher' ? Symbol() : null;
+      appState.teacherClassRequest = request;
       try {
         await repository.selectClass(target.value);
-        if (version !== appState.sessionVersion || repository !== appState.repository) return;
-        render();
       } catch {
-        if (version !== appState.sessionVersion || repository !== appState.repository) return;
+        if (
+          version !== appState.sessionVersion ||
+          repository !== appState.repository ||
+          request !== appState.teacherClassRequest
+        )
+          return;
         appState.dataError = '승인된 학급을 불러올 수 없어요.';
-        render();
+      } finally {
+        if (
+          version === appState.sessionVersion &&
+          repository === appState.repository &&
+          request === appState.teacherClassRequest
+        ) {
+          appState.teacherClassRequest = null;
+          render();
+        }
       }
       return;
     }
@@ -264,8 +371,7 @@ export function bindAppEvents() {
     if (!input.readOnly && !input.disabled && !chat.state.busy) input.form.requestSubmit();
   });
   window.addEventListener('storage', event => {
-    if (appState.session.role === 'student' && aiConsent.ownsStorageKey(event.key)) {
-      applyAiConsent();
+    if (appState.session.role === 'student' && noticePreference.ownsStorageKey(event.key)) {
       renderPreservingFocus();
     }
   });
@@ -290,6 +396,7 @@ export function bindAppEvents() {
     if (form.id === 'research-search-form') {
       event.preventDefault();
       if (appState.session.role === 'student' && isStudentActivity(currentActivityPage())) {
+        if (!aiConsent.state.research) return;
         const pending = searchActivityResearch(research, researchContext());
         if (research.state.busy)
           document.querySelector('#research-cancel')?.focus({ preventScroll: true });
@@ -302,9 +409,67 @@ export function bindAppEvents() {
       if (appState.session.role === 'admin') await researchAdmin.submit(new FormData(form));
       return;
     }
+    if (form.id === 'auto-sharing-form') {
+      event.preventDefault();
+      if (
+        appState.session.role !== 'student' ||
+        route().page !== 'settings' ||
+        aiConsent.state.busy
+      )
+        return;
+      if (event.submitter?.value === 'withdraw') {
+        await aiConsent.setAutomatic(null);
+        return;
+      }
+      const scope = appState.repository?.autoScope;
+      if (
+        !scope?.active ||
+        scope.classId !== form.dataset.class ||
+        String(scope.teacherEpoch) !== form.dataset.epoch ||
+        !aiConsent.state.teacher
+      )
+        return;
+      const color = form.elements.color.checked,
+        emotions = form.elements.emotions.checked,
+        statistics = form.elements.statistics.checked;
+      if (!color && !emotions) {
+        toast('자동 공유할 마음색이나 감정을 선택해 주세요.');
+        return;
+      }
+      const current = aiConsent.state.autoShare;
+      if (
+        current &&
+        current.classId === scope.classId &&
+        current.teacherEpoch === scope.teacherEpoch &&
+        current.color === color &&
+        current.emotions === emotions &&
+        current.statistics === statistics &&
+        current.memberSince?.seconds === scope.memberSince?.seconds &&
+        current.memberSince?.nanoseconds === scope.memberSince?.nanoseconds
+      ) {
+        toast('이미 같은 항목을 선택했어요.');
+        return;
+      }
+      await aiConsent.setAutomatic({
+        classId: scope.classId,
+        teacherEpoch: scope.teacherEpoch,
+        memberSince: scope.memberSince,
+        color,
+        emotions,
+        statistics,
+      });
+      return;
+    }
     if (form.id === 'chat-form') {
       event.preventDefault();
       await sendChatMessage();
+      return;
+    }
+    if (form.id === 'mind-summary-form') {
+      event.preventDefault();
+      if (appState.session.role === 'student' && chat.confirmSummary())
+        document.querySelector('#journal-save-form button[type=submit]')?.focus();
+      else document.querySelector('#mind-summary [role=alert]')?.focus?.();
       return;
     }
     if (form.id === 'approval-form') {
@@ -363,10 +528,14 @@ export function bindAppEvents() {
       discardPhotoLoad();
       photoAnalysis.cancel({ notify: false });
     }
-    if (page !== 'assist') invalidateDraftChatContext();
+    if (!['chat', 'assist'].includes(page)) {
+      appState.expressionPicker = null;
+      if (!chat.state.continuation && appState.hasDraftChatContext) invalidateDraftChatContext();
+    }
     research.reset({ keepConsent: true });
     if (!['chat', 'assist'].includes(page)) chat.cancel();
     render(true);
+    openAdminTask(route());
   });
 }
 // Returned by a role handler that reached its end without stopping the event.

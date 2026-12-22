@@ -1,5 +1,6 @@
 import { apiEndpoint } from './api.js';
 import { RESEARCH_TOPICS } from './research-topics.js';
+import { readResearchReference } from './chat.js';
 
 const emptyState = () => ({
   open: false,
@@ -9,6 +10,7 @@ const emptyState = () => ({
   status: 'idle',
   sources: [],
   error: '',
+  reference: null,
 });
 const displayText = (value, limit) =>
   typeof value === 'string' ? value.trim().slice(0, limit) : '';
@@ -123,7 +125,7 @@ export function createResearchController({
     cancel() {
       if (!state.busy) return;
       abort();
-      state = { ...state, busy: false, status: 'idle', sources: [], error: '' };
+      state = { ...state, busy: false, status: 'idle', sources: [], error: '', reference: null };
       onChange();
     },
     toggle() {
@@ -160,10 +162,12 @@ export function createResearchController({
       )
         return;
       const topic = state.topic;
+      // Repeated searches still go to the server: its five-minute cache answers the same
+      // topic without another File Search call and issues a fresh reference each time.
       const attempt = ++generation;
       const request = new AbortController();
       activeRequest = request;
-      state = { ...state, busy: true, error: '', status: 'idle', sources: [] };
+      state = { ...state, busy: true, error: '', status: 'idle', sources: [], reference: null };
       onChange();
 
       try {
@@ -208,6 +212,12 @@ export function createResearchController({
         }
         state.status = 'ok';
         state.sources = [...unique.values()];
+        const reference = readResearchReference({
+          topic,
+          reference: result.reference,
+          expiresAt: result.referenceExpiresAt,
+        });
+        state.reference = reference;
       } catch (error) {
         if (attempt !== generation) return;
         state.error =

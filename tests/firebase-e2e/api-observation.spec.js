@@ -1,3 +1,4 @@
+import { studentConsentFixture } from '../fixtures/student-consent.js';
 import { test, expect } from '@playwright/test';
 import { createServer } from 'node:http';
 import { createHash, createHmac } from 'node:crypto';
@@ -11,7 +12,7 @@ import {
   createResearchSearchHandler,
   RESEARCH_SEARCH_TERMS,
 } from '../../server/research-search.mjs';
-import { verifyFirebaseToken, consumeFirestoreQuota } from '../../server/firebase-admin.mjs';
+import { studentAiAccess } from '../../server/firebase-admin.mjs';
 import { RESEARCH_SOURCES } from '../../server/research-sources.mjs';
 import { summarizeApiObservation } from '../../scripts/summarize-api-observations.mjs';
 
@@ -126,9 +127,9 @@ async function provider(url, options) {
   });
 }
 function makeHandlers() {
-  const common = { verifyToken: verifyFirebaseToken, consumeQuota: consumeFirestoreQuota, env };
+  const common = scope => ({ ...studentAiAccess(scope), env });
   const research = {
-    ...common,
+    ...common('research'),
     fetchImpl: provider,
     catalog: {
       listActive: async () => {
@@ -151,10 +152,10 @@ function makeHandlers() {
   };
   return {
     chat: createChatHandler({
-      ...common,
+      ...common('text'),
       ask: options => askOpenAI({ ...options, fetchImpl: provider }),
     }),
-    'photo-analyze': createPhotoAnalysisHandler({ ...common, fetchImpl: provider }),
+    'photo-analyze': createPhotoAnalysisHandler({ ...common('photo'), fetchImpl: provider }),
     'research-search': createResearchSearchHandler(research),
     'research-timeout': createResearchSearchHandler({ ...research, providerTimeoutMs: 30 }),
   };
@@ -346,6 +347,10 @@ test.beforeEach(async ({ context }) => {
   state.hold = null;
   const batch = db.batch();
   for (const uid of Object.values(users)) batch.delete(db.doc('aiUsage/' + quotaId(uid)));
+  batch.set(
+    db.doc('studentConsents/' + users.student),
+    studentConsentFixture({ text: true, photo: true, research: true }),
+  );
   for (const source of RESEARCH_SOURCES) {
     const approved = approval(source);
     batch.set(db.doc(catalog + source.id), {
@@ -383,6 +388,7 @@ test.afterAll(async () => {
       batch.delete(db.doc('users/' + uid));
     }
     for (const source of RESEARCH_SOURCES) batch.delete(db.doc(catalog + source.id));
+    batch.delete(db.doc('studentConsents/' + users.student));
     await batch.commit();
   }
   if (auth)
@@ -593,6 +599,7 @@ test('cancelling an authentic chat request records cancellation and excludes its
   state.hold = null;
 });
 test('browser rendering is observed separately from server card availability', async ({ page }) => {
+  await db.doc('studentConsents/' + users.student).set(studentConsentFixture());
   await page.goto(origin + '/#/login');
   await expect(page.locator('#login-form')).toBeVisible();
   await page.evaluate(

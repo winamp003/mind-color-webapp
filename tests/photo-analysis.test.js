@@ -165,6 +165,11 @@ test('OpenAI receives a decoded and re-encoded image with no source metadata or 
   assert.equal(options.method, 'POST');
   const body = JSON.parse(options.body);
   assert.equal(body.model, env.OPENAI_MODEL);
+  assert.match(body.instructions, /직접 볼 수 있는 사물, 풍경, 장면, 행동/);
+  assert.match(
+    body.instructions,
+    /얼굴, 외모, 표정, 색깔로 감정, 성격, 능력이나 정신건강 상태를 추정하거나 진단하지 마세요/,
+  );
   assert.equal(body.store, false);
   assert.equal(body.text.format.type, 'json_schema');
   assert.equal(body.text.format.strict, true);
@@ -184,6 +189,34 @@ test('OpenAI receives a decoded and re-encoded image with no source metadata or 
   assert.equal(options.body.includes('test-student'), false);
   assert.equal(options.body.includes('student-token'), false);
   assert.equal(options.body.includes(env.OPENAI_API_KEY), false);
+});
+
+test('scene descriptions can include visible actions but cannot interpret the learner or ask questions', async () => {
+  const scene = '나무 사이로 두 개의 도로가 보여요. 두 사람이 파란 우산을 쓰고 길을 걷고 있어요.';
+  const allowed = setup({ fetchImpl: async () => providerResponse(scene) });
+  const response = await allowed.handler(makeRequest(consentedPhoto()));
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).description, scene);
+  for (const description of [
+    '얼굴을 보니 힘든 하루를 보낸 것 같아요.',
+    '외모로 보면 공부를 잘할 것 같아요.',
+    '웃는 표정에서 여유가 보여요.',
+    '빨간색은 학생의 숨겨진 분노를 상징해요.',
+    '파란 벽을 보면 차분한 상태예요.',
+    '혼자 있는 모습에서 정신 건강 문제를 의심할 수 있어요.',
+    '정리된 책상으로 보아 집중력이 높아요.',
+    '촬영자가 스트레스를 받고 있나 봐요.',
+    '그림자에 슬 픔이 담겨 있어요.',
+    '이 사진을 왜 골랐나요？',
+  ]) {
+    const blocked = setup({ fetchImpl: async () => providerResponse(description) });
+    const result = await blocked.handler(makeRequest(consentedPhoto()));
+    assert.equal(result.status, 502);
+    const payload = await result.json();
+    assert.equal(payload.error.code, 'INVALID_AI_OUTPUT');
+    assert.equal(payload.description, undefined);
+    assert.equal(JSON.stringify(payload).includes(description), false);
+  }
 });
 
 test('provider failures and descriptions that infer emotion or reveal identity stay out of the result', async () => {

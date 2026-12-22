@@ -34,11 +34,15 @@ export function createAdminController({
     busy: false,
     error: '',
     notice: '',
+    reveal: null,
     selectedUid: '',
     role: 'student',
     confirmed: false,
   };
-  const changed = () => onChange(state);
+  const changed = (target, context) => {
+    if (target) state.reveal = { target, context };
+    onChange(state);
+  };
   async function request(body, stamp) {
     let token;
     try {
@@ -83,6 +87,7 @@ export function createAdminController({
         busy: false,
         error: '',
         notice: '',
+        reveal: null,
         selectedUid: '',
         role: 'student',
         confirmed: false,
@@ -133,14 +138,14 @@ export function createAdminController({
       }
     },
     select(uid) {
-      if (state.busy) return;
+      if (state.busy || state.loading) return;
       if (!state.users.some(user => user.uid === uid && !user.approvalState)) return;
       state.selectedUid = uid;
       state.role = 'student';
       state.confirmed = false;
       state.error = '';
       state.notice = '';
-      changed();
+      changed('approval-role', 'approval-form');
     },
     async openTarget(uid) {
       if (state.loading || state.busy) return;
@@ -177,7 +182,8 @@ export function createAdminController({
       } finally {
         if (stamp === version) {
           state.loading = false;
-          changed();
+          if (state.selectedUid) changed('approval-role', 'approval-form');
+          else changed(state.error ? 'approval-error' : 'approval-notice');
         }
       }
     },
@@ -197,12 +203,13 @@ export function createAdminController({
       if (state.busy || state.loading) return;
       if (!target || !state.confirmed || target.approvalState) {
         state.error = '이메일과 UID를 확인한 뒤 확인 항목에 체크해 주세요.';
-        changed();
+        changed('approval-error');
         return;
       }
       const stamp = version;
       controller = new AbortController();
       state.busy = true;
+      state.notice = '';
       state.error = '';
       changed();
       try {
@@ -252,15 +259,16 @@ export function createAdminController({
       } finally {
         if (stamp === version) {
           state.busy = false;
-          changed();
+          changed(state.error ? 'approval-error' : 'approval-notice');
         }
       }
     },
     async verify(uid) {
-      if (state.busy) return;
+      if (state.busy || state.loading) return;
       const stamp = version;
       controller = new AbortController();
       state.busy = true;
+      state.notice = '';
       state.error = '';
       changed();
       try {
@@ -280,7 +288,7 @@ export function createAdminController({
       } finally {
         if (stamp === version) {
           state.busy = false;
-          changed();
+          changed(state.error ? 'approval-error' : 'approval-notice');
         }
       }
     },

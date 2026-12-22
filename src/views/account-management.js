@@ -1,3 +1,4 @@
+import { syncAdminActionFocus } from './admin-action-focus.js';
 import { escapeHtml as esc } from '../ui.js';
 import { ACCOUNT_CHANGE_REASONS } from '../account-management.js';
 
@@ -111,30 +112,6 @@ export function renderAccountManagement(state = {}) {
     }` +
     `</div>\n` +
     `  ${
-      error
-        ? `<p id="account-change-error" class="access-note access-error" role="alert">` +
-          `${esc(error)}</p>`
-        : ''
-    }\n` +
-    `  ${
-      notice
-        ? `<p id="account-change-notice" class="access-note" role="status">${esc(notice)}` + `</p>`
-        : ''
-    }\n` +
-    `  ${
-      busy
-        ? `<p id="account-change-status" class="record-meta" role="status">` +
-          `${
-            phase === 'preview'
-              ? '변경 가능한 내용을 확인하고 있습니다.'
-              : phase === 'recover'
-                ? '저장된 처리 결과를 확인하고 있습니다.'
-                : '계정 변경 결과를 확인하고 있습니다.'
-          }` +
-          `</p>`
-        : ''
-    }\n` +
-    `  ${
       target
         ? `<div id="account-change-target" class="account-change-target"><h3>선택한 계정</h3>` +
           `<strong>${esc(target.displayName || '이름 없음')}</strong><p>` +
@@ -189,7 +166,33 @@ export function renderAccountManagement(state = {}) {
           ? '<p class="account-change-empty muted">전체 사용자 목록에서 계정 관리 버튼을 눌러 대상을 선택해 주세요.</p>'
           : ''
     }\n` +
-    `  ${result(operation, busy)}\n` +
+    `<div id="account-change-outcome">` +
+    `  ${
+      error
+        ? `<p id="account-change-error" tabindex="-1" class="access-note access-error" role="alert">` +
+          `${esc(error)}</p>`
+        : ''
+    }\n` +
+    `  ${
+      notice
+        ? `<p id="account-change-notice" tabindex="-1" class="access-note" role="status">${esc(notice)}` +
+          `</p>`
+        : ''
+    }\n` +
+    `  ${
+      busy
+        ? `<p id="account-change-status" class="record-meta" role="status">` +
+          `${
+            phase === 'preview'
+              ? '변경 가능한 내용을 확인하고 있습니다.'
+              : phase === 'recover'
+                ? '저장된 처리 결과를 확인하고 있습니다.'
+                : '계정 변경 결과를 확인하고 있습니다.'
+          }` +
+          `</p>`
+        : ''
+    }\n` +
+    `  ${result(operation, busy)}</div>\n` +
     `  ${
       recoveryRequired && !operation && recoveryId
         ? `<div class="account-change-recovery">` +
@@ -224,7 +227,7 @@ export function renderAccountManagement(state = {}) {
     }\n` +
     ` </section>\n` +
     ` <section id="account-history-section" class="panel account-history" aria-labelledby="account-history-title" ${historyLoading ? 'aria-busy="true"' : ''}>` +
-    `<div class="panel-heading"><div><h2 id="account-history-title">계정 변경 이력</h2>` +
+    `<div class="panel-heading"><div><h2 id="account-history-title" tabindex="-1">계정 변경 이력</h2>` +
     `<p class="muted">최근 작업과 처리 결과를 확인할 수 있습니다.</p></div>` +
     `<button id="account-history-reload" type="button" class="button secondary small" data-action="account-history-reload" ${historyLoading ? 'disabled' : ''}>최근 이력 조회</button>` +
     `</div>\n` +
@@ -235,7 +238,7 @@ export function renderAccountManagement(state = {}) {
     }\n` +
     `  ${
       historyError
-        ? `<p id="account-history-error" class="access-note access-error" role="alert">` +
+        ? `<p id="account-history-error" tabindex="-1" class="access-note access-error" role="alert">` +
           `${esc(historyError)}</p>`
         : ''
     }\n` +
@@ -302,6 +305,7 @@ export function renderAccountManagement(state = {}) {
 
 const boundDialogs = new WeakSet();
 export function syncAccountManagementDialog(state, { onCancel = () => {} } = {}) {
+  syncAdminActionFocus(state);
   const dialog = globalThis.document?.getElementById('account-change-confirm-dialog');
   if (!dialog) return;
   if (!boundDialogs.has(dialog)) {

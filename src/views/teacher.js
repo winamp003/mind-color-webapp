@@ -1,7 +1,9 @@
 import { escapeHtml as esc, icon, formatDate } from '../ui.js';
 import { canTeacherRead, recordLabel } from '../domain.js';
 import { buildTeacherDashboard } from '../teacher-dashboard.js';
+import { renderSavedMindSummary } from './mind-summary.js';
 import {
+  renderAutomaticCopy,
   renderTeacherDashboard,
   renderTeacherPeriodControls,
   renderTeacherRecordLinks,
@@ -70,11 +72,17 @@ export function renderTeacher({
     ],
   };
   const [label, title, description] = definitions[page] || definitions.shared;
-  const base = page === 'shared' ? shared : page === 'submissions' ? submitted : permitted;
+  const base =
+    page === 'shared'
+      ? shared
+      : page === 'submissions'
+        ? submitted
+        : permitted.filter(copy => !copy.autoShared);
   const needle = query.trim().toLocaleLowerCase('ko-KR');
   const visible = base
     .filter(
       r =>
+        (filter === 'all' || !r.autoShared) &&
         (filter !== 'pending' || !hasFeedback(r)) &&
         (filter !== 'done' || hasFeedback(r)) &&
         (!needle ||
@@ -115,11 +123,14 @@ export function renderTeacher({
                 ? `<span class="record-swatch" style="background:${esc(record.color)}"></span>`
                 : ''
             }` +
-            `<span class="record-content"><strong>${esc(recordLabel(record))}</strong>` +
+            `<span class="record-content"><strong>${esc(record.autoShared ? record.emotions.join(' · ') || '선택한 마음색' : recordLabel(record))}</strong>` +
             `<span class="record-meta">` +
             `${esc(studentFor(record).name)} · ${formatDate(record.date)}</span>` +
-            `<span class="tag ${hasFeedback(record) ? 'green' : 'peach'}">` +
-            `${hasFeedback(record) ? '피드백 완료' : '피드백 대기'}</span></span>${icon('chevron')}` +
+            (record.autoShared
+              ? '<span class="tag">자동 공유</span>'
+              : `<span class="tag ${hasFeedback(record) ? 'green' : 'peach'}">` +
+                `${hasFeedback(record) ? '피드백 완료' : '피드백 대기'}</span>`) +
+            `</span>${icon('chevron')}` +
             `</button>`,
         )
         .join('') ||
@@ -133,45 +144,50 @@ export function renderTeacher({
         `</p></div>`
     }` +
     `</div></section>`;
-  const detail = selected
-    ? `<article class="panel detail-panel"><div class="panel-heading">` +
-      `<span class="record-meta">` +
-      `${esc(studentFor(selected).name)} · ${formatDate(selected.date)}</span>` +
-      `<span class="tag ${selected.submitted ? 'lilac' : 'green'}">` +
-      `${selected.submitted ? '수행평가 제출' : '교사에게 공유'}</span></div><h2>` +
-      `${esc(recordLabel(selected))}</h2>` +
-      `${
-        selected.photo
-          ? `<img class="detail-image" src="${esc(selected.photo)}" alt="학생이 직접 선택한 사진">`
-          : ''
-      }${
-        selected.color || selected.emotions.length
-          ? `<div class="detail-color">` +
-            `${
-              selected.color
-                ? `<span class="record-swatch" style="background:${esc(selected.color)}"></span>` +
-                  `<span>${esc(selected.colorName)}</span>`
-                : ''
-            }${selected.emotions.map(e => `<span class="tag">${esc(e)}</span>`).join('')}` +
-            `</div>`
-          : ''
-      }${selected.body ? `<div class="record-body">${esc(selected.body)}</div>` : ''}${
-        selected.submitted
-          ? '<p class="record-meta">제출 당시의 사본입니다. 학생의 이후 개인 기록 수정과 분리해 보존합니다.</p>'
-          : ''
-      }` +
-      `<p class="principle-note">색과 감정의 의미는 학생이 직접 선택한 표현입니다. 사진이나 색만으로 감정을 해석하지 않아요.</p>` +
-      `<form id="feedback-form" data-id="${esc(selected.id)}">` +
-      `<label class="field" for="teacher-feedback"><span>학생에게 전할 피드백</span>` +
-      `<textarea ${selected.feedbackEditable === false ? 'disabled' : ''} id="teacher-feedback" name="feedback" required maxlength="1000" rows="5" placeholder="표현에서 발견한 점과 더 나누고 싶은 질문을 적어 주세요.">` +
-      `${esc(selected.feedback)}</textarea></label>` +
-      `<p class="record-meta">이 기록의 학생에게만 전달됩니다. 최대 1,000자. 다른 교사가 작성한 피드백은 수정할 수 없어요.</p>` +
-      `<button class="button primary" type="submit" ${selected.feedbackEditable === false ? 'disabled' : ''}>` +
-      `${icon('chat')}${hasFeedback(selected) ? '피드백 수정하기' : '피드백 전하기'}</button>` +
-      `</form></article>`
-    : `<section class="panel detail-panel"><div class="empty-state">${icon('leaf')}` +
-      `<h2>기록을 기다리고 있어요</h2><p class="muted">공유 또는 제출된 기록을 선택하면 여기에 표시됩니다.</p></div>` +
-      `</section>`;
+  const detail = selected?.autoShared
+    ? renderAutomaticCopy(selected, studentFor(selected).name || '학생')
+    : selected
+      ? `<article class="panel detail-panel"><div class="panel-heading">` +
+        `<span class="record-meta">` +
+        `${esc(studentFor(selected).name)} · ${formatDate(selected.date)}</span>` +
+        `<span class="tag ${selected.submitted ? 'lilac' : 'green'}">` +
+        `${selected.submitted ? '수행평가 제출' : '교사에게 공유'}</span></div><h2>` +
+        `${esc(recordLabel(selected))}</h2>` +
+        `${
+          selected.photo
+            ? `<img class="detail-image" src="${esc(selected.photo)}" alt="학생이 직접 선택한 사진">`
+            : ''
+        }${
+          selected.color || selected.emotions.length
+            ? `<div class="detail-color">` +
+              `${
+                selected.color
+                  ? `<span class="record-swatch" style="background:${esc(selected.color)}"></span>` +
+                    `<span>${esc(selected.colorName)}</span>`
+                  : ''
+              }${selected.emotions.map(e => `<span class="tag">${esc(e)}</span>`).join('')}` +
+              `</div>`
+            : ''
+        }${selected.body ? `<div class="record-body">${esc(selected.body)}</div>` : ''}${renderSavedMindSummary(
+          selected,
+          { audience: 'teacher' },
+        )}${
+          selected.submitted
+            ? '<p class="record-meta">제출 당시의 사본입니다. 학생의 이후 개인 기록 수정과 분리해 보존합니다.</p>'
+            : ''
+        }` +
+        `<p class="principle-note">색과 감정의 의미는 학생이 직접 선택한 표현입니다. 사진이나 색만으로 감정을 해석하지 않아요.</p>` +
+        `<form id="feedback-form" data-id="${esc(selected.id)}">` +
+        `<label class="field" for="teacher-feedback"><span>학생에게 전할 피드백</span>` +
+        `<textarea ${selected.feedbackEditable === false ? 'disabled' : ''} id="teacher-feedback" name="feedback" required maxlength="1000" rows="5" placeholder="표현에서 발견한 점과 더 나누고 싶은 질문을 적어 주세요.">` +
+        `${esc(selected.feedback)}</textarea></label>` +
+        `<p class="record-meta">이 기록의 학생에게만 전달됩니다. 최대 1,000자. 다른 교사가 작성한 피드백은 수정할 수 없어요.</p>` +
+        `<button class="button primary" type="submit" ${selected.feedbackEditable === false ? 'disabled' : ''}>` +
+        `${icon('chat')}${hasFeedback(selected) ? '피드백 수정하기' : '피드백 전하기'}</button>` +
+        `</form></article>`
+      : `<section class="panel detail-panel"><div class="empty-state">${icon('leaf')}` +
+        `<h2>기록을 기다리고 있어요</h2><p class="muted">공유 또는 제출된 기록을 선택하면 여기에 표시됩니다.</p></div>` +
+        `</section>`;
   return (
     `${heading(
       label,

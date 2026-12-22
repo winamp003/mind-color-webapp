@@ -5,10 +5,42 @@ import {
   admin,
   researchAdmin,
   adminDirectory,
+  classManagement,
+  classManagementAvailable,
   accountManagement,
   accountManagementAvailable,
 } from './controllers.js';
 import { CONTINUE } from './events.js';
+// Shortcuts may navigate to an editor or a filtered list, never to an apply action.
+export function openAdminTask({ role, page, id }) {
+  if (role !== 'admin' || appState.session.role !== 'admin' || appState.adminDirectoryDenied || !id)
+    return;
+  const reveal = selector => {
+    const node = document.querySelector(selector);
+    if (!node) return;
+    node.focus({ preventScroll: true });
+    node.scrollIntoView({ block: 'center', behavior: 'instant' });
+  };
+  if (page === 'classes' && classManagementAvailable()) {
+    if (id === 'create') {
+      classManagement.startCreate();
+      reveal('#class-editor-name');
+    } else if (id === 'move' || id === 'no-teacher') {
+      void classManagement.openAssignmentList(id);
+      reveal('#class-list-query');
+    } else return;
+  } else if (page === 'users' && ['pending', 'unassigned', 'disabled'].includes(id)) {
+    adminDirectory.reset();
+    void adminDirectory.updateFilters(
+      id === 'disabled'
+        ? { status: 'disabled' }
+        : { role: id === 'pending' ? 'pending' : 'unassigned-student' },
+      { refresh: true },
+    );
+    reveal(id === 'disabled' ? '#admin-directory-status' : '#admin-directory-role');
+  } else return;
+  history.replaceState(null, '', '#/admin/' + page);
+}
 export async function handleAdminClick(button, action) {
   if (accountManagementAvailable() && !appState.adminDirectoryDenied) {
     const operations = {
@@ -27,7 +59,6 @@ export async function handleAdminClick(button, action) {
       );
       if (user) {
         accountManagement.selectTarget(user);
-        document.getElementById('account-change-type')?.focus();
       }
       return;
     }
@@ -48,11 +79,6 @@ export async function handleAdminClick(button, action) {
     );
     if (user) {
       await admin.openTarget(user.uid);
-      const target =
-        document.querySelector('#approval-form') ||
-        document.querySelector('#admin-approval-section');
-      target?.scrollIntoView({ block: 'start', behavior: 'instant' });
-      target?.querySelector('select,button')?.focus({ preventScroll: true });
     }
   }
   if (action === 'research-admin-load') await researchAdmin.load();

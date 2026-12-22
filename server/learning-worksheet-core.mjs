@@ -295,11 +295,37 @@ function safeSheet(sheet) {
 const sheetPath = id => 'learningWorksheets/' + id;
 const deliveryPath = (uid, id) => 'learningDeliveries/' + uid + '/items/' + id;
 const consentPath = (uid, cid) => 'learningConsents/' + uid + '/classes/' + cid;
-async function currentEmotion(store, sheet) {
+// Record IDs can be reused after a withdrawal. Bind only the server creation
+// timestamp and the choices the student permitted, never the journal body.
+function emotionSourceHash(source) {
+  const { seconds, nanoseconds } = source.createdAt ?? {};
+  if (
+    !Number.isSafeInteger(seconds) ||
+    !Number.isInteger(nanoseconds) ||
+    !Array.isArray(source.emotions)
+  )
+    worksheetFail(409, 'SHARING_CONSENT_REQUIRED');
+  return worksheetHash({ seconds, nanoseconds, emotions: source.emotions });
+}
+async function currentEmotion(store, sheet, { bind = false } = {}) {
+  if (bind) delete sheet.learningConsentVersion;
   if (!sheet.support?.useEmotion) return null;
   const consent = await store.get(consentPath(sheet.studentId, sheet.classId));
   if (!consent?.enabled || consent.sourceId !== sheet.support.emotionSourceId)
     worksheetFail(409, 'LEARNING_CONSENT_REQUIRED');
+  // The Firebase store checks the student's account-wide choice. After a
+  // withdrawal, neither a new annual choice nor a new source permission revives
+  // a worksheet that was approved using the former permission.
+  if (store.currentLearningGrant) {
+    if (
+      consent.learningGrant !== (await store.currentLearningGrant()) ||
+      consent.teacherEpoch !== store.classEpoch ||
+      !Number.isSafeInteger(consent.version) ||
+      (!bind && sheet.learningConsentVersion !== consent.version)
+    )
+      worksheetFail(409, 'LEARNING_CONSENT_REQUIRED');
+    if (bind) sheet.learningConsentVersion = consent.version;
+  }
   const source = await store.get(
     'classes/' + sheet.classId + '/sharedRecords/' + sheet.support.emotionSourceId,
   );
@@ -307,6 +333,8 @@ async function currentEmotion(store, sheet) {
     worksheetFail(409, 'SHARING_CONSENT_REQUIRED');
   if (store.classEpoch !== undefined && (source.teacherEpoch ?? 0) !== store.classEpoch)
     worksheetFail(409, 'SHARING_CONSENT_REQUIRED');
+  if (store.currentLearningGrant && consent.sourceHash !== emotionSourceHash(source))
+    worksheetFail(409, 'LEARNING_CONSENT_REQUIRED');
   return {
     emotions: Array.isArray(source.emotions)
       ? source.emotions.filter(v => typeof v === 'string').slice(0, 7)
@@ -700,6 +728,18 @@ export function createLearningWorksheetService(deps) {
       const fingerprint = worksheetHash({ identity: identity.uid, body });
       if (previous) {
         if (previous.fingerprint !== fingerprint) worksheetFail(409, 'REQUEST_CONFLICT');
+        if (body.action === 'consent' && store.currentLearningGrant) {
+          const current = await store.get(consentPath(identity.uid, body.classId));
+          if (!current || current.version !== previous.result.consent?.version)
+            worksheetFail(409, 'REQUEST_CONFLICT');
+          if (body.enabled)
+            await currentEmotion(store, {
+              studentId: identity.uid,
+              classId: body.classId,
+              learningConsentVersion: current.version,
+              support: { useEmotion: true, emotionSourceId: body.sourceId },
+            });
+        }
         if (previous.result.worksheet) await currentEmotion(store, previous.result.worksheet);
         return structuredClone(previous.result);
       }
@@ -725,6 +765,7 @@ export function createLearningWorksheetService(deps) {
           version: (old?.version ?? 0) + 1,
           updatedAt: now(),
         };
+        let binding = {};
         if (body.enabled) {
           const source = await store.get(
             'classes/' + body.classId + '/sharedRecords/' + body.sourceId,
@@ -736,8 +777,14 @@ export function createLearningWorksheetService(deps) {
             (source.teacherEpoch ?? 0) !== (store.classEpoch ?? 0)
           )
             worksheetFail(409, 'SHARING_CONSENT_REQUIRED');
+          if (store.currentLearningGrant)
+            binding = {
+              learningGrant: await store.currentLearningGrant(),
+              teacherEpoch: store.classEpoch,
+              sourceHash: emotionSourceHash(source),
+            };
         }
-        store.set(path, value);
+        store.set(path, { ...value, ...binding });
         result = { consent: value };
       } else if (body.action === 'import') {
         if (!['text', 'pdf', 'docx'].includes(body.kind)) worksheetFail(400, 'UNSUPPORTED_SOURCE');
@@ -849,7 +896,7 @@ export function createLearningWorksheetService(deps) {
           };
           invalidate(sheet);
         }
-        await currentEmotion(store, sheet);
+        await currentEmotion(store, sheet, { bind: true });
         store.set(sheetPath(sheet.id), sheet);
         result = { worksheet: safeSheet(sheet) };
       } else if (body.action === 'search') {
