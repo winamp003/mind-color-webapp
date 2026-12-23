@@ -335,6 +335,11 @@ export default {
     },
     {
       'kind': 'action-prefix',
+      'name': 'roster-',
+      'count': 1,
+    },
+    {
+      'kind': 'action-prefix',
       'name': 'worksheet-',
       'count': 1,
     },

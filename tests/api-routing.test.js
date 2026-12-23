@@ -15,6 +15,7 @@ test('API routes use fixed same-origin paths on both hosts including administrat
     'account-management',
     'class-management',
     'class-requests',
+    'roster-admin',
     'staff-admin',
     'staff-access',
     'help-requests',

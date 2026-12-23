@@ -27,6 +27,15 @@ import {
   teacherProfile,
 } from '../src/school-roster.js';
 import { hasSchoolClassTable } from '../src/school-classes.js';
+import {
+  ROSTER_STAMP,
+  blocked,
+  hasRoster,
+  matchRoster,
+  needsCheck,
+  rosterStamp,
+  selfAccepted,
+} from './roster-match.mjs';
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const kinds = [
@@ -61,6 +70,8 @@ const profileFail = ms =>
 //   classId: the class to place a student in, or a teacher's homeroom class
 //   classConfirmed: true when the administrator confirmed a class the table did not match alone
 //   subjects: per subject of the profile, the classes to record as that subject's duty
+//   rosterVersion: the roster stamp the administrator saw (가입·승인 개편 v2, 2단계)
+//   rosterConfirmed: true when the administrator checked a roster mismatch for that stamp
 function extraFields(source, ms) {
   const keys = [];
   if (Object.hasOwn(source, 'subjectClassIds')) refresh();
@@ -71,6 +82,16 @@ function extraFields(source, ms) {
   if (Object.hasOwn(source, 'classConfirmed')) {
     if (source.classConfirmed !== true) invalid();
     keys.push('classConfirmed');
+  }
+  if (Object.hasOwn(source, 'rosterVersion')) {
+    if (typeof source.rosterVersion !== 'string' || !ROSTER_STAMP.test(source.rosterVersion))
+      invalid();
+    keys.push('rosterVersion');
+  }
+  if (Object.hasOwn(source, 'rosterConfirmed')) {
+    // A check belongs to the roster the administrator saw.
+    if (source.rosterConfirmed !== true || !Object.hasOwn(source, 'rosterVersion')) invalid();
+    keys.push('rosterConfirmed');
   }
   if (Object.hasOwn(source, 'subjects')) {
     const list = source.subjects;
@@ -97,7 +118,14 @@ function extraFields(source, ms) {
   }
   return keys;
 }
-const EXTRA_KEYS = ['classId', 'classConfirmed', 'subjects', 'profile'];
+const EXTRA_KEYS = [
+  'classId',
+  'classConfirmed',
+  'subjects',
+  'profile',
+  'rosterVersion',
+  'rosterConfirmed',
+];
 const extrasOf = source =>
   EXTRA_KEYS.some(key => Object.hasOwn(source, key))
     ? Object.fromEntries(EXTRA_KEYS.map(key => [key, source[key]]))
@@ -123,6 +151,11 @@ export function requestInput(body, ms = Date.now()) {
       if (kind.endsWith('-role') && Object.hasOwn(body, 'profile')) {
         if (!requestProfile(kind, body.profile, ms)) profileFail(ms);
         fields.push('profile');
+        // 그대로 승인 요청: the student keeps what they typed after the roster did not confirm it.
+        if (kind === 'student-role' && Object.hasOwn(body, 'asIs')) {
+          if (body.asIs !== true) invalid();
+          fields.push('asIs');
+        }
       }
     }
   } else if (['approve', 'reject', 'cancel', 'preview'].includes(action)) {
@@ -243,6 +276,7 @@ export function requestView(row, admin = false) {
           requester: { uid: row.uid, displayName: row.displayName || '', email: row.email || '' },
           actorUid: row.actorUid || '',
           ...(row.followUps ? { followUps: row.followUps } : {}),
+          ...(row.submitCheck ? { submitCheck: row.submitCheck } : {}),
         }
       : {}),
   };
@@ -324,6 +358,66 @@ export const rosterChanges = (role, before, after) =>
     .filter(field => (before?.[field] ?? null) !== (after[field] ?? null))
     .map(field => ({ field, before: before?.[field] ?? null, after: after[field] ?? null }));
 
+// The roster match of a student profile (가입·승인 개편 v2, 2단계). Null when this server has no
+// roster (a test without one); the Firebase dependencies always have it. holders and rivals are
+// read for an administrator only: a student is never told about other accounts.
+async function rosterMatch(deps, profile, { uid = '', requestId = '' } = {}) {
+  if (!deps.rosterLookup) return null;
+  const [{ set, entries }, holders, rivals] = await Promise.all([
+    deps.rosterLookup(profile.schoolYear, profile.grade),
+    deps.rosterHolders
+      ? deps.rosterHolders(profile.schoolYear, [profile.studentNumber])
+      : new Map(),
+    deps.rosterRivals ? deps.rosterRivals(profile.schoolYear, profile.studentNumber, requestId) : 0,
+  ]);
+  return {
+    ...matchRoster({
+      profile,
+      set,
+      entries,
+      holders: holders.get(profile.studentNumber) || [],
+      rivals,
+      uid,
+    }),
+    version: rosterStamp(set),
+  };
+}
+// What an administrator sees of a match: never sent to a student.
+export const rosterView = match =>
+  match && {
+    status: match.status,
+    ambiguous: match.ambiguous,
+    version: match.version,
+    candidates: match.candidates,
+  };
+// The roster check of an approval. A roster that changed since the administrator saw it, a student
+// number another account holds, or an unchecked mismatch is refused with the current match, so the
+// administrator's screen can show it (createClassRequestsHandler sends it to administrators only).
+function rosterGate(match, extras) {
+  const fail = code => {
+    throw Object.assign(new ClassManagementError(409, code), { roster: rosterView(match) });
+  };
+  if (extras.rosterVersion !== undefined && extras.rosterVersion !== match.version)
+    fail('ROSTER_CHANGED');
+  if (blocked(match)) fail('ROSTER_TAKEN');
+  if (needsCheck(match) && extras.rosterConfirmed !== true) fail('ROSTER_CHECK_REQUIRED');
+}
+// A student's own signup (가입·승인 개편 v2, 2단계). The server matches it when the student presses
+// 승인 요청, at most ROSTER_CHECK_LIMIT times an hour per account (counted in a transaction, so
+// refreshes and parallel requests count too). A mismatch creates nothing and answers only
+// ROSTER_UNCONFIRMED: never which field, never another class, never roster data. Over the limit,
+// or with 그대로 승인 요청, the signup is taken for the administrator to check. A grade without a
+// roster is taken without a word to the student; the administrator sees it.
+export const ROSTER_CHECK_LIMIT = 5;
+async function selfCheck(deps, actor, profile, asIs, ms) {
+  if (asIs) return 'as-is';
+  if (!(await deps.countRosterCheck(actor.identity.uid, ms))) return 'limit';
+  const { set, entries } = await deps.rosterLookup(profile.schoolYear, profile.grade);
+  if (!hasRoster(set)) return 'no-roster';
+  if (!selfAccepted(matchRoster({ profile, set, entries }))) classFail(409, 'ROSTER_UNCONFIRMED');
+  return 'match';
+}
+
 // A self-reported class is connected only to an active class of this school year (or one without
 // a year) with the same grade and class code. Exactly one such class of this school year is
 // matched by the table; anything else needs the administrator to confirm that very class.
@@ -351,7 +445,7 @@ async function rolePlan(deps, row, extras, ms) {
   if (row.profile && !profile) refresh();
   if (!profile) {
     // A stage 4 request without a self-report: any active class, no subject duty (as before).
-    if (extras.subjects || extras.classConfirmed) invalid();
+    if (extras.subjects || extras.classConfirmed || extras.rosterVersion !== undefined) invalid();
     const classes = extras.classId ? await deps.classList() : [];
     return {
       role,
@@ -366,8 +460,21 @@ async function rolePlan(deps, row, extras, ms) {
     if (!extras.classId) classFail(409, 'CLASS_REQUIRED');
     const classroom = pick(classes, extras.classId);
     const connection = connect(classes, classroom, profile, extras.classConfirmed, ms);
-    return { role, classroom: withVersion(classroom), connection, subjects: null, profile };
+    // The latest roster and the final student number, every preview and approval.
+    const match = await rosterMatch(deps, profile, { uid: row.uid, requestId: row.id });
+    if (match) rosterGate(match, extras);
+    return {
+      role,
+      classroom: withVersion(classroom),
+      connection,
+      subjects: null,
+      profile,
+      ...(match
+        ? { roster: { ...rosterView(match), confirmed: extras.rosterConfirmed === true } }
+        : {}),
+    };
   }
+  if (extras.rosterVersion !== undefined) invalid();
   let classroom = null,
     connection = '',
     homeroomTaken = 0;
@@ -405,7 +512,12 @@ async function rolePlan(deps, row, extras, ms) {
 // a class membership or a teacher duty (those stay on the class and duty pages).
 async function updatePlan(deps, row, user, extras, ms) {
   if (!extras?.profile) refresh();
-  if (['classId', 'classConfirmed', 'subjects'].some(key => extras[key] !== undefined)) invalid();
+  if (
+    ['classId', 'classConfirmed', 'subjects', 'rosterVersion', 'rosterConfirmed'].some(
+      key => extras[key] !== undefined,
+    )
+  )
+    invalid();
   const role = row.currentRole;
   const profile = requestProfile(role + '-role', extras.profile, ms, { admin: true });
   if (!profile) profileFail(ms);
@@ -420,6 +532,12 @@ async function updatePlan(deps, row, user, extras, ms) {
     // Moving a student to another class is a class change (단계 3C), never a profile update.
     if (context.assigned.length && !context.assigned.some(room => classFits(room, profile)))
       classFail(409, 'CLASS_MOVE_LATER');
+    // One student number, one account: the account's own number is never a conflict.
+    if (deps.rosterHolders) {
+      const holders = await deps.rosterHolders(profile.schoolYear, [profile.studentNumber]);
+      if ((holders.get(profile.studentNumber) || []).some(uid => uid !== row.uid))
+        classFail(409, 'ROSTER_TAKEN');
+    }
     notApplied = context.assigned.length ? [] : ['class'];
   } else
     notApplied = [
@@ -452,6 +570,7 @@ const planView = plan => {
     profile: plan.profile,
     ...(plan.connection ? { connection: plan.connection } : {}),
     ...(plan.role === 'teacher' && plan.classroom ? { homeroomTaken: plan.homeroomTaken } : {}),
+    ...(plan.roster ? { roster: plan.roster } : {}),
   };
 };
 const outcome = async work => {
@@ -535,13 +654,37 @@ async function prepare(deps, actor, row, extras, ms) {
       classFail(409, 'STALE_REQUEST');
     underlying = userReview(user);
     apply = async () => {
-      const result = await approvePendingUser(deps.approval, actor.identity, {
-        uid: row.uid,
-        confirmedUid: row.uid,
-        email: user.email,
-        role,
-        review: underlying,
-      });
+      // One student number, one account: the number is held before the role is granted, so of two
+      // approvals at once exactly one goes on. It is let go only after a refusal that wrote
+      // nothing; after an unclear result it stays with this account.
+      const claim =
+        plan?.role === 'student' && plan.profile && deps.claimNumber
+          ? await deps.claimNumber(
+              { uid: row.uid, requestId: row.id, profile: plan.profile },
+              actor.identity,
+            )
+          : null;
+      let result;
+      try {
+        result = await approvePendingUser(deps.approval, actor.identity, {
+          uid: row.uid,
+          confirmedUid: row.uid,
+          email: user.email,
+          role,
+          review: underlying,
+        });
+      } catch (error) {
+        if (
+          claim?.created &&
+          error instanceof ApprovalError &&
+          error.status < 500 &&
+          error.reserved === false
+        )
+          await deps
+            .releaseClaim({ uid: row.uid, requestId: row.id, profile: plan.profile })
+            .catch(() => {});
+        throw error;
+      }
       return result.verified && result.approved && result.uid === row.uid && result.role === role;
     };
   } else {
@@ -603,8 +746,13 @@ async function bulkPreview(deps, actor, items, ms) {
       result.push({ id: item.id, review: prepared.review, plan: planView(prepared.plan) });
     } catch (error) {
       if (!(error instanceof ClassManagementError || error instanceof ApprovalError)) throw error;
-      // A student whose class the table did not match alone waits for a confirmed class.
-      result.push({ id: item.id, code: error.unconfirmed ? 'CLASS_REQUIRED' : error.code });
+      // A student whose class the table did not match alone waits for a confirmed class; one the
+      // roster did not confirm waits for the administrator's check (with the current match).
+      result.push({
+        id: item.id,
+        code: error.unconfirmed ? 'CLASS_REQUIRED' : error.code,
+        ...(error.roster ? { roster: error.roster } : {}),
+      });
     }
   }
   return { items: result };
@@ -635,6 +783,43 @@ async function profileAction(deps, actor, action, ms) {
     pending: open ? requestView(open) : null,
   };
 }
+// The roster match of every waiting student signup, for the administrator's list: one roster read
+// per grade, one holder read for all student numbers, rivals counted from the open requests.
+async function listMatches(deps, rows, open, ms) {
+  const result = new Map();
+  if (!deps.rosterLookup) return result;
+  const year = schoolYearOf(ms);
+  const students = open
+    .filter(row => row.kind === 'student-role' && row.profile?.studentNumber)
+    .map(row => ({ row, profile: { ...row.profile, schoolYear: year } }));
+  if (!students.length) return result;
+  const grades = new Map();
+  for (const { profile } of students)
+    if (!grades.has(profile.grade))
+      grades.set(profile.grade, deps.rosterLookup(year, profile.grade));
+  const holders = deps.rosterHolders
+    ? await deps.rosterHolders(year, [...new Set(students.map(item => item.profile.studentNumber))])
+    : new Map();
+  const waiting = rows.filter(
+    row => row.kind === 'student-role' && OPEN.includes(row.status) && row.profile,
+  );
+  for (const { row, profile } of students) {
+    const { set, entries } = await grades.get(profile.grade);
+    const rivals = waiting.filter(
+      other => other.id !== row.id && other.profile.studentNumber === profile.studentNumber,
+    ).length;
+    const match = matchRoster({
+      profile,
+      set,
+      entries,
+      holders: holders.get(profile.studentNumber) || [],
+      rivals,
+      uid: row.uid,
+    });
+    result.set(row.id, rosterView({ ...match, version: rosterStamp(set) }));
+  }
+  return result;
+}
 export async function handleRequest(deps, actor, body, token) {
   const ms = deps.now ? deps.now() : Date.now();
   const admin = actor.role === 'admin';
@@ -653,6 +838,11 @@ export async function handleRequest(deps, actor, body, token) {
       admin && deps.paperStatus && open.length
         ? await deps.paperStatus(open.map(row => row.uid))
         : new Map();
+    // A roster that cannot be read leaves the list usable without matches; every preview and
+    // approval still matches against the roster and refuses what it cannot check.
+    const matches = admin
+      ? await listMatches(deps, rows, open, ms).catch(() => new Map())
+      : new Map();
     return {
       role: actor.role,
       classes: admin
@@ -664,6 +854,7 @@ export async function handleRequest(deps, actor, body, token) {
         if (admin && open.includes(row)) {
           view.suggestion = suggestPlacement(profileKindOf(row), row.profile, classes || [], ms);
           view.paperConsent = paperSummary(paper.get(row.uid), ms);
+          if (matches.has(row.id)) view.rosterMatch = matches.get(row.id);
         }
         return view;
       }),
@@ -677,6 +868,8 @@ export async function handleRequest(deps, actor, body, token) {
       const { roster } = await deps.profileState(actor.identity.uid);
       proposal.before = roster?.role === proposal.currentRole ? rosterProfile(roster, ms) : null;
     }
+    if (proposal.kind === 'student-role' && proposal.profile && deps.rosterLookup)
+      proposal.submitCheck = await selfCheck(deps, actor, proposal.profile, body.asIs === true, ms);
     await deps.submit(actor, proposal);
     return { ok: true };
   }
@@ -738,6 +931,7 @@ export async function handleRequest(deps, actor, body, token) {
 }
 export function createClassRequestsHandler(deps) {
   return async request => {
+    let admin = false;
     try {
       if (request.method !== 'POST')
         return new Response(null, { status: 405, headers: { Allow: 'POST' } });
@@ -754,12 +948,17 @@ export function createClassRequestsHandler(deps) {
         invalid();
       const body = requestInput(await bodyJson(request));
       const actor = await deps.authorize(token);
+      admin = actor.role === 'admin';
       const result = await handleRequest(deps, actor, body, token);
       await deps.authorize(token);
       return reply(200, result);
     } catch (error) {
       if (error instanceof ClassManagementError || error instanceof ApprovalError)
-        return reply(error.status, { code: error.code });
+        return reply(error.status, {
+          code: error.code,
+          // The current roster match of a refused approval: administrators only.
+          ...(admin && error.roster ? { roster: error.roster } : {}),
+        });
       if (error?.status === 401 || error?.status === 403)
         return reply(error.status, { code: 'AUTH_REQUIRED' });
       return reply(503, { code: 'REQUESTS_UNAVAILABLE' });

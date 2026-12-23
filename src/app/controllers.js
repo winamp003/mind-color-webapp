@@ -9,6 +9,7 @@ import { createChatController } from '../chat.js';
 import { syncClassManagementDraft } from '../views/class-management.js';
 import { createLearningWorksheetController } from '../learning-worksheets.js';
 import { createClassRequestsController, focusRequestResult } from '../class-requests.js';
+import { createRosterAdminController, focusRosterResult } from '../roster-admin.js';
 import { createAdminController } from '../admin.js';
 import { createAdminDirectoryController } from '../admin-directory.js';
 import { createAccountManagementController } from '../account-management.js';
@@ -42,6 +43,7 @@ export let adminDirectory;
 export let accountManagement;
 export let classManagement;
 export let classRequests;
+export let rosterAdmin;
 export let classComposition;
 export let research;
 export let studentStart;
@@ -162,6 +164,16 @@ export function createControllers() {
       void classManagement.loadList();
     },
   });
+  // 학생 명렬 (가입·승인 개편 v2 2단계) on the 사용자 page; the server keeps the class switch.
+  rosterAdmin = createRosterAdminController({
+    getToken: getAdminToken,
+    onChange: hint => {
+      if (appState.session.role !== 'admin' || appState.adminDirectoryDenied) return;
+      renderPreservingFocus();
+      focusRosterResult(hint);
+    },
+    onDenied: () => denyAdminAccess(),
+  });
   bindClassManagement(app, classManagement);
   classComposition = bindClassManagementComposition(app, {
     getIdentity: () =>
@@ -273,6 +285,7 @@ function denyAdminAccess(fromDirectory = false) {
   accountManagement.reset();
   classManagement.reset();
   classRequests.reset();
+  rosterAdmin.reset();
   staffAdmin.reset();
   if (!fromDirectory) adminDirectory.reset();
   renderPreservingFocus();

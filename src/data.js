@@ -7,12 +7,21 @@ export const COLORS = [
   { hex: '#B9AED0', name: '라일락 보라' },
   { hex: '#DCA786', name: '노을 주황' },
 ];
+// The 12 emotion cards in display order (감정 카드 12개, 2026-12-23). The six earlier cards keep
+// their exact labels and hints, so saved records keep matching them; a label is never renamed.
+// The order is for display only: no card is better or worse, scored, or a sign of risk.
 export const EMOTIONS = [
   { label: '편안해요', face: 'calm', hint: '잠시 숨을 고르는 마음' },
   { label: '기뻐요', face: 'happy', hint: '미소가 피어나는 마음' },
   { label: '설레요', face: 'excited', hint: '무언가 기대되는 마음' },
-  { label: '복잡해요', face: 'mixed', hint: '여러 마음이 함께 있어요' },
+  { label: '뿌듯해요', face: 'proud', hint: '해낸 나를 칭찬하고 싶은 마음' },
+  { label: '고마워요', face: 'grateful', hint: '누군가에게 전하고 싶은 마음' },
+  { label: '화나요', face: 'angry', hint: '뜨겁게 올라오는 마음' },
   { label: '속상해요', face: 'sad', hint: '내 마음을 돌보고 싶어요' },
+  { label: '불안해요', face: 'worried', hint: '자꾸 걱정되고 조마조마한 마음' },
+  { label: '지쳤어요', face: 'tired', hint: '잠깐 쉬어 가고 싶은 마음' },
+  { label: '부끄러워요', face: 'shy', hint: '어디론가 숨고 싶은 마음' },
+  { label: '복잡해요', face: 'mixed', hint: '여러 마음이 함께 있어요' },
   { label: '잘 모르겠어요', face: 'unsure', hint: '천천히 알아가도 괜찮아요' },
 ];
 export const students = [

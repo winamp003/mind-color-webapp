@@ -8,6 +8,7 @@ import recordDelete from '../api/record-delete.mjs';
 import directory from '../api/admin-directory.mjs';
 import accountManagement from '../api/account-management.mjs';
 import classManagement from '../api/class-management.mjs';
+import rosterAdmin from '../api/roster-admin.mjs';
 const entries = [
   ['chat', chat],
   ['admin-users', admin],
@@ -16,6 +17,7 @@ const entries = [
   ['admin-directory', directory],
   ['account-management', accountManagement],
   ['class-management', classManagement],
+  ['roster-admin', rosterAdmin],
 ];
 const request = (name, headers = {}) =>
   new Request('https://example.test/api/' + name, {

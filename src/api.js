@@ -11,6 +11,7 @@ const actions = new Set([
   'account-management',
   'class-management',
   'class-requests',
+  'roster-admin',
   'staff-admin',
   'staff-access',
   'help-requests',

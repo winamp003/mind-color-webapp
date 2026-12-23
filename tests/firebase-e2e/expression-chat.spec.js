@@ -447,7 +447,8 @@ test('a typed emotion counts without pressing add, and a full list stops the sav
   await expect(chosen).toHaveText([own]);
   await expect(page.locator('#custom-emotion')).toHaveValue('');
   const cards = page.locator('.emotion-card');
-  await expect(cards).toHaveCount(6);
+  // 감정 카드 12개 (2026-12-23): the written word and six of the twelve cards make seven.
+  await expect(cards).toHaveCount(12);
   for (let index = 0; index < 6; index++) await cards.nth(index).click();
   await expect(chosen).toHaveCount(7);
   await page.locator('#custom-emotion').fill(extra);

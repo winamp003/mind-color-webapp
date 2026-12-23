@@ -242,6 +242,11 @@ const MOOD_STEMS = [
   '외로',
   '지친',
   '지침',
+  // The cards added on 2026-12-23 (감정 카드 12개), in their other endings.
+  '지쳤',
+  '고맙',
+  '부끄',
+  '뿌듯',
   '힘든',
   '힘들',
   '밝은',

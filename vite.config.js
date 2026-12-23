@@ -58,6 +58,7 @@ export default defineConfig(({ command, mode }) => {
                       '/.netlify/functions/account-management',
                       '/.netlify/functions/class-management',
                       '/.netlify/functions/class-requests',
+                      '/.netlify/functions/roster-admin',
                       '/.netlify/functions/staff-admin',
                       '/.netlify/functions/staff-access',
                       '/.netlify/functions/help-requests',
@@ -78,9 +79,14 @@ export default defineConfig(({ command, mode }) => {
                     const chunks = [];
                     for await (const chunk of req) {
                       size += chunk.length;
+                      // The roster workbook (1 MB as base64) comes only to roster-admin.
                       if (
                         size >
-                        (endpoint === '/.netlify/functions/learning-worksheets' ? 600000 : 8192)
+                        (endpoint === '/.netlify/functions/learning-worksheets'
+                          ? 600000
+                          : endpoint === '/.netlify/functions/roster-admin'
+                            ? 1450000
+                            : 8192)
                       )
                         return send(413, { code: 'REQUEST_TOO_LARGE' });
                       chunks.push(chunk);
@@ -100,17 +106,19 @@ export default defineConfig(({ command, mode }) => {
                                   ? await import('./netlify/functions/class-management.mjs')
                                   : endpoint === '/.netlify/functions/class-requests'
                                     ? await import('./netlify/functions/class-requests.mjs')
-                                    : endpoint === '/.netlify/functions/staff-admin'
-                                      ? await import('./netlify/functions/staff-admin.mjs')
-                                      : endpoint === '/.netlify/functions/staff-access'
-                                        ? await import('./netlify/functions/staff-access.mjs')
-                                        : endpoint === '/.netlify/functions/help-requests'
-                                          ? await import('./netlify/functions/help-requests.mjs')
-                                          : endpoint === '/.netlify/functions/auto-sharing'
-                                            ? await import('./netlify/functions/auto-sharing.mjs')
-                                            : endpoint === '/.netlify/functions/excellence'
-                                              ? await import('./netlify/functions/excellence.mjs')
-                                              : await import('./netlify/functions/record-delete.mjs')
+                                    : endpoint === '/.netlify/functions/roster-admin'
+                                      ? await import('./netlify/functions/roster-admin.mjs')
+                                      : endpoint === '/.netlify/functions/staff-admin'
+                                        ? await import('./netlify/functions/staff-admin.mjs')
+                                        : endpoint === '/.netlify/functions/staff-access'
+                                          ? await import('./netlify/functions/staff-access.mjs')
+                                          : endpoint === '/.netlify/functions/help-requests'
+                                            ? await import('./netlify/functions/help-requests.mjs')
+                                            : endpoint === '/.netlify/functions/auto-sharing'
+                                              ? await import('./netlify/functions/auto-sharing.mjs')
+                                              : endpoint === '/.netlify/functions/excellence'
+                                                ? await import('./netlify/functions/excellence.mjs')
+                                                : await import('./netlify/functions/record-delete.mjs')
                     ).default;
                     const headers = new Headers();
                     for (const [key, value] of Object.entries(req.headers)) {

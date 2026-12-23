@@ -402,9 +402,14 @@ test('custom colour, clearing the colour and custom emotions save exactly what t
   await add.click();
   await expect(chosen).toHaveCount(1);
   const cards = page.locator('.emotion-card');
-  await expect(cards).toHaveCount(6);
+  // 감정 카드 12개 (2026-12-23): one written word and six cards make seven; an eighth card is refused.
+  await expect(cards).toHaveCount(12);
   for (let index = 0; index < 6; index++) await cards.nth(index).click();
   await expect(chosen).toHaveCount(7);
+  await cards.nth(6).click();
+  await expect(toast).toHaveText('감정은 최대 7개까지 담을 수 있어요.');
+  await expect(chosen).toHaveCount(7);
+  await expect(page.locator('.emotion-card').nth(6)).toHaveAttribute('aria-pressed', 'false');
   await custom.fill('여덟 번째 마음');
   await add.click();
   await expect(toast).toHaveText('감정은 최대 7개까지 담을 수 있어요.');

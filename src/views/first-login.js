@@ -22,6 +22,9 @@ import {
 } from '../school-classes.js';
 
 export const NO_TABLE_TEXT = '이번 학년도 학급표가 아직 없어요. 관리자에게 알려 주세요.';
+// What a student sees when the roster did not confirm the signup (가입·승인 개편 v2, 2단계).
+export const ROSTER_UNCONFIRMED_TEXT =
+  '고른 반의 명단에서 확인되지 않아요. 학년, 반, 번호, 이름을 다시 확인해 주세요. 맞게 적었다면 그대로 승인 요청할 수 있어요.';
 export const blankSubject = () => ({ name: '', grade: '1', classes: [] });
 export const blankProfileForm = () => ({
   who: 'student',
@@ -355,15 +358,33 @@ export function renderFirstLogin(state, ms = Date.now(), { mode = 'signup' } = {
     (error
       ? `<p id="first-login-error" class="form-error" role="alert">` + `${esc(error.message)}</p>`
       : '') +
+    (!update && student && state.rosterAsk
+      ? rosterAsk(busy) + '</div>'
+      : '<div class="class-editor-actions">' +
+        (update
+          ? `<button type="button" class="button primary" id="school-info-submit" ` +
+            `data-request-action="info-submit"${busy || noTable ? ' disabled' : ''}>` +
+            '고친 정보 보내기</button>' +
+            `<button type="button" class="button secondary" id="school-info-edit-cancel" ` +
+            `data-request-action="info-edit-cancel"${busy ? ' disabled' : ''}>고치기 취소</button>`
+          : `<button type="button" class="button primary" data-request-action="submit" ` +
+            `data-kind="${kind}"${busy || noTable ? ' disabled' : ''}>승인 요청</button>`) +
+        '</div></div>')
+  );
+}
+// The roster did not confirm a student's signup (가입·승인 개편 v2, 2단계). It says nothing about
+// which field or class: the student checks again or sends it as it is.
+function rosterAsk(busy) {
+  return (
+    '<div class="first-login-roster" id="first-login-roster" role="group" tabindex="-1" ' +
+    'aria-labelledby="first-login-roster-text">' +
+    `<p id="first-login-roster-text">${ROSTER_UNCONFIRMED_TEXT}</p>` +
     '<div class="class-editor-actions">' +
-    (update
-      ? `<button type="button" class="button primary" id="school-info-submit" ` +
-        `data-request-action="info-submit"${busy || noTable ? ' disabled' : ''}>` +
-        '고친 정보 보내기</button>' +
-        `<button type="button" class="button secondary" id="school-info-edit-cancel" ` +
-        `data-request-action="info-edit-cancel"${busy ? ' disabled' : ''}>고치기 취소</button>`
-      : `<button type="button" class="button primary" data-request-action="submit" ` +
-        `data-kind="${kind}"${busy || noTable ? ' disabled' : ''}>승인 요청</button>`) +
+    `<button type="button" class="button secondary" id="first-login-roster-recheck" ` +
+    `data-request-action="roster-recheck"${busy ? ' disabled' : ''}>다시 확인하기</button>` +
+    `<button type="button" class="button primary" id="first-login-roster-as-is" ` +
+    `data-request-action="roster-as-is" data-kind="student-role"${busy ? ' disabled' : ''}>` +
+    '그대로 승인 요청</button>' +
     '</div></div>'
   );
 }

@@ -1854,3 +1854,93 @@ body:has(.ui-preview) dialog .button.danger { border-color: #8f2d1c; background:
   .ui-preview .cohort-group > .button { flex: 1 1 auto; justify-content: center; justify-self: stretch; }
 }
 /* ===== /group-class-worksheets ===== */
+/* ===== signup-v2-stage2-match ===== */
+.ui-preview .first-login-roster { display: grid; gap: 10px; min-width: 0; padding: 14px 16px; border: 1px solid var(--line-card); border-radius: 14px; background: #fff; }
+.ui-preview .first-login-roster:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+.ui-preview .first-login-roster > p { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.ui-preview .request-roster-box { display: grid; gap: 6px; min-width: 0; }
+.ui-preview .request-roster { margin: 0; overflow-wrap: anywhere; }
+.ui-preview .request-roster:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+.ui-preview .request-roster-list { display: grid; gap: 4px; margin: 0; padding-left: 18px; color: var(--ink-soft); overflow-wrap: anywhere; }
+@media (max-width: 760px) {
+  .ui-preview .first-login-roster .class-editor-actions > .button { flex: 1 1 auto; justify-content: center; }
+}
+/* ===== /signup-v2-stage2-match ===== */
+/* ===== emotion-cards-12 ===== (감정 카드 12개, 2026-12-23) */
+/* The card picker holds 12 cards: four columns on wide screens, a little less padding on phones. */
+@media (min-width: 1100px) {
+  .ui-preview .emotion-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@media (max-width: 760px) {
+  .ui-preview .emotion-card { min-height: 104px; padding: 20px 14px 16px; }
+  .ui-preview .emotion-card > span:not(.emotion-check) { word-break: keep-all; overflow-wrap: anywhere; }
+}
+/* 수업 분위기: horizontal bars (name · bar · count and share) instead of the pie chart. The bar's
+   length is its share of every emotion chosen; the track is the whole (100%). */
+.ui-preview .mood-share { display: grid; gap: 10px; max-width: 760px; }
+.ui-preview .mood-share .mood-legend { gap: 8px; width: 100%; }
+.ui-preview .mood-share .mood-legend > li { grid-template-columns: minmax(64px, 112px) minmax(0, 1fr) auto; gap: 10px; }
+.ui-preview .mood-share .mood-legend-label { overflow-wrap: anywhere; }
+.ui-preview .mood-share .mood-legend-value { min-width: 6.5em; text-align: right; }
+.ui-preview .mood-share-track { display: block; height: 12px; border-radius: 4px; background: var(--paper-deep); overflow: hidden; }
+.ui-preview .mood-share-fill { display: block; height: 100%; min-width: 3px; border-radius: 0 4px 4px 0; }
+.ui-preview .mood-share-note { margin: 0; }
+/* Phones: name and numbers on one line, the bar on its own full-width line below, so a share
+   is still easy to compare at 360px. */
+@media (max-width: 520px) {
+  .ui-preview .mood-share .mood-legend > li {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "label value" "track track";
+    gap: 4px 10px;
+  }
+  .ui-preview .mood-share .mood-legend-label { grid-area: label; }
+  .ui-preview .mood-share .mood-legend-value { grid-area: value; min-width: 0; }
+  .ui-preview .mood-share-track { grid-area: track; }
+}
+@media (forced-colors: active) {
+  .ui-preview .mood-share-track { border: 1px solid CanvasText; }
+  .ui-preview .mood-share-fill { forced-color-adjust: none; background: CanvasText !important; }
+}
+/* ===== /emotion-cards-12 ===== */
+/* ===== signup-v2-stage2-roster ===== (학생 명렬, 가입·승인 개편 v2 2단계)
+   The administrator's 학생 명렬 section on the 사용자 page. Lists wrap instead of tables so
+   nothing scrolls sideways at 360px; results sit right below the step that asked for them. */
+.ui-preview .roster-admin { display: grid; gap: 16px; min-width: 0; }
+.ui-preview .roster-step { display: grid; gap: 10px; min-width: 0; padding-top: 14px; border-top: 1px solid var(--line-card); }
+.ui-preview .roster-step > h3 { margin: 0; font-size: 1rem; }
+.ui-preview .roster-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; min-width: 0; }
+.ui-preview .roster-row > .field { flex: 1 1 240px; min-width: 0; margin: 0; }
+.ui-preview .roster-row > .button,
+.ui-preview .roster-actions > .button { min-height: 44px; }
+.ui-preview .roster-file input[type="file"] { max-width: 100%; min-height: 44px; }
+.ui-preview .roster-sets,
+.ui-preview .roster-class-list,
+.ui-preview .roster-problems ul,
+.ui-preview .roster-notes ul { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; min-width: 0; }
+.ui-preview .roster-set > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 700; }
+.ui-preview .roster-set > summary:focus-visible,
+.ui-preview .roster-notes > summary:focus-visible,
+.ui-preview .roster-preview:focus-visible,
+.ui-preview #roster-file-name:focus-visible { outline: 3px solid #7d9d8b; outline-offset: 3px; }
+.ui-preview .roster-class-list > li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding: 6px 0; border-bottom: 1px solid var(--line-card); min-width: 0; overflow-wrap: anywhere; }
+.ui-preview .roster-class-list > li > strong { flex: 1 1 160px; min-width: 0; }
+.ui-preview .roster-class-list > li > span { color: var(--ink-soft); font-size: .9rem; font-variant-numeric: tabular-nums; }
+.ui-preview .roster-class-list > li > .roster-check,
+.ui-preview .roster-totals > .roster-check { color: var(--ink); font-weight: 700; }
+.ui-preview .roster-preview { display: grid; gap: 12px; min-width: 0; padding: 14px 16px; border: 1px solid var(--line-card); border-radius: 14px; background: var(--paper); }
+.ui-preview .roster-preview h4,
+.ui-preview .roster-preview h5 { margin: 0; }
+.ui-preview .roster-preview-set { display: grid; gap: 8px; min-width: 0; }
+.ui-preview .roster-totals { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 0; font-variant-numeric: tabular-nums; }
+.ui-preview .roster-problems,
+.ui-preview .roster-notes { min-width: 0; overflow-wrap: anywhere; }
+.ui-preview .roster-notes > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; }
+.ui-preview .roster-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.ui-preview .roster-confirm { display: flex; align-items: flex-start; gap: 8px; min-height: 44px; line-height: 1.5; }
+.ui-preview .roster-confirm input { flex: none; width: 22px; height: 22px; margin-top: 2px; }
+@media (max-width: 760px) {
+  .ui-preview .roster-preview { padding: 12px; }
+  .ui-preview .roster-row > .button,
+  .ui-preview .roster-actions > .button { flex: 1 1 auto; justify-content: center; }
+}
+/* ===== /signup-v2-stage2-roster ===== */

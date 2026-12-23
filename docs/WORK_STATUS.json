@@ -1,7 +1,50 @@
 {
-  "signupV2Stage1_20261223": {
+  "signupV2Stage2And5_20261223": {
     "date": "2026-12-23",
     "status": "completed-local",
+    "request": "사용자 \"승인 필요 없는 것부터 계속 진행해 줘\"(운동 가는 동안, 병렬로) → 지시서 2단계·5단계를 로컬에서",
+    "docs": [
+      "docs/SIGNUP_V2_STAGE2_20261223.md",
+      "docs/EMOTION_CARDS_12_20261223.md"
+    ],
+    "stage2": {
+      "roster": "roster-admin 함수(새), server/roster-import.mjs·zip-xml.mjs·roster-admin-core/firebase.mjs, 관리자 사용자 메뉴의 학생 명렬, 저장 schoolRosterEntries·schoolRosterSets·rosterOperations, 이력 staffChanges type roster",
+      "match": "server/roster-match.mjs, 학생 승인 요청 대조(ROSTER_UNCONFIRMED, asIs, rosterChecks 한 시간 5회), 관리자 명렬 확인 표시·체크(rosterVersion, rosterConfirmed, ROSTER_CHANGED·TAKEN·CHECK_REQUIRED), 한 학번 한 계정 rosterClaims",
+      "fixture": "tests/fixtures/roster-sample.xlsx(scripts/make-roster-fixture.mjs, 84명: 재학 74·떠남 7·확인 필요 3). 백업 도구는 .xlsx를 데이터로 보고 뺌 → 스크립트로 다시 만듦",
+      "integrationFix": "학생 명렬을 사용자 화면을 열 때 불러오면 늦은 응답의 다시 그리기로 같은 화면의 사용자 검색 제출이 사라짐(admin-directory·account-management 통합 검사에서 발견) → 관리자 로그인 때 다른 자료와 함께, 화면 그리는 도중에는 시작하지 않고, 첫 불러오기는 시작할 때 다시 그리지 않음",
+      "historyLabel": "관리 이력에 \"학생 명렬 저장 · 학년 · 추가/수정/빠짐\", \"학생 명렬 지우기 · 학년도\" (tests/staff-history.test.js 1개 추가)"
+    },
+    "stage5": {
+      "cards": "감정 카드 12개(src/data.js), 새 표정 6개(src/ui.js), 기존 6개 이름·설명·표정·색 그대로(tests/emotion-cards.test.js)",
+      "colors": "이름으로 정함(EMOTION_COLORS), 화나요는 빨강 대신 보라",
+      "chart": "수업 분위기 원형 그래프 → 가로 막대, 분모(고른 감정 전체) 안내 문장, 휴대폰은 막대를 이름 아래 한 줄로(360px 막대 약 45px → 328px)",
+      "note": "예전에 새 카드 이름과 같은 말을 직접 쓴 기록은 이제 카드로 셈"
+    },
+    "rulesIndexes": "Rules·인덱스 변경 없음. 새 서버 전용 모음(schoolRosterEntries, schoolRosterSets, rosterOperations, rosterChecks, rosterClaims)은 Rules 테스트의 브라우저 거부 목록에 더함",
+    "tests": {
+      "unit": "npm test 1218/1218 (명렬 수정 전 마지막 전체 실행), 수정 뒤 관련 단위 roster-admin-client·app-handler-inventory·app-module-rules 10/10",
+      "format": "Prettier 확인 통과, 줄바꿈 LF",
+      "rules": "test:rules 65/65",
+      "e2eDemo": "test:e2e 59/59",
+      "firebaseFirstRun": "첫 전체 실행 중단: admin-directory·account-management의 사용자 검색 6개 시간 초과 → 위 integrationFix, 그 두 파일과 roster-admin 31/31",
+      "firebase": "명렬 늦은 불러오기 수정 뒤 전체 실행: Rules 65/65, 통합 252/252 (9.7분)",
+      "production": "test:production 1/1, build 통과",
+      "appDomSnapshot": "1곳 의도된 변경(관리자 사용자 화면의 학생 명렬 영역), 18곳 같음"
+    },
+    "notVerified": [
+      "운영 반영 안 함(커밋·푸시 승인 필요)",
+      "실제 학교 명렬 파일로 읽기(합성 xlsx만)",
+      "실제 학생 가입·승인"
+    ],
+    "backups": {
+      "before": "mind-color-signup-v2-stage2-5-before-20261223-171011-563-KST-25fcba (544개)",
+      "inProgress": "mind-color-signup-v2-stage2-5-in-progress-20261223-173808-082-KST-bb56b0 (563개)"
+    },
+    "next": "사용자 화면 확인 → 운영 반영 승인 여부. 다음 단계(3A·3B·3C·4)는 사용자 요청 때"
+  },
+  "signupV2Stage1_20261223": {
+    "date": "2026-12-23",
+    "status": "deployed",
     "doc": "docs/SIGNUP_V2_STAGE1_20261223.md",
     "plan": "SIGNUP_ROSTER_PLAN_20261223_v2.md (사용자 제공 지시서) 0단계 보고 뒤 승인 멈춤 수정 + 1단계만",
     "userDecisions": [
@@ -83,7 +126,17 @@
       "사용자 화면 확인과 다음 단계 지정(2단계 명렬 업로드, 3A, 3B, 3C, 4, 5)",
       "운영 반영은 승인 대상(커밋·푸시). Rules·인덱스 변경 없음",
       "2027학년도 학급표를 2027-02-28 전에 src/school-classes.js에 추가"
-    ]
+    ],
+    "deploy": {
+      "approval": "사용자 2026-12-23 \"응, 한 커밋으로 묶어서 푸시해 줘\"",
+      "commit": "71c1032 (교사 업무 스위치 기록 문서 4개 포함, 42개 파일, 메시지에 건너뛰기 표시 없음, 비밀 패턴 검사 깨끗함)",
+      "netlify": "6b2b80adce88854c85f607f0 (게시 2026-12-23 17:05:49 KST)",
+      "rules": "변경 없음 (01a07e53…6756 그대로)",
+      "publicCheck": "/ 200, 번들 index-DKNY3LDb.js·main-DCtx-NSh.js에 새 문구(없는 학급 모두 만들기, 내 학교 정보 보기, 학년도 확인함, 그래픽아트과) 있음, VITE_STAFF_DUTIES_ENABLED true 그대로, class-requests·admin-users·class-management·staff-admin·student-start 출처 없음 403·토큰 없음 401, Chrome 360·1440px / 와 /?demo=student 로그인 화면·체험 없음·오류 0·넘침 0·localStorage 0",
+      "notChecked": "로그인한 화면(새 가입 양식, 내 학교 정보, 관리자 검토, 학급 확인)은 사용자 확인 필요",
+      "rollback": "Netlify 6b2b1f23379750448c8255d2 다시 게시(승인 필요), Rules 그대로",
+      "recordCommit": "이 기록은 아직 커밋하지 않음(승인 필요)"
+    }
   },
   "staffSwitchOn20261223": {
     "date": "2026-12-23",

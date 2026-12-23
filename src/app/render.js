@@ -38,6 +38,7 @@ import {
 } from '../views/admin-overview.js';
 import { adminOverviewState } from './admin-pages.js';
 import { renderClassRequests } from '../views/class-requests.js';
+import { renderRosterAdmin } from '../views/roster-admin.js';
 import { schoolInfoFirst } from '../class-requests.js';
 import {
   renderStaffDuties,
@@ -68,6 +69,7 @@ import {
   accountManagement,
   classManagement,
   classRequests,
+  rosterAdmin,
   classComposition,
   research,
   studentStart,
@@ -97,8 +99,15 @@ function renderAdminUserManagement() {
     }) +
     (enabled
       ? renderAccountManagement(accountManagement.state)
-      : '<p class="access-note">계정 관리가 꺼져 있어요. 역할 변경과 이용 중지·재활성화는 사용할 수 없어요.</p>')
+      : '<p class="access-note">계정 관리가 꺼져 있어요. 역할 변경과 이용 중지·재활성화는 사용할 수 없어요.</p>') +
+    rosterSection()
   );
+}
+// 학생 명렬 (가입·승인 개편 v2 2단계) belongs to class management and shows on the 사용자 page.
+function rosterSection() {
+  if (!classManagementAvailable()) return '';
+  rosterAdmin.ensure();
+  return renderRosterAdmin(rosterAdmin.state);
 }
 function renderAdminPage(page) {
   if (page === 'users')

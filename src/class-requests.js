@@ -15,6 +15,7 @@ import {
 import { hasSchoolClassTable, schoolClassByCode } from './school-classes.js';
 import {
   NO_TABLE_TEXT,
+  ROSTER_UNCONFIRMED_TEXT,
   attendanceNumber,
   blankProfileForm,
   blankSubject,
@@ -60,7 +61,47 @@ const errors = {
   REFRESH_REQUIRED: '화면이 예전 버전이에요. 페이지를 새로고침한 뒤 다시 해 주세요.',
   BULK_STUDENTS_ONLY: '한꺼번에 승인은 학생 신청만 할 수 있어요.',
   INVALID_REQUEST: '입력한 내용을 다시 확인해 주세요.',
+  ROSTER_CHANGED:
+    '학생 명렬이 바뀌었어요. 바뀐 명렬과 다시 맞춰 봤어요. 확인하고 다시 승인해 주세요.',
+  ROSTER_TAKEN: '이 학번은 이미 다른 계정이 쓰고 있어요. 먼저 계정을 정리해야 승인할 수 있어요.',
+  ROSTER_CHECK_REQUIRED:
+    '명렬과 다른 점이 있어요. 확인한 뒤 ‘명렬과 다른 점을 확인했어요’를 체크해 주세요.',
+  ROSTER_LIMIT: '명렬을 불러오지 못했어요. 잠시 뒤 다시 해 주세요.',
 };
+// A student's signup the roster did not confirm (가입·승인 개편 v2, 2단계). Never which field, never
+// another class: the student checks again or sends it as it is for the administrator to check.
+export { ROSTER_UNCONFIRMED_TEXT };
+// The administrator checks every match but an exact one; another account's number is never
+// approved by a check (same rule as server/roster-match.mjs, which the browser does not load).
+export const rosterNeedsCheck = match =>
+  Boolean(match) && (!['match', 'no-roster'].includes(match.status) || match.ambiguous === true);
+const ROSTER_STATUSES = [
+  'match',
+  'number',
+  'other-class',
+  'similar',
+  'not-found',
+  'left',
+  'check',
+  'no-roster',
+  'taken',
+];
+// A match as the server sent it, or null when it is not one.
+function rosterOf(value) {
+  if (
+    !value ||
+    typeof value !== 'object' ||
+    !ROSTER_STATUSES.includes(value.status) ||
+    typeof value.version !== 'string'
+  )
+    return null;
+  return {
+    status: value.status,
+    ambiguous: value.ambiguous === true,
+    version: value.version,
+    candidates: Array.isArray(value.candidates) ? value.candidates.slice(0, 5) : [],
+  };
+}
 // Approving a self-reported signup may leave the reason empty; this is what the applicant sees.
 export const DEFAULT_APPROVAL_REASON = '입력한 학교 정보 확인';
 const followUpLabels = {
@@ -267,6 +308,9 @@ function choiceFor(row) {
       classId,
       classConfirmed: false,
       editing: false,
+      // The roster match of the details as shown (null once the administrator changes them, until
+      // the next preview matches them again), the stamp of the list's match, and the check.
+      ...(row.kind === 'student-role' ? rosterChoice(row) : {}),
     };
   const subjects = teacherSubjects(profile);
   const suggested = (subject, index) =>
@@ -286,6 +330,23 @@ function choiceFor(row) {
     editing: false,
   };
 }
+const rosterChoice = row => {
+  const match = rosterOf(row.rosterMatch);
+  return {
+    rosterMatch: match,
+    rosterBase: match?.version ?? null,
+    rosterConfirmed: false,
+    rosterEdited: false,
+  };
+};
+// The roster the administrator saw goes with a preview and an approval, and the check with it.
+const withRoster = (extras, choice) => {
+  if (choice.rosterMatch?.version) {
+    extras.rosterVersion = choice.rosterMatch.version;
+    if (choice.rosterConfirmed) extras.rosterConfirmed = true;
+  }
+  return extras;
+};
 const withClass = (extras, choice) => {
   if (choice.classId) {
     extras.classId = choice.classId;
@@ -309,7 +370,7 @@ export function approvalExtras(row, choice, ms = Date.now()) {
     };
     if (choice.entryYearTouched) profile.entryYear = Number(choice.entryYear);
     if (!studentProfile(profile, ms, { admin: true })) return null;
-    return update ? { profile } : withClass({ profile }, choice);
+    return update ? { profile } : withRoster(withClass({ profile }, choice), choice);
   }
   if (profileRoleOf(row) !== 'teacher') return null;
   const profile = {
@@ -360,6 +421,10 @@ export function choiceProblem(row, choice, classes = [], ms = Date.now()) {
     classNeedsConfirm(classes, requestSlot(row, choice), choice.classId, ms)
   )
     return { field: 'confirm', message: '이 학급으로 연결할지 확인해 주세요.' };
+  if (student && choice.rosterMatch?.status === 'taken')
+    return { field: 'roster', message: errors.ROSTER_TAKEN };
+  if (student && rosterNeedsCheck(choice.rosterMatch) && !choice.rosterConfirmed)
+    return { field: 'roster', message: errors.ROSTER_CHECK_REQUIRED };
   return null;
 }
 const messages = {
@@ -394,6 +459,8 @@ const initial = role => ({
   bulk: null,
   bulkReason: '',
   info: blankSchoolInfo(),
+  // The roster did not confirm the student's signup: 다시 확인하기 / 그대로 승인 요청.
+  rosterAsk: false,
 });
 const textFields = ['reason', 'name', 'number', 'subjectName', 'bulkReason'];
 const editFields = ['edit-name', 'edit-number'];
@@ -417,6 +484,7 @@ const adminFields = [
   'edit-grade',
   'edit-section',
   'edit-entryYear',
+  'choice-roster',
 ];
 const BULK_LIMIT = 25;
 const approvedRole = role => ['student', 'teacher'].includes(role);
@@ -483,7 +551,11 @@ export function createClassRequestsController({
     });
     const data = await response.json();
     if (!response.ok)
-      throw Object.assign(Error('REQUEST_FAILED'), { code: data.code, status: response.status });
+      throw Object.assign(Error('REQUEST_FAILED'), {
+        code: data.code,
+        status: response.status,
+        roster: rosterOf(data.roster),
+      });
     return data;
   }
   // Keeps what the user was typing or choosing across a list reload.
@@ -492,10 +564,16 @@ export function createClassRequestsController({
     const reasons = Object.fromEntries(
       pending.filter(row => current.reasons[row.id]).map(row => [row.id, current.reasons[row.id]]),
     );
+    const rosterMoved = new Set();
     const choices = Object.fromEntries(
       pending
         .filter(row => row.profile && reviewKinds.includes(row.kind))
-        .map(row => [row.id, current.choices[row.id] || choiceFor(row)]),
+        .map(row => {
+          const choice = current.choices[row.id];
+          if (!choice) return [row.id, choiceFor(row)];
+          if (row.kind === 'student-role' && refreshRoster(choice, row)) rosterMoved.add(row.id);
+          return [row.id, choice];
+        }),
     );
     const classes = Array.isArray(result.classes) ? result.classes : [];
     const bulkable = new Set(
@@ -511,11 +589,26 @@ export function createClassRequestsController({
     return {
       reasons,
       choices,
-      selected: current.selected.filter(id => bulkable.has(id)),
+      selected: current.selected.filter(id => bulkable.has(id) && !rosterMoved.has(id)),
       profile: current.profile,
       bulkReason: current.bulkReason,
       info: current.info,
     };
+  }
+  // A new roster (another stamp) or a new match leaves nothing checked from before: the match, the
+  // administrator's check and the bulk selection. True when that happened.
+  function refreshRoster(choice, row) {
+    const match = rosterOf(row.rosterMatch);
+    const moved = (match?.version ?? null) !== choice.rosterBase;
+    const shown = choice.rosterEdited ? choice.rosterMatch : match;
+    const changed = moved || canonical(shown) !== canonical(choice.rosterMatch);
+    if (!changed) return false;
+    Object.assign(choice, {
+      rosterMatch: choice.rosterEdited ? null : match,
+      rosterBase: match?.version ?? null,
+      rosterConfirmed: false,
+    });
+    return true;
   }
   async function reload(current, action) {
     const result = await call(current, { action: current.role === 'admin' ? 'list' : 'mine' });
@@ -538,11 +631,21 @@ export function createClassRequestsController({
     if (action.startsWith('info-')) return infoTool(current, action);
     if (action === 'subject-add' || action === 'subject-remove')
       return subjectTool(current, action, id);
+    if (action === 'roster-recheck') {
+      if (current.role !== 'pending' || current.busy) return;
+      current.rosterAsk = false;
+      return onChange('roster-recheck');
+    }
+    if (action === 'roster-as-is') {
+      if (current.role !== 'pending' || !current.rosterAsk) return;
+      return act('submit', 'as-is', 'student-role');
+    }
     if (!current.role || current.busy || (!current.loaded && action !== 'refresh')) return;
     if (['edit', 'select-all', 'bulk-preview', 'bulk-approve', 'bulk-cancel'].includes(action))
       return adminTool(current, action, id);
     const preview = current.preview;
     Object.assign(current, { message: '', error: '', preview: null, profileError: null });
+    if (action === 'submit') current.rosterAsk = false;
     if (action === 'back') return onChange('back', id);
     const body = { action };
     const row = current.requests.find(item => item.id === id);
@@ -557,6 +660,8 @@ export function createClassRequestsController({
           return onChange('profile', problem.field);
         }
         body.profile = profileRequest(form).profile;
+        // 그대로 승인 요청 after the roster did not confirm it: taken for the administrator to check.
+        if (kind === 'student-role' && id === 'as-is') body.asIs = true;
       } else body.toClassId = current.toClassId;
       if (kind.endsWith('-move'))
         body.fromClassId =
@@ -593,13 +698,18 @@ export function createClassRequestsController({
     current.busy = true;
     onChange();
     let committed = false,
-      notes = '';
+      notes = '',
+      focusNext = '',
+      focusId = id;
     try {
       if (action !== 'refresh') {
         const result = await call(current, body);
         if (current !== state) return;
         if (action === 'preview') {
           current.preview = extras ? { ...result, extras } : result;
+          // The preview matched the details with the latest roster: the card shows that match.
+          const fresh = rosterOf(result?.plan?.roster);
+          if (fresh && current.choices[id]) current.choices[id].rosterMatch = fresh;
           return;
         }
         if (result?.ok !== true) throw Error('UNCONFIRMED');
@@ -615,6 +725,18 @@ export function createClassRequestsController({
     } catch (error) {
       if (current !== state) return;
       if (admin && [401, 403].includes(error.status)) return onDenied();
+      // The roster did not confirm the signup: no request was made, the student decides.
+      if (error.code === 'ROSTER_UNCONFIRMED' && action === 'submit' && !committed) {
+        current.rosterAsk = true;
+        focusNext = 'roster-ask';
+        return;
+      }
+      // A refused preview carries the current roster match of the details the administrator sent.
+      if (admin && action === 'preview' && error.roster && current.choices[id]) {
+        rosterRefused(current.choices[id], error.roster, current, id);
+        focusNext = 'choice';
+        focusId = id + ':roster';
+      }
       if ([401, 403].includes(error.status) || committed || action === 'refresh')
         Object.assign(current, initial(current.role), {
           profile: current.profile,
@@ -627,9 +749,22 @@ export function createClassRequestsController({
     } finally {
       if (current === state) {
         current.busy = false;
-        onChange(silent ? undefined : current.error ? 'error' : action, id);
+        onChange(
+          silent ? undefined : focusNext || (current.error ? 'error' : action),
+          focusNext ? focusId : id,
+        );
       }
     }
+  }
+  // The match the server answered with: what the card shows now. A new roster also drops the
+  // administrator's earlier check and takes the request out of a bulk selection.
+  function rosterRefused(choice, match, current, id) {
+    if (match.version !== choice.rosterBase) {
+      choice.rosterBase = match.version;
+      choice.rosterConfirmed = false;
+      current.selected = current.selected.filter(item => item !== id);
+    }
+    choice.rosterMatch = match;
   }
   // Students who can go into a bulk approval: a class is chosen and needs no confirmation.
   const bulkRows = current =>
@@ -698,6 +833,11 @@ export function createClassRequestsController({
       if (current !== state) return;
       if (!Array.isArray(result?.items)) throw Error('INVALID_RESULT');
       const sent = new Map(items.map(({ id, ...extras }) => [id, extras]));
+      for (const item of result.items) {
+        const match = sent.has(item?.id) ? rosterOf(item.roster) : null;
+        if (match && current.choices[item.id])
+          rosterRefused(current.choices[item.id], match, current, item.id);
+      }
       current.bulk = {
         items: result.items
           .filter(item => sent.has(item?.id))
@@ -739,6 +879,8 @@ export function createClassRequestsController({
       ? result.items.find(row => row?.id === item.id)
       : null;
     if (!fresh) throw Error('INVALID_RESULT');
+    // A new roster since the preview: what the administrator checked is no longer what is there.
+    if (fresh.code === 'ROSTER_CHANGED') return { changed: true };
     if (typeof fresh.code === 'string' && fresh.code) return { code: fresh.code };
     if (typeof fresh.review !== 'string' || !fresh.review) throw Error('INVALID_RESULT');
     if (canonical(fresh.plan || null) !== canonical(item.plan || null)) return { changed: true };
@@ -813,7 +955,7 @@ export function createClassRequestsController({
           ? ' ' + failed.length + '명은 승인하지 못했어요. 목록에서 다시 확인해 주세요.'
           : '') +
         (changed
-          ? ' 미리보기 뒤에 학생 정보나 배정할 학급이 바뀐 신청이 있어 남은 신청은 처리하지 않았어요. 다시 미리보기를 해 주세요.'
+          ? ' 미리보기 뒤에 학생 정보나 배정할 학급, 명렬이 바뀐 신청이 있어 남은 신청은 처리하지 않았어요. 다시 미리보기를 해 주세요.'
           : '') +
         (stopped ? ' 결과를 확인하지 못해 남은 신청은 처리하지 않았어요.' : '');
     } catch (error) {
@@ -987,6 +1129,14 @@ export function createClassRequestsController({
     }
     return visible;
   }
+  // Changed details are matched with the roster again at the next preview: until then no match is
+  // shown and the administrator's earlier check is gone. True when something visible changed.
+  function forgetRoster(choice) {
+    if (!('rosterMatch' in choice)) return false;
+    const visible = Boolean(choice.rosterMatch) || choice.rosterConfirmed;
+    Object.assign(choice, { rosterMatch: null, rosterConfirmed: false, rosterEdited: true });
+    return visible;
+  }
   // A new 학년 or 학급 code: the class is found again (only the one exact match is kept).
   function replace(current, row, choice) {
     const found = requestPlacement(row, choice, current.classes, now());
@@ -1015,6 +1165,7 @@ export function createClassRequestsController({
       if (field === 'edit-number' && profileRoleOf(row) !== 'student') return true;
       choice[field.slice(5)] = target.value;
       redraw = invalidate(state, id, choice);
+      if (forgetRoster(choice)) redraw = true;
       if (profileRoleOf(row) === 'student') {
         const line = target.closest?.('[data-request-id]')?.querySelector?.('.request-number');
         if (line) line.textContent = studentChoiceLabel(choice, now());
@@ -1078,6 +1229,8 @@ export function createClassRequestsController({
         if (field === 'homeroomGrade') form.homeroomSection = '';
       }
       state.profileError = null;
+      // A changed answer is matched again with the next 승인 요청.
+      state.rosterAsk = false;
     } else {
       if (state.role !== 'admin') return true;
       if (field === 'select') {
@@ -1094,7 +1247,12 @@ export function createClassRequestsController({
           choice.classId = target.value;
           choice.classConfirmed = false;
         } else if (field === 'choice-confirm') choice.classConfirmed = target.checked;
-        else if (field === 'choice-subject') {
+        else if (field === 'choice-roster') {
+          if (!rosterNeedsCheck(choice.rosterMatch) || choice.rosterMatch.status === 'taken')
+            return true;
+          choice.rosterConfirmed = target.checked;
+          if (!target.checked) state.selected = state.selected.filter(item => item !== id);
+        } else if (field === 'choice-subject') {
           const subject = choice.subjects?.[Number(target.dataset.index)];
           if (!subject) return true;
           subject.classIds = target.checked
@@ -1110,9 +1268,10 @@ export function createClassRequestsController({
             choice[field.slice(5)] = target.value;
             if (field === 'edit-grade') choice.section = '';
             replace(state, row, choice);
+            forgetRoster(choice);
           }
         }
-        if (field !== 'choice-confirm') {
+        if (field !== 'choice-confirm' && field !== 'choice-roster') {
           if (state.preview?.request?.id === id) state.preview = null;
           // A changed class or subject choice is a different approval: select it again.
           if (field !== 'choice-subject')
@@ -1155,6 +1314,9 @@ export function focusRequestResult(action, id) {
     return (
       (part === 'class' && card?.querySelector('[data-request-field="choice-class"]')) ||
       (part === 'confirm' && card?.querySelector('[data-request-field="choice-confirm"]')) ||
+      (part === 'roster' &&
+        (card?.querySelector('[data-request-field="choice-roster"]') ||
+          card?.querySelector('.request-roster'))) ||
       card?.querySelector('[data-request-field^="edit-"]')
     );
   };
@@ -1168,6 +1330,8 @@ export function focusRequestResult(action, id) {
     'subject-add': () => panel.querySelector('#first-login-subjectName-' + id),
     'subject-remove': () => panel.querySelector('#first-login-subjectName-' + id),
     'bulk-preview': () => panel.querySelector('#class-request-bulk'),
+    'roster-ask': () => panel.querySelector('#first-login-roster'),
+    'roster-recheck': () => panel.querySelector('#first-login-grade'),
     'bulk-cancel': () => panel.querySelector('#class-request-bulk-start'),
     'info-edit': () => firstControl(panel.querySelector('#school-info .first-login')),
     'info-edit-cancel': () => panel.querySelector('#school-info-edit'),

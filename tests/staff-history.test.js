@@ -212,3 +212,40 @@ test('관리 이력 page: one line per run, its entries behind 하나씩 보기,
   );
   assert.match(html, /최근 50줄까지 보여요/);
 });
+
+test('관리 이력 page: a student roster save or delete shows counts only, never names', () => {
+  const rows = presentHistory(
+    buildHistory('changes', {
+      changes: [
+        {
+          id: 'roster-save',
+          type: 'roster',
+          actorUid: 'admin-1',
+          at: start,
+          summary: {
+            kind: 'upload',
+            sets: [
+              { schoolYear: 2026, grade: 1, added: 80, changed: 3, removed: 1, unchanged: 0 },
+              { schoolYear: 2026, grade: 2, added: 0, changed: 2, removed: 0, unchanged: 70 },
+            ],
+          },
+        },
+        {
+          id: 'roster-delete',
+          type: 'roster',
+          actorUid: 'admin-1',
+          at: start + 1000,
+          summary: { kind: 'delete', schoolYear: 2025, sets: [] },
+        },
+      ],
+    }),
+    uid => ({ 'admin-1': '가상 관리자' })[uid] || '',
+    new Map(),
+  );
+  const html = renderStaffHistory({
+    history: { busy: false, loaded: true, type: 'all', error: '', rows },
+  });
+  assert.match(html, /학생 명렬 저장 · 1학년, 2학년 · 추가 80, 수정 5, 빠짐 1/);
+  assert.match(html, /학생 명렬 지우기 · 2025학년도/);
+  assert.ok(HISTORY_TYPES.includes('roster'));
+});

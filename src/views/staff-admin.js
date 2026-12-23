@@ -497,6 +497,29 @@ function historyText(row) {
       (steps.length ? ' · ' + steps.join(', ') : '')
     );
   }
+  if (row.type === 'roster') {
+    const sets = Array.isArray(summary.sets) ? summary.sets : [];
+    const grades = sets
+      .map(set => (Number.isInteger(set.grade) ? set.grade + '학년' : ''))
+      .filter(Boolean)
+      .join(', ');
+    if (summary.kind === 'delete')
+      return (
+        '학생 명렬 지우기' +
+        (Number.isInteger(summary.schoolYear) ? ' · ' + summary.schoolYear + '학년도' : '')
+      );
+    const count = key => sets.reduce((sum, set) => sum + (Number(set[key]) || 0), 0);
+    return (
+      '학생 명렬 저장' +
+      (grades ? ' · ' + grades : '') +
+      ' · 추가 ' +
+      count('added') +
+      ', 수정 ' +
+      count('changed') +
+      ', 빠짐 ' +
+      count('removed')
+    );
+  }
   if (row.type === 'comment-hide')
     return '학생 소통 가리기 · ' + (hiddenKinds[summary.kind] || '소통');
   if (row.type === 'excellence')

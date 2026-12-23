@@ -1760,6 +1760,13 @@ test('staff duty, roster, paper consent and access log documents stay server-onl
     'paperConsents/student-a',
     'schoolRoster/student-a',
     'profileChecks/student-a',
+    // 학생 명렬 (가입·승인 개편 v2 2단계): the roster, its sets, save operations, and the roster
+    // checks and links of sign-up matching. Server-only like the rest.
+    'schoolRosterEntries/2026_10101',
+    'schoolRosterSets/2026_1',
+    'rosterOperations/op-1',
+    'rosterChecks/student-a',
+    'rosterClaims/2026_10101',
   ];
   await env.withSecurityRulesDisabled(async context => {
     const db = context.firestore();

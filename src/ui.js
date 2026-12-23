@@ -68,18 +68,48 @@ export const flower = (cls = '') =>
   `<path d="M100 100c92-12 80 92 20 68-20-8-20-40-20-68Z" fill="#B1B8CD"/>` +
   `<path d="M100 100c12 92-92 80-68 20 8-20 40-20 68-20Z" fill="#E0C57D"/>` +
   `<circle cx="100" cy="100" r="5" fill="#F7F3EB"/></svg>`;
+// Line-drawn faces for the emotion cards (src/data.js EMOTIONS `face`): eyes (with brows or cheek
+// marks where a face needs them) and a mouth. No emoji, no colour, nothing that marks a feeling
+// as good, bad or risky. The first six are unchanged.
+const DOT_EYES = '<path d="M17 20v2m14-2v2"/>';
+const FACES = {
+  calm: [DOT_EYES, '<path d="M18 30q6 5 12 0"/>'],
+  happy: [DOT_EYES, '<path d="M17 28q7 12 14 0Z"/>'],
+  excited: [DOT_EYES, '<ellipse cx="24" cy="31" rx="4" ry="5"/>'],
+  mixed: [DOT_EYES, '<path d="M17 32q4-6 7 0t7 0"/>'],
+  sad: [DOT_EYES, '<path d="M18 33q6-7 12 0"/>'],
+  unsure: [DOT_EYES, '<path d="M19 32h10"/>'],
+  // 뿌듯해요: smiling closed eyes and a wide smile.
+  proud: [
+    '<path d="M14.5 21.5q2.5-3.5 5 0m9 0q2.5-3.5 5 0"/>',
+    '<path d="M16.5 28.5q7.5 7 15 0"/>',
+  ],
+  // 고마워요: softly closed eyes, a small smile and warm cheek marks.
+  grateful: [
+    '<path d="M14.5 20q2.5 2.5 5 0m9 0q2.5 2.5 5 0"/><path d="M12 26.5h3m18 0h3"/>',
+    '<path d="M19 30q5 4 10 0"/>',
+  ],
+  // 화나요: brows drawn in and a tight mouth.
+  angry: ['<path d="M14 15l6 3m14-3l-6 3"/>' + DOT_EYES, '<path d="M18 33q6-4 12 0"/>'],
+  // 불안해요: raised brows and a wobbling mouth.
+  worried: [
+    '<path d="M14 17l6-2.5m14 2.5l-6-2.5"/>' + DOT_EYES,
+    '<path d="M17 32l3.5-2.5 3.5 2.5 3.5-2.5 3.5 2.5"/>',
+  ],
+  // 지쳤어요: heavy eyelids and a small sigh.
+  tired: ['<path d="M15 21h5m8 0h5"/>', '<ellipse cx="24" cy="32" rx="2.5" ry="2"/>'],
+  // 부끄러워요: eyes looking down, cheek marks and a small smile.
+  shy: [
+    '<path d="M17 21v2m14-2v2"/><path d="M11 28l2-2m1 2l2-2m16 2l2-2m1 2l2-2"/>',
+    '<path d="M20.5 30.5q3.5 3 7 0"/>',
+  ],
+};
+export const FACE_TYPES = Object.freeze(Object.keys(FACES));
 export function face(type) {
-  const mouth = {
-    calm: '<path d="M18 30q6 5 12 0"/>',
-    happy: '<path d="M17 28q7 12 14 0Z"/>',
-    excited: '<ellipse cx="24" cy="31" rx="4" ry="5"/>',
-    mixed: '<path d="M17 32q4-6 7 0t7 0"/>',
-    sad: '<path d="M18 33q6-7 12 0"/>',
-    unsure: '<path d="M19 32h10"/>',
-  };
+  const [eyes, mouth] = Object.hasOwn(FACES, type) ? FACES[type] : FACES.calm;
   return (
     `<svg viewBox="0 0 48 48" class="face" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">` +
-    `<circle cx="24" cy="24" r="20"/><path d="M17 20v2m14-2v2"/>` +
-    `${mouth[type] || mouth.calm}</svg>`
+    `<circle cx="24" cy="24" r="20"/>${eyes}` +
+    `${mouth}</svg>`
   );
 }

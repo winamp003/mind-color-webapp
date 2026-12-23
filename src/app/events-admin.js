@@ -9,6 +9,7 @@ import {
   classManagementAvailable,
   accountManagement,
   accountManagementAvailable,
+  rosterAdmin,
 } from './controllers.js';
 import { CONTINUE } from './events.js';
 // Shortcuts may navigate to an editor or a filtered list, never to an apply action.
@@ -42,6 +43,12 @@ export function openAdminTask({ role, page, id }) {
   history.replaceState(null, '', '#/admin/' + page);
 }
 export async function handleAdminClick(button, action) {
+  // 학생 명렬 (src/roster-admin.js): every roster button belongs to the roster page.
+  if (action.startsWith('roster-')) {
+    if (classManagementAvailable() && !appState.adminDirectoryDenied)
+      await rosterAdmin.click(button);
+    return;
+  }
   if (accountManagementAvailable() && !appState.adminDirectoryDenied) {
     const operations = {
       'account-open-confirm': () => accountManagement.openConfirmation(),
@@ -95,6 +102,12 @@ export async function handleAdminClick(button, action) {
   return CONTINUE;
 }
 export async function handleAdminChange(target) {
+  if (
+    classManagementAvailable() &&
+    !appState.adminDirectoryDenied &&
+    (await rosterAdmin.change(target))
+  )
+    return;
   if (accountManagementAvailable() && !appState.adminDirectoryDenied) {
     if (target.id === 'account-change-type') {
       accountManagement.setChangeType(target.value);

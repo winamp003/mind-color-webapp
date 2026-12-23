@@ -398,6 +398,9 @@ test('a subject teacher sees only the emotions consenting students chose, with n
   // Fixed card order (src/data.js EMOTIONS), never a ranking.
   await expect(mood.locator('.mood-legend-label')).toHaveText(['편안해요', '기뻐요']);
   await expect(mood.locator('.mood-legend-value')).toHaveText(['1번 · 50%', '1번 · 50%']);
+  // 감정 카드 12개: horizontal bars, and what the share is out of (every emotion chosen).
+  await expect(mood.locator('.mood-share-fill')).toHaveCount(2);
+  await expect(mood.locator('.mood-share-note')).toContainText('고른 감정 2번 전체를 기준으로');
   await expect(mood.locator('.mood-student')).toHaveCount(1);
   await expect(mood.locator('.mood-student')).toContainText(NAMES.consenting);
   await expect(mood.locator('.mood-legend')).toBeInViewport();

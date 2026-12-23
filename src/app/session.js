@@ -42,6 +42,7 @@ import {
   accountManagement,
   classManagement,
   classRequests,
+  rosterAdmin,
   research,
   studentStart,
   staffAdmin,
@@ -79,6 +80,8 @@ function clearSessionData() {
   accountManagement.reset();
   classManagement.reset();
   classRequests.reset();
+  // 학생 명렬: the chosen workbook is forgotten with the session.
+  rosterAdmin.reset();
   staffAdmin.reset();
   staffAccess.reset();
   excellence.reset();
@@ -174,6 +177,9 @@ async function acceptSession(next) {
     if (classManagementAvailable()) {
       void classManagement.loadList();
       void classRequests.act('refresh', undefined, undefined, { silent: true });
+      // 학생 명렬 loads with the rest, not later when the 사용자 page first opens: a late answer
+      // would redraw that page while the administrator is already using it.
+      rosterAdmin.ensure();
     }
     return;
   }

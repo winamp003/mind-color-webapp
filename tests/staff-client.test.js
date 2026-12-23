@@ -426,7 +426,19 @@ test('teacher duty screens read the duties first, never ask outside the duty and
   await flush();
   assert.deepEqual(calls.at(-1).body, { action: 'subject-mood', classId: other.id, days: 7 });
   const mood = renderDutyPage('mood', c.state);
-  assert.match(mood, /mood-pie/);
+  // 감정 카드 12개: horizontal bars in card order with each name, count and share as text, and
+  // what the share is out of (every emotion chosen: 4). No pie chart any more.
+  assert.doesNotMatch(mood, /mood-pie|<svg class="mood/);
+  assert.deepEqual(
+    [...mood.matchAll(/class="mood-legend-label">([^<]+)</g)].map(match => match[1]),
+    ['편안해요', '속상해요', '직접 쓴 감정'],
+  );
+  assert.deepEqual(
+    [...mood.matchAll(/class="mood-legend-value">([^<]+)</g)].map(match => match[1]),
+    ['2번 · 50%', '1번 · 25%', '1번 · 25%'],
+  );
+  assert.equal((mood.match(/class="mood-share-fill"/g) || []).length, 3);
+  assert.match(mood, /고른 감정 4번 전체를 기준으로/);
   assert.doesNotMatch(mood, /<b>직접/);
   assert.match(mood, /전기&amp;전자/);
   c.click({ dataset: { dutyAction: 'days', days: '30' } });

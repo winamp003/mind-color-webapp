@@ -9,14 +9,33 @@ import { MIND_SUMMARY_LABELS } from '../mind-summary.js';
 import { currentMonth, dutyClasses } from '../staff-access.js';
 import { homeroomStudentLines, renderHomeroomOverview, renderRecordTalk } from './homeroom-duty.js';
 
-// Fixed categorical order (one hue per emotion card, never by rank); validated as an adjacent set
-// with the dataviz palette check. Words a student wrote are grouped as one neutral slice.
-const SLOT_COLORS = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17'];
-const OTHER_COLOR = '#8c8a86';
+// One fixed hue per emotion card, chosen by the card's name (never by its position or rank), so a
+// card keeps its colour when cards are added or reordered. The first six colours are the ones the
+// six earlier cards always had. Validated with the dataviz palette check in card order (adjacent
+// pairs: colour-blind ΔE ≥ 12.6, normal vision ≥ 22.5); every bar also carries its name and
+// numbers as text, so a colour never identifies a card on its own. No colour means good or bad.
+// Words a student wrote share one neutral grey.
+export const EMOTION_COLORS = Object.freeze({
+  '편안해요': '#257de0',
+  '기뻐요': '#f47230',
+  '설레요': '#00b894',
+  '뿌듯해요': '#de50fc',
+  '고마워요': '#8b4f21',
+  '화나요': '#7920e6',
+  '속상해요': '#ee7fac',
+  '불안해요': '#b11b9c',
+  '지쳤어요': '#89acfa',
+  '부끄러워요': '#4b4d8b',
+  '복잡해요': '#f2a600',
+  '잘 모르겠어요': '#008a17',
+});
+export const OTHER_COLOR = '#8c8a86';
 const OTHER_LABEL = '직접 쓴 감정';
 const emotionIndex = new Map(EMOTIONS.map((item, index) => [item.label, index]));
-const colorOf = label =>
-  emotionIndex.has(label) ? SLOT_COLORS[emotionIndex.get(label)] : OTHER_COLOR;
+export const colorOf = label =>
+  emotionIndex.has(label) && Object.hasOwn(EMOTION_COLORS, label)
+    ? EMOTION_COLORS[label]
+    : OTHER_COLOR;
 const faceOf = label => EMOTIONS.find(item => item.label === label)?.face || 'unsure';
 const roomName = room =>
   room ? [classGradeLabel(room.grade), room.name || room.section].filter(Boolean).join(' · ') : '';
@@ -241,37 +260,45 @@ export function renderHomeroomRecords(state) {
   );
 }
 
-function pie(distribution) {
-  const total = distribution.reduce((sum, item) => sum + item.count, 0);
+// The class chart: one horizontal bar per card in the fixed card order (then 직접 쓴 감정), each
+// with its name, count and share as text. The denominator is every emotion chosen in the period
+// (a record with two cards counts twice), the same as the server's distribution, so the shares
+// add up to 100%; a bar's length is its share of that total.
+export function moodShares(slices) {
+  const total = slices.reduce((sum, item) => sum + item.count, 0);
+  return {
+    total,
+    rows: slices.map(item => ({
+      ...item,
+      share: total ? item.count / total : 0,
+      percent: total ? Math.round((item.count / total) * 100) : 0,
+    })),
+  };
+}
+function moodBars(slices) {
+  const { total, rows } = moodShares(slices);
   if (!total) return '';
-  let angle = -Math.PI / 2;
-  const point = value =>
-    [60 + 56 * Math.cos(value), 60 + 56 * Math.sin(value)].map(n => n.toFixed(2));
-  const slices = distribution
-    .map(item => {
-      const share = item.count / total;
-      const title = `<title>${esc(item.label)} ${item.count}번 (${Math.round(share * 100)}%)</title>`;
-      if (share >= 0.9999)
-        return (
-          `<circle cx="60" cy="60" r="56" fill="${item.color}" stroke="#fff" stroke-width="2">` +
-          `${title}</circle>`
-        );
-      const start = point(angle);
-      angle += share * Math.PI * 2;
-      const end = point(angle);
-      return (
-        `<path d="M60 60 L${start[0]} ${start[1]} A56 56 0 ${share > 0.5 ? 1 : 0} 1 ${end[0]} ${end[1]} Z" ` +
-        `fill="${item.color}" stroke="#fff" stroke-width="2">${title}</path>`
-      );
-    })
-    .join('');
   return (
-    '<svg class="mood-pie" viewBox="0 0 120 120" role="img" aria-labelledby="mood-pie-text">' +
-    slices +
-    '</svg>'
+    '<div class="mood-share">' +
+    '<ul class="mood-legend" aria-label="학생이 고른 감정의 횟수와 비율">' +
+    rows
+      .map(
+        item =>
+          `<li><span class="mood-legend-label">${esc(item.label)}</span>` +
+          `<span class="mood-share-track" aria-hidden="true">` +
+          `<span class="mood-share-fill" style="width:${(item.share * 100).toFixed(1)}%;` +
+          `background:${item.color}"></span></span>` +
+          `<span class="mood-legend-value">${item.count}번 · ${item.percent}%</span></li>`,
+      )
+      .join('') +
+    '</ul>' +
+    `<p class="record-meta mood-share-note">비율은 이 기간에 학생들이 고른 감정 ${total}번 전체를 기준으로 했어요. ` +
+    '한 기록에서 감정을 여러 개 고를 수 있어서 기록 수나 학생 수로 나눈 비율과 달라요.</p>' +
+    '</div>'
   );
 }
-// Standard emotion cards keep their own slice and colour; written words share one slice.
+// Emotion cards keep their own bar and colour, in card order; written words share one bar. A
+// card name the app no longer lists would be counted with the written words, never dropped.
 export function moodSlices(distribution) {
   const slices = [],
     other = { label: OTHER_LABEL, color: OTHER_COLOR, count: 0, words: [] };
@@ -299,7 +326,6 @@ export function renderSubjectMood(state) {
   const missing = state.loaded && !rooms.length ? '수업 학급이 등록되어 있지 않아요.' : '';
   const slices = data ? moodSlices(data.distribution) : [];
   const total = slices.reduce((sum, item) => sum + item.count, 0);
-  const percent = count => (total ? Math.round((count / total) * 100) : 0);
   const other = slices.find(item => item.words);
   return (
     heading(
@@ -333,24 +359,7 @@ export function renderSubjectMood(state) {
           ? `<p class="record-meta">동의서를 낸 학생 ${esc(data.included)}명 / 전체 ${esc(data.total)}명 · ` +
             `${esc(dayLabel(data.range?.from))}~${esc(dayLabel(data.range?.to))}</p>` +
             (total
-              ? '<div class="mood-chart">' +
-                pie(slices) +
-                `<p id="mood-pie-text" class="sr-only">학생이 고른 감정 ${total}번 가운데 ` +
-                esc(slices.map(item => item.label + ' ' + percent(item.count) + '%').join(', ')) +
-                '</p>' +
-                '<ul class="mood-legend">' +
-                slices
-                  .map(
-                    item =>
-                      `<li>` +
-                      `<span class="mood-swatch" style="background:${item.color}" aria-hidden="true">` +
-                      `</span>` +
-                      `<span class="mood-legend-label">${esc(item.label)}</span>` +
-                      (`<span class="mood-legend-value">` +
-                        `${item.count}번 · ${percent(item.count)}%</span></li>`),
-                  )
-                  .join('') +
-                '</ul></div>' +
+              ? moodBars(slices) +
                 (other
                   ? `<p class="record-meta">` +
                     `${OTHER_LABEL} · ${esc(

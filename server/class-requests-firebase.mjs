@@ -4,9 +4,43 @@ import { verifyAccountAccess } from './account-access.mjs';
 import { firebaseApprovalDependencies } from './user-approval-firebase.mjs';
 import { firebaseClassManagementDependencies } from './class-management-firebase.mjs';
 import { classFail, classHash } from './class-management-core.mjs';
-import { currentRole, currentRoster, ownerKey, rosterEntry } from './class-requests-core.mjs';
+import {
+  ROSTER_CHECK_LIMIT,
+  currentRole,
+  currentRoster,
+  ownerKey,
+  rosterEntry,
+  rosterProfile,
+} from './class-requests-core.mjs';
+import { hasRoster, rosterStamp } from './roster-match.mjs';
 import { readClasses, readMap } from './staff-firebase.mjs';
 import { MAX_SUBJECTS, MAX_SUBJECT_CLASSES, subjectKey } from '../src/school-roster.js';
+
+// The roster of one school year and grade (schoolRosterSets, schoolRosterEntries: server-only,
+// written by the roster upload). A warm function instance keeps a grade's entries for a few minutes
+// so a bulk approval does not read the whole grade for every student; the set document is read
+// every time and any new version or content hash reads the entries again.
+const ROSTER_CACHE_MS = 5 * 60000;
+const rosterCache = new Map();
+const ROSTER_FIELDS = [
+  'schoolYear',
+  'grade',
+  'code',
+  'number',
+  'studentNumber',
+  'name',
+  'names',
+  'status',
+];
+const HOUR = 3600000;
+const OPEN = ['pending', 'processing', 'needs-verification'];
+const claimId = (schoolYear, studentNumber) => schoolYear + '_' + studentNumber;
+// An older schoolRoster entry (before rosterClaims) that holds a student number this school year.
+const holdsNumber = (data, schoolYear, studentNumber) => {
+  if (data?.role !== 'student') return false;
+  const profile = rosterProfile(data);
+  return profile?.schoolYear === schoolYear && profile.studentNumber === studentNumber;
+};
 
 function publicClass(doc) {
   const { name, year, grade, section } = doc.data();
@@ -208,6 +242,9 @@ export function firebaseClassRequestDependencies() {
         source: 'approval',
         ms: at,
       });
+      // The number claimed before the role grant stays this account's (never another's).
+      const claims = role === 'student' ? await readStudentClaims(tx, uid, entry, current) : null;
+      if (claims) writeStudentClaims(tx, uid, requestId, claims);
       tx.set(rosterRef(uid), entry);
       if (requestId) {
         tx.set(checkRef(uid), {
@@ -323,6 +360,17 @@ export function firebaseClassRequestDependencies() {
         source: 'profile-update',
         ms: at,
       });
+      // A new number of the same student: its own earlier number is never a conflict.
+      const claims =
+        plan.role === 'student'
+          ? await readStudentClaims(
+              tx,
+              row.uid,
+              entry,
+              current?.role === 'student' ? current : null,
+            )
+          : null;
+      if (claims) writeStudentClaims(tx, row.uid, row.id, claims);
       tx.set(rosterRef(row.uid), entry);
       tx.set(checkRef(row.uid), {
         uid: row.uid,
@@ -334,6 +382,145 @@ export function firebaseClassRequestDependencies() {
       });
       markChecked(tx, row.uid, entry.schoolYear);
     });
+  }
+  // ── School roster matching and student number claims (가입·승인 개편 v2, 2단계) ──────────────
+  const claimRef = (schoolYear, studentNumber) =>
+    db().collection('rosterClaims').doc(claimId(schoolYear, studentNumber));
+  async function rosterLookup(schoolYear, grade) {
+    const store = db(),
+      key = schoolYear + '_' + grade;
+    const setDoc = await store.collection('schoolRosterSets').doc(key).get();
+    if (!setDoc.exists) {
+      rosterCache.delete(key);
+      return { set: null, entries: [] };
+    }
+    const set = setDoc.data(),
+      stamp = rosterStamp(set),
+      cached = rosterCache.get(key);
+    // A deleted school year keeps an empty set (명렬 없음): nothing to read. An entry's setVersion
+    // is the upload that last wrote it, so entries are never filtered by the set's version.
+    if (!hasRoster(set)) {
+      rosterCache.delete(key);
+      return { set, entries: [] };
+    }
+    if (cached && cached.stamp === stamp && Date.now() - cached.at < ROSTER_CACHE_MS)
+      return { set, entries: cached.entries };
+    const snapshot = await store
+      .collection('schoolRosterEntries')
+      .where('schoolYear', '==', schoolYear)
+      .where('grade', '==', grade)
+      .select(...ROSTER_FIELDS)
+      .limit(1001)
+      .get();
+    if (snapshot.size > 1000) classFail(409, 'ROSTER_LIMIT');
+    const entries = snapshot.docs.map(doc => doc.data());
+    rosterCache.set(key, { stamp, entries, at: Date.now() });
+    return { set, entries };
+  }
+  // Accounts that hold these student numbers this school year: claims and older roster entries.
+  async function rosterHolders(schoolYear, numbers) {
+    const store = db(),
+      result = new Map(numbers.map(number => [number, []]));
+    if (!numbers.length) return result;
+    const add = (number, uid) => {
+      if (uid && result.has(number) && !result.get(number).includes(uid))
+        result.get(number).push(uid);
+    };
+    const claims = await store.getAll(...numbers.map(number => claimRef(schoolYear, number)));
+    claims.forEach((doc, index) => add(numbers[index], doc.data()?.uid));
+    for (let i = 0; i < numbers.length; i += 30) {
+      const snapshot = await store
+        .collection('schoolRoster')
+        .where('studentNumber', 'in', numbers.slice(i, i + 30))
+        .get();
+      for (const doc of snapshot.docs) {
+        const data = doc.data();
+        if (holdsNumber(data, schoolYear, data.studentNumber)) add(data.studentNumber, doc.id);
+      }
+    }
+    return result;
+  }
+  // Other open student signups asking for the same student number this school year.
+  async function rosterRivals(schoolYear, studentNumber, exceptId) {
+    const snapshot = await requests()
+      .where('profile.studentNumber', '==', studentNumber)
+      .limit(50)
+      .get();
+    return snapshot.docs.filter(doc => {
+      const row = doc.data();
+      return (
+        doc.id !== exceptId &&
+        row.kind === 'student-role' &&
+        OPEN.includes(row.status) &&
+        row.profile?.schoolYear === schoolYear
+      );
+    }).length;
+  }
+  // At most ROSTER_CHECK_LIMIT roster matches an hour per account (server-only rosterChecks).
+  async function countRosterCheck(uid, ms) {
+    const store = db(),
+      ref = store.collection('rosterChecks').doc(uid);
+    return store.runTransaction(async tx => {
+      const recent = ((await tx.get(ref)).data()?.attempts || []).filter(
+        at => Number.isSafeInteger(at) && at > ms - HOUR && at <= ms + 60000,
+      );
+      if (recent.length >= ROSTER_CHECK_LIMIT) return false;
+      tx.set(ref, { uid, attempts: [...recent, ms], updatedAt: ms });
+      return true;
+    });
+  }
+  // Reads of a claim inside a transaction (all reads come before any write).
+  async function readClaim(tx, uid, schoolYear, studentNumber) {
+    const store = db(),
+      ref = claimRef(schoolYear, studentNumber);
+    const claim = await tx.get(ref);
+    const older = await tx.get(
+      store.collection('schoolRoster').where('studentNumber', '==', studentNumber).limit(20),
+    );
+    const holder = claim.data()?.uid;
+    if (
+      (holder && holder !== uid) ||
+      older.docs.some(doc => doc.id !== uid && holdsNumber(doc.data(), schoolYear, studentNumber))
+    )
+      classFail(409, 'ROSTER_TAKEN');
+    return { ref, exists: claim.exists };
+  }
+  // Holds a student number for an account before its role is granted. A number held by another
+  // account (a claim or an older roster entry) is refused and nothing is written.
+  async function claimNumber({ uid, requestId, profile }, identity) {
+    const store = db();
+    return store.runTransaction(async tx => {
+      await verifyAccountAccess(store, identity, tx);
+      const claim = await readClaim(tx, uid, profile.schoolYear, profile.studentNumber);
+      if (!claim.exists) tx.create(claim.ref, { uid, requestId, at: Date.now() });
+      return { created: !claim.exists };
+    });
+  }
+  // Lets go of a claim this request made, after a refusal that wrote nothing.
+  async function releaseClaim({ uid, requestId, profile }) {
+    const store = db(),
+      ref = claimRef(profile.schoolYear, profile.studentNumber);
+    await store.runTransaction(async tx => {
+      const data = (await tx.get(ref)).data();
+      if (data?.uid === uid && data.requestId === requestId) tx.delete(ref);
+    });
+  }
+  // The claim writes of a student roster entry: the new number for this account, and the account's
+  // earlier number of the same school year let go (one account holds one number).
+  async function readStudentClaims(tx, uid, entry, current) {
+    const claim = await readClaim(tx, uid, entry.schoolYear, entry.studentNumber);
+    const earlier =
+      current?.role === 'student' &&
+      current.studentNumber &&
+      current.studentNumber !== entry.studentNumber
+        ? claimRef(rosterProfile(current)?.schoolYear ?? entry.schoolYear, current.studentNumber)
+        : null;
+    const earlierHolder = earlier ? (await tx.get(earlier)).data()?.uid : null;
+    return { claim, earlier: earlierHolder === uid ? earlier : null };
+  }
+  function writeStudentClaims(tx, uid, requestId, claims) {
+    if (!claims.claim.exists) tx.create(claims.claim.ref, { uid, requestId, at: Date.now() });
+    if (claims.earlier) tx.delete(claims.earlier);
   }
   async function afterApproval(row, followUps, identity) {
     const store = db();
@@ -366,5 +553,11 @@ export function firebaseClassRequestDependencies() {
     confirmProfile,
     applyProfileUpdate,
     afterApproval,
+    rosterLookup,
+    rosterHolders,
+    rosterRivals,
+    countRosterCheck,
+    claimNumber,
+    releaseClaim,
   };
 }

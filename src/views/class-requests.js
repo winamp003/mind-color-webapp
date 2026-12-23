@@ -6,6 +6,7 @@ import {
   entryYearRange,
   profileKind,
   schoolYearOf,
+  studentClassLabel,
   teacherSubjects,
 } from '../school-roster.js';
 import { schoolClassByCode, schoolClassesFor } from '../school-classes.js';
@@ -15,6 +16,7 @@ import {
   choiceProblem,
   profileRoleOf,
   requestPlacement,
+  rosterNeedsCheck,
 } from '../class-requests.js';
 import { profileSummary, renderFirstLogin, slotText, studentChoiceLabel } from './first-login.js';
 import { renderSchoolInfo } from './school-info.js';
@@ -433,6 +435,72 @@ function subjectPicker(state, item, choice, locked, ms) {
     '기록 원문은 볼 수 없어요. 학급을 고르지 않은 과목은 등록하지 않아요.</p>'
   );
 }
+// The roster match of a student signup (가입·승인 개편 v2, 2단계), for the administrator only.
+const rosterLabels = {
+  match: '일치',
+  number: '번호 다름',
+  'other-class': '다른 반에 있음',
+  similar: '비슷한 이름',
+  'not-found': '명단에 없음',
+  left: '떠난 학생',
+  check: '확인 필요',
+  'no-roster': '명렬 없음',
+  taken: '이미 다른 계정이 사용 중',
+};
+const rosterEntryStatus = { enrolled: '재학', left: '떠남', check: '확인 필요' };
+const submitNotes = {
+  'as-is': '학생이 명단 확인 안내를 보고 그대로 신청했어요.',
+  limit: '대조 횟수를 넘겨 결과 없이 신청됐어요.',
+  'no-roster': '신청할 때 이 학년 명렬이 없었어요.',
+};
+export const rosterLabel = status => rosterLabels[status] || '';
+function candidateText(entry, ms) {
+  const grade = Number(String(entry.studentNumber || '')[0]);
+  return [
+    entry.studentNumber,
+    studentClassLabel({ grade, section: entry.code, number: entry.number }, ms),
+    (entry.names || []).join(' / '),
+    rosterEntryStatus[entry.status] || '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+function rosterBlock(item, choice, locked, ms) {
+  if (!choice || !('rosterMatch' in choice)) return '';
+  const id = esc(item.id);
+  const match = choice.rosterMatch;
+  const note = submitNotes[item.submitCheck];
+  if (!match)
+    return choice.rosterEdited
+      ? `<p class="record-meta request-roster" id="request-roster-status-${id}" tabindex="-1">` +
+          '명렬 확인 · 고친 내용은 미리보기에서 명렬과 다시 맞춰 봐요.</p>'
+      : '';
+  const taken = match.status === 'taken';
+  const check = rosterNeedsCheck(match) && !taken;
+  return (
+    `<div class="request-roster-box" data-roster="${esc(match.status)}">` +
+    `<p class="request-roster" id="request-roster-status-${id}" tabindex="-1">` +
+    `명렬 확인 · <strong>${esc(rosterLabel(match.status))}</strong>` +
+    `${match.ambiguous ? ' · 같은 이름이나 같은 학번이 더 있어요' : ''}</p>` +
+    (match.candidates?.length
+      ? '<ul class="request-roster-list">' +
+        match.candidates.map(entry => `<li>명렬 · ${esc(candidateText(entry, ms))}</li>`).join('') +
+        '</ul>'
+      : '') +
+    (note ? `<p class="record-meta">${note}</p>` : '') +
+    (taken
+      ? '<p class="access-note request-warning">이 학번은 이미 다른 계정이 쓰고 있어 승인할 수 없어요. ' +
+        '먼저 계정을 정리해야 해요.</p>'
+      : '') +
+    (check
+      ? `<label class="first-login-check request-confirm">` +
+        `<input type="checkbox" id="request-roster-${id}" data-request-field="choice-roster" ` +
+        `data-id="${id}"${choice.rosterConfirmed ? ' checked' : ''}${locked ? ' disabled' : ''}>` +
+        '<span>명렬과 다른 점을 확인했어요</span></label>'
+      : '') +
+    '</div>'
+  );
+}
 // The administrator's choices for a self-reported signup: class, subject classes, corrections.
 function profileChoices(state, item, ms) {
   const choice = state.choices?.[item.id];
@@ -452,6 +520,7 @@ function profileChoices(state, item, ms) {
       : '') +
     // A 학교 정보 변경 요청 changes the roster only: no class, subject or paper choice.
     (update ? '' : classPicker(state, item, choice, locked, ms)) +
+    (student && !update ? rosterBlock(item, choice, locked, ms) : '') +
     (warning ? `<p class="record-meta request-warning">${warning}</p>` : '') +
     (update
       ? ''
@@ -497,6 +566,10 @@ function planSummary(plan, ms) {
     `<p class="record-meta">함께 처리돼요 · ${esc(steps.join(' / '))}</p>` +
     (plan.connection === 'confirmed'
       ? '<p class="record-meta">관리자가 확인한 학급으로 연결해요.</p>'
+      : '') +
+    (plan.roster
+      ? `<p class="record-meta request-roster">명렬 확인 · ${esc(rosterLabel(plan.roster.status))}` +
+        `${plan.roster.confirmed ? ' · 관리자가 확인했어요' : ''}</p>`
       : '') +
     (teacher && plan.homeroomTaken ? `<p class="access-note request-warning">${takenNote}</p>` : '')
   );
@@ -554,7 +627,13 @@ function requestCard(state, original, ms) {
     (reviewable
       ? problem
         ? `<p class="request-select request-select-blocked">` +
-          `${problem.field === 'edit' ? '입력 내용 확인 필요' : '학급 확인 필요'} · ` +
+          `${
+            problem.field === 'edit'
+              ? '입력 내용 확인 필요'
+              : problem.field === 'roster'
+                ? '명렬 확인 필요'
+                : '학급 확인 필요'
+          } · ` +
           '한 명씩 확인하고 승인해 주세요</p>'
         : `<label class="request-select">` +
           `<input type="checkbox" id="request-select-${esc(id)}" ` +
@@ -598,6 +677,9 @@ function bulkTools(state, items, ms) {
   );
   if (!rows.length) return '';
   const ready = rows.filter(row => !choiceProblem(row, state.choices[row.id], state.classes, ms));
+  const rosterHeld = rows.some(
+    row => choiceProblem(row, state.choices[row.id], state.classes, ms)?.field === 'roster',
+  );
   const selected = (state.selected || []).filter(id => ready.some(row => row.id === id));
   const all = ready.length > 0 && selected.length >= Math.min(ready.length, 25);
   const bulk = state.bulk;
@@ -618,7 +700,8 @@ function bulkTools(state, items, ms) {
     `${all ? '선택 해제' : '학생 신청 모두 선택'}</button>` +
     `<span class="record-meta" aria-live="polite">선택 ${selected.length}명` +
     `${ready.length > 25 ? ' · 한 번에 25명까지' : ''}` +
-    `${ready.length < rows.length ? ' · 학급 확인이 필요한 학생은 한 명씩 승인해요' : ''}</span>` +
+    `${ready.length < rows.length ? ' · 학급 확인이 필요한 학생은 한 명씩 승인해요' : ''}` +
+    `${rosterHeld ? ' · 명렬 확인이 필요한 학생도 한 명씩 확인해요' : ''}</span>` +
     `<button type="button" class="button primary" id="class-request-bulk-start" ` +
     `data-request-action="bulk-preview"${busy || bulk || !selected.length ? ' disabled' : ''}>` +
     `선택한 ${selected.length}명 한꺼번에 확인</button>` +
@@ -669,6 +752,9 @@ const bulkCodes = {
   REFRESH_REQUIRED: '화면이 예전 버전이에요. 페이지를 새로고침해 주세요.',
   NOT_ALLOWED: '내 계정의 신청은 승인할 수 없어요.',
   BULK_STUDENTS_ONLY: '학생 신청만 한꺼번에 승인할 수 있어요.',
+  ROSTER_CHANGED: '명렬이 바뀌었어요. 다시 확인해 주세요.',
+  ROSTER_TAKEN: '이 학번은 이미 다른 계정이 쓰고 있어요.',
+  ROSTER_CHECK_REQUIRED: '명렬과 달라요. 한 명씩 확인하고 승인해 주세요.',
 };
 
 function content(state, ms) {

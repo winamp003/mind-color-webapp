@@ -4,14 +4,24 @@
 // It is not a model and its wording is not evidence of real model quality.
 import { COHORT_CARD_LABELS, COHORT_OTHER } from './learning-cohort.mjs';
 
+// The cards added on 2026-12-23 (감정 카드 12개) get the same neutral row as a written word: each
+// is still its own group in the mock, but no new card suggests a tone or form of its own. Either
+// way it is only a proposal the teacher changes or keeps (D4); nothing here decides a level.
+const NEUTRAL = ['여러 마음이 섞인 편', 'gentle', 'gentle'];
 const MOODS = {
   '기뻐요': ['밝고 들뜬 편', 'discussion', 'case-analysis'],
   '설레요': ['밝고 들뜬 편', 'discussion', 'case-analysis'],
   '편안해요': ['차분한 편', 'activity-card', 'activity-card'],
   '속상해요': ['조금 지친 편', 'friendly', 'friendly'],
   '복잡해요': ['조금 지친 편', 'friendly', 'friendly'],
-  '잘 모르겠어요': ['여러 마음이 섞인 편', 'gentle', 'gentle'],
-  [COHORT_OTHER]: ['여러 마음이 섞인 편', 'gentle', 'gentle'],
+  '잘 모르겠어요': NEUTRAL,
+  '뿌듯해요': NEUTRAL,
+  '고마워요': NEUTRAL,
+  '화나요': NEUTRAL,
+  '불안해요': NEUTRAL,
+  '지쳤어요': NEUTRAL,
+  '부끄러워요': NEUTRAL,
+  [COHORT_OTHER]: NEUTRAL,
 };
 const final = word => {
   const code = word.charCodeAt(word.length - 1) - 0xac00;
