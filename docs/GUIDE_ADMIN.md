@@ -208,7 +208,7 @@
 | --- | --- | --- |
 | `CLASS_MANAGEMENT_ENABLED`, `VITE_CLASS_MANAGEMENT_ENABLED` | 학급 관리, 첫 로그인 정보, 쉬운 승인 | 켜짐 |
 | `ACCOUNT_MANAGEMENT_ENABLED`, `VITE_ACCOUNT_MANAGEMENT_ENABLED` | 역할·계정 상태 변경 | 미등록(꺼짐) |
-| `STAFF_DUTIES_ENABLED`, `VITE_STAFF_DUTIES_ENABLED` | 교사 업무, 동의서, 관리 이력, 업무 화면, 소통 가리기 | 미등록(꺼짐) |
+| `STAFF_DUTIES_ENABLED`, `VITE_STAFF_DUTIES_ENABLED` | 교사 업무, 동의서, 관리 이력, 업무 화면, 소통 가리기 | 켜짐(2026-12-23, Production만) |
 | `TEMP_ADMIN_MAX` | 임시 관리자 최대 인원(기본 6) | 미등록 |
 | `HELP_REQUESTS_ENABLED`, `VITE_HELP_REQUESTS_ENABLED` | 학생 도움 요청 | 미등록(꺼짐) |
 | `EXCELLENCE_AI_ENABLED` | 우수작 AI 추천 | 미등록(꺼짐) |

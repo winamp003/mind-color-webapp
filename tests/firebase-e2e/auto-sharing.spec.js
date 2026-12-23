@@ -3,6 +3,7 @@ import { initializeApp, deleteApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 import { studentConsentFixture } from '../fixtures/student-consent.js';
+import { schoolInfoDone } from '../fixtures/school-info.js';
 import handler from '../../netlify/functions/auto-sharing.mjs';
 import { isTeacherDutyRead } from './helpers/teacher-duty-read.js';
 
@@ -60,6 +61,7 @@ async function setup(multiple = false) {
     await auth.setCustomUserClaims(uid, { role });
     batch.set(db.doc('users/' + uid), {
       displayName: role === 'student' ? '가상 학생' : '가상 교사',
+      ...schoolInfoDone(),
     });
     if (uid !== replacement) membership(batch, uid === outsider ? other : cid, uid, role);
   }

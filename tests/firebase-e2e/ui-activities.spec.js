@@ -1,4 +1,5 @@
 import { studentConsentFixture } from '../fixtures/student-consent.js';
+import { schoolInfoDone } from '../fixtures/school-info.js';
 import { test, expect } from '@playwright/test';
 import { initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
@@ -61,6 +62,7 @@ test.beforeAll(async () => {
       displayName: '독립 활동 가상 학생',
       createdAt: Timestamp.now(),
       updatedAt: Timestamp.now(),
+      ...schoolInfoDone(),
     });
   }
 });

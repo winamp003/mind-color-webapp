@@ -1,5 +1,7 @@
 import { apiEndpoint } from './api.js';
 import { isClassGrade } from './class-grades.js';
+import { allSchoolClasses, hasSchoolClassTable } from './school-classes.js';
+import { classFits, schoolYearOf, toClassGrade } from './school-roster.js';
 
 export const CLASS_CHANGE_REASONS = [
   ['class-setup', '학급 구성'],
@@ -60,6 +62,80 @@ const messages = {
   CLASS_NAME_MISMATCH: '입력한 학급 이름이 서버의 학급 이름과 달라요. 다시 확인해 주세요.',
 };
 Object.assign(messages, recoveryMessages);
+const requestIdPattern =
+  /^[a-f0-9]{8}-[a-f0-9]{4}-[1-5][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
+const validRequestId = value => typeof value === 'string' && requestIdPattern.test(value);
+
+// 학급 확인 (가입 개편 v2, 1단계): the school class table of a school year next to the classes the
+// server holds. Read only: nothing here edits, reopens or deletes an existing class.
+//   connected   exactly one active class of the school year fits, and no year-less one
+//   year-check  no class of the school year fits, but one active class without a year does
+//   duplicate   more than one active class fits (of the school year or without a year)
+//   inactive    only closed classes fit: never reopened automatically
+//   missing     nothing fits: the administrator may create it
+export const CLASS_CHECK_STATUSES = Object.freeze([
+  'connected',
+  'year-check',
+  'duplicate',
+  'inactive',
+  'missing',
+]);
+export function schoolClassCheck(classes, year) {
+  const counts = Object.fromEntries(CLASS_CHECK_STATUSES.map(status => [status, 0]));
+  const table = allSchoolClasses(year);
+  if (!table) return { year, table: false, rows: [], counts, review: 0 };
+  // Classes of another school year belong to that year; only this year and year-less ones count.
+  const list = (Array.isArray(classes) ? classes : []).filter(
+    item => item && (item.year === year || !item.year),
+  );
+  const rows = table.map(entry => {
+    const slot = { grade: entry.grade, section: entry.code };
+    const active = list.filter(item => classFits(item, slot));
+    const exact = active.filter(item => item.year === year);
+    const closed = list.filter(
+      item => item.status === 'inactive' && classFits({ ...item, status: 'active' }, slot),
+    );
+    const status =
+      active.length > 1
+        ? 'duplicate'
+        : exact.length === 1
+          ? 'connected'
+          : active.length === 1
+            ? 'year-check'
+            : closed.length
+              ? 'inactive'
+              : 'missing';
+    counts[status]++;
+    return {
+      key: entry.grade + '-' + entry.codeText,
+      entry,
+      status,
+      classes: status === 'inactive' ? closed : active,
+    };
+  });
+  return {
+    year,
+    table: true,
+    rows,
+    counts,
+    review: counts['year-check'] + counts.duplicate + counts.inactive,
+  };
+}
+// The class the create button makes: 1학년 08 → 1학년 신재생에너지과 1반, grade 10, section "08".
+export const schoolClassCreateChange = entry => ({
+  kind: 'create',
+  name: entry.grade + '학년 ' + entry.label,
+  year: entry.year,
+  grade: toClassGrade(entry.grade),
+  section: entry.codeText,
+});
+export const schoolClassCheckLabel = entry =>
+  entry.grade + '학년 ' + entry.codeText + ' ' + entry.label;
+// Refusals about one class only: creating several classes reports them and goes on. Any other
+// refusal (a busy lock, the class limit) would repeat for every class, so the rest stops.
+const CHECK_SKIP_CODES = new Set(['DUPLICATE_CLASS', 'CLASS_CHANGED', 'TARGET_CHANGED']);
+// The server lists 20 classes a page and holds at most 250 classes.
+const CHECK_PAGE_LIMIT = 13;
 const uid = value => typeof value === 'string' && value.length > 0 && value.length <= 128;
 const string = value => (typeof value === 'string' ? value : '');
 const copy = value => JSON.parse(JSON.stringify(value));
@@ -223,6 +299,23 @@ const initial = () => ({
   historyLoading: false,
   historyError: '',
   historyLoaded: false,
+  // 학급 확인: every class on the server, checked against this school year's class table.
+  checkYear: null,
+  checkClasses: [],
+  checkLoaded: false,
+  checkLoading: false,
+  checkError: '',
+  // Classes waiting for the administrator's confirmation: { items: [{ key, label, change }] }.
+  checkPlan: null,
+  // Where the confirmation and the results appear: 'all' or a row key such as '1-08'.
+  checkOrigin: '',
+  checkCreating: false,
+  checkRequest: false,
+  checkRequestError: '',
+  checkProgress: null,
+  // [{ key, label, outcome: created|skipped|stopped|unsent, message }]
+  checkResults: [],
+  checkNotice: '',
 });
 
 export function createClassManagementController({
@@ -232,11 +325,16 @@ export function createClassManagementController({
   onApplied = () => {},
   fetchImpl = fetch,
   makeRequestId = () => globalThis.crypto.randomUUID(),
+  now = () => Date.now(),
 }) {
   let epoch = 0,
-    pendingIntent = null;
+    pendingIntent = null,
+    checkGeneration = 0;
+  const fresh = () => ({ ...initial(), checkYear: schoolYearOf(now()) });
   const jobs = new Map(),
-    state = initial(),
+    // The last refusal of each request kind ({ code, status }), read when creating several classes.
+    failures = new Map(),
+    state = fresh(),
     changed = detail => onChange(state, detail);
   function cancel(name) {
     const job = jobs.get(name);
@@ -254,9 +352,11 @@ export function createClassManagementController({
     state.notice = '';
     pendingIntent = null;
   }
-  const editable = () => !state.busy && !state.confirming && !state.uncertain;
+  const editable = () =>
+    !state.busy && !state.confirming && !state.uncertain && !state.checkCreating;
   async function run(name, body, apply, errorField, loadingField) {
     cancel(name);
+    failures.delete(name);
     const stamp = epoch,
       job = { controller: new AbortController() };
     jobs.set(name, job);
@@ -297,6 +397,7 @@ export function createClassManagementController({
     } catch (error) {
       if (!current()) return false;
       const code = messages[error?.code] ? error.code : 'CLASS_MANAGEMENT_UNAVAILABLE';
+      failures.set(name, { code, status: Number.isInteger(error?.status) ? error.status : 0 });
       if (['AUTH_REQUIRED', 'ADMIN_REQUIRED'].includes(code)) {
         api.reset();
         state.error = messages[code];
@@ -431,6 +532,8 @@ export function createClassManagementController({
       try {
         Promise.resolve(onApplied(result)).catch(() => {});
       } catch {}
+      // An open 학급 확인 shows the change too (also a class confirmed through the same request).
+      if (state.checkLoaded) void api.loadCheck();
       if (result.type === 'delete') {
         state.classroom = null;
         state.members = [];
@@ -455,13 +558,77 @@ export function createClassManagementController({
     }
     return false;
   }
+  // { code, status } of a refused request → skip this class or stop the rest. Without a status,
+  // or with a server error, nothing is known about the outcome: stop.
+  function checkRefusal(failure) {
+    const message =
+      messages[failure?.code] || '학급 변경이 거부되었습니다. 변경 내용을 다시 확인해 주세요.';
+    if (!failure?.status || failure.status >= 500)
+      return { kind: 'stopped', message: messages[failure?.code] || messages.OUTCOME_UNKNOWN };
+    return { kind: CHECK_SKIP_CODES.has(failure.code) ? 'skipped' : 'stopped', message };
+  }
+  // One class through the same steps as 새 학급 만들기: server preview → review hash → apply with a
+  // new request ID, reason 학급 구성. An unknown apply outcome keeps the request for 같은 요청으로 결과
+  // 확인 (state.uncertain and pendingIntent, as after the confirmation dialog).
+  async function createSchoolClass(change) {
+    const reason = 'class-setup';
+    let review = '';
+    const previewed = await run(
+      'preview',
+      { action: 'preview', change, reason },
+      data => {
+        if (
+          typeof data.review !== 'string' ||
+          !/^[a-f0-9]{64}$/.test(data.review) ||
+          !Object.hasOwn(data, 'before') ||
+          !Object.hasOwn(data, 'after')
+        )
+          throw Error();
+        review = data.review;
+      },
+      'checkRequestError',
+      'checkRequest',
+    );
+    if (!previewed) return checkRefusal(failures.get('preview'));
+    const requestId = makeRequestId();
+    if (!validRequestId(requestId))
+      return { kind: 'stopped', message: messages.CLASS_MANAGEMENT_UNAVAILABLE };
+    state.requestId = requestId;
+    pendingIntent = { action: 'apply', change: copy(change), reason, review, requestId };
+    let result = null;
+    const applied = await run(
+      'apply',
+      copy(pendingIntent),
+      data => {
+        const value = operation(data.operation);
+        if (!value || value.id !== state.requestId) throw Error();
+        result = value;
+        state.operation = value;
+        if (['completed', 'rejected'].includes(value.status)) {
+          pendingIntent = null;
+          state.requestId = '';
+        } else state.uncertain = true;
+      },
+      'checkRequestError',
+      'checkRequest',
+    );
+    if (!applied) {
+      if (state.uncertain) return { kind: 'stopped', message: messages.OUTCOME_UNKNOWN };
+      state.requestId = '';
+      return checkRefusal(failures.get('apply'));
+    }
+    if (result.status === 'completed') return { kind: 'created', result };
+    if (result.status === 'rejected') return checkRefusal({ code: result.code, status: 409 });
+    return { kind: 'stopped', message: messages.OUTCOME_UNKNOWN };
+  }
   const api = {
     state,
     reset() {
       epoch++;
+      checkGeneration++;
       for (const name of [...jobs.keys()]) cancel(name);
       pendingIntent = null;
-      Object.assign(state, initial());
+      Object.assign(state, fresh());
     },
     openAssignmentList(task) {
       if (!editable() || !['move', 'no-teacher'].includes(task)) return;
@@ -774,13 +941,7 @@ export function createClassManagementController({
     openConfirmation() {
       if (!editable() || !state.preview || !state.previewChange) return false;
       const requestId = makeRequestId();
-      if (
-        typeof requestId !== 'string' ||
-        !/^[a-f0-9]{8}-[a-f0-9]{4}-[1-5][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(
-          requestId,
-        )
-      )
-        return false;
+      if (!validRequestId(requestId)) return false;
       state.requestId = requestId;
       pendingIntent = {
         action: 'apply',
@@ -809,6 +970,7 @@ export function createClassManagementController({
     recover(operationId) {
       if (
         state.busy ||
+        state.checkCreating ||
         !state.operations.some(item => item.id === operationId && item.status === 'processing')
       )
         return Promise.resolve(false);
@@ -832,6 +994,170 @@ export function createClassManagementController({
         'historyError',
         'historyLoading',
       );
+    },
+    // Reads every class page by page (the list shows 20 at a time). The previous check stays on
+    // screen while it reloads, so a result next to a button does not disappear.
+    async loadCheck({ keepResults = false } = {}) {
+      if (state.checkCreating) return false;
+      const generation = ++checkGeneration,
+        year = schoolYearOf(now());
+      state.checkYear = year;
+      state.checkPlan = null;
+      if (!keepResults) {
+        state.checkResults = [];
+        state.checkNotice = '';
+        state.checkOrigin = '';
+      }
+      if (!hasSchoolClassTable(year)) {
+        cancel('check');
+        Object.assign(state, {
+          checkClasses: [],
+          checkLoaded: true,
+          checkLoading: false,
+          checkError: '',
+        });
+        changed();
+        return true;
+      }
+      const rows = new Map();
+      for (let page = 1; page <= CHECK_PAGE_LIMIT; page++) {
+        let pageCount = 1;
+        const ok = await run(
+          'check',
+          { action: 'list', query: '', page },
+          data => {
+            if (
+              !Array.isArray(data.classes) ||
+              !Number.isSafeInteger(data.page) ||
+              data.page !== page ||
+              !Number.isSafeInteger(data.pageCount) ||
+              data.pageCount < 1
+            )
+              throw Error();
+            if (data.pageCount > CHECK_PAGE_LIMIT)
+              throw Object.assign(Error(), { code: 'CLASS_LIMIT', status: 409 });
+            const values = data.classes.map(classroom);
+            if (values.some(value => !value)) throw Error();
+            for (const value of values) rows.set(value.id, value);
+            pageCount = data.pageCount;
+          },
+          'checkError',
+          'checkLoading',
+        );
+        if (generation !== checkGeneration) return false;
+        if (!ok) {
+          state.checkClasses = [];
+          state.checkLoaded = false;
+          changed();
+          return false;
+        }
+        if (page >= pageCount) break;
+      }
+      state.checkClasses = [...rows.values()];
+      state.checkLoaded = true;
+      changed();
+      return true;
+    },
+    closeCheck() {
+      if (state.checkCreating) return;
+      checkGeneration++;
+      cancel('check');
+      Object.assign(state, {
+        checkClasses: [],
+        checkLoaded: false,
+        checkLoading: false,
+        checkError: '',
+        checkPlan: null,
+        checkOrigin: '',
+        checkResults: [],
+        checkNotice: '',
+      });
+      changed();
+    },
+    // 'all' or one row key ('1-08'): only rows without any fitting class can be created.
+    planCreate(key) {
+      if (!editable() || !state.checkLoaded || state.checkLoading) return false;
+      const rows = schoolClassCheck(state.checkClasses, state.checkYear).rows.filter(
+        row => row.status === 'missing' && (key === 'all' || row.key === key),
+      );
+      if (!rows.length) return false;
+      state.checkPlan = {
+        items: rows.map(row => ({
+          key: row.key,
+          label: schoolClassCheckLabel(row.entry),
+          change: schoolClassCreateChange(row.entry),
+        })),
+      };
+      state.checkOrigin = key === 'all' ? 'all' : rows[0].key;
+      state.checkResults = [];
+      state.checkNotice = '';
+      changed();
+      return true;
+    },
+    cancelCreatePlan() {
+      if (state.checkCreating || !state.checkPlan) return;
+      state.checkPlan = null;
+      changed();
+    },
+    // Creates the confirmed classes one after another. A refusal about one class is reported and
+    // skipped; an unknown outcome or a refusal that would repeat stops the rest unsent.
+    async createPlanned() {
+      const plan = state.checkPlan;
+      if (!plan || !editable() || state.checkLoading) return false;
+      const stamp = epoch,
+        total = plan.items.length,
+        results = [];
+      // A reviewed editor change must not be applied with a request of this batch.
+      invalidate();
+      state.checkPlan = null;
+      state.checkCreating = true;
+      state.checkResults = [];
+      state.checkNotice = '';
+      let stopped = false,
+        last = null;
+      for (const [index, item] of plan.items.entries()) {
+        state.checkProgress = { done: index, total, label: item.label };
+        changed();
+        const outcome = await createSchoolClass(item.change);
+        if (stamp !== epoch) return false;
+        results.push({
+          key: item.key,
+          label: item.label,
+          outcome: outcome.kind,
+          message: outcome.kind === 'created' ? '' : outcome.message,
+        });
+        if (outcome.kind === 'created') last = outcome.result;
+        if (outcome.kind === 'stopped') {
+          stopped = true;
+          break;
+        }
+      }
+      for (const item of plan.items.slice(results.length))
+        results.push({ key: item.key, label: item.label, outcome: 'unsent', message: '' });
+      const count = outcome => results.filter(item => item.outcome === outcome).length;
+      const created = count('created'),
+        skipped = count('skipped'),
+        unsent = count('unsent');
+      state.checkCreating = false;
+      state.checkProgress = null;
+      state.checkResults = results;
+      state.checkNotice =
+        (stopped ? '중간에 멈췄어요. ' : '') +
+        [
+          '만든 학급 ' + created + '개',
+          ...(skipped ? ['건너뛴 학급 ' + skipped + '개'] : []),
+          ...(unsent ? ['보내지 않은 학급 ' + unsent + '개'] : []),
+        ].join(' · ');
+      if (created) {
+        try {
+          Promise.resolve(onApplied(last)).catch(() => {});
+        } catch {}
+        void api.loadList({ page: state.page });
+        void api.loadHistory();
+      }
+      changed();
+      void api.loadCheck({ keepResults: true });
+      return !stopped;
     },
   };
   return api;
@@ -946,6 +1272,40 @@ export function bindClassManagement(root, controller) {
           reveal(controller.state.historyError ? 'class-history-error' : 'class-history');
       },
       'class-recover': () => controller.recover(button.dataset.operationId),
+      // 학급 확인: results appear next to the button pressed and take the keyboard there.
+      'class-check-load': async () => {
+        const doc = button.ownerDocument;
+        const requestedHere = doc?.activeElement === button;
+        await controller.loadCheck();
+        if (
+          requestedHere &&
+          controller.state.checkError &&
+          (doc.activeElement === doc.body || doc.activeElement?.id === button.id)
+        )
+          reveal('class-check-error');
+      },
+      'class-check-close': () => {
+        controller.closeCheck();
+        reveal('class-check-load');
+      },
+      'class-check-plan': () => {
+        if (controller.planCreate(button.dataset.classCheck)) reveal('class-check-confirm-title');
+      },
+      'class-check-cancel': () => {
+        const origin = controller.state.checkOrigin;
+        controller.cancelCreatePlan();
+        reveal(origin === 'all' ? 'class-check-create-all' : 'class-check-create-' + origin);
+      },
+      'class-check-create': async () => {
+        const doc = button.ownerDocument;
+        const running = controller.createPlanned();
+        // The confirm button is gone while the classes are created: keep the keyboard nearby.
+        reveal('class-check-progress');
+        await running;
+        const active = doc?.activeElement;
+        if (!active || active === doc.body || root.querySelector('#class-check')?.contains(active))
+          reveal('class-check-result');
+      },
     };
     void actions[button.dataset.action]?.();
   };

@@ -10,7 +10,9 @@ import { ApprovalError } from '../server/user-approval-core.mjs';
 import { createClassRequestsController } from '../src/class-requests.js';
 import { schoolYearOf } from '../src/school-roster.js';
 
-const year = schoolYearOf();
+// A fixed day of the 2026 school year, the year the class table covers (src/school-classes.js).
+const ms = Date.parse('2026-12-23T03:00:00Z');
+const year = schoolYearOf(ms);
 const ids = n => 'abcabcab-1234-4444-abcd-00000000000' + n;
 function person(uid, claims = {}) {
   return {
@@ -50,8 +52,9 @@ function school(count = 3) {
     rows.push({
       ...proposedRequest(
         applicant,
-        requestInput({ action: 'submit', kind: 'student-role', profile }),
+        requestInput({ action: 'submit', kind: 'student-role', profile }, ms),
         { assigned: [], classes: [] },
+        ms,
       ),
       id: ids(n),
       status: 'pending',
@@ -61,6 +64,7 @@ function school(count = 3) {
   const calls = { assigned: [], approve: [], preview: [] };
   const hooks = { afterAssign: () => {}, previewDown: false };
   const deps = {
+    now: () => ms,
     rows: async () => rows.map(row => ({ ...row })),
     find: async (actor, id) => {
       const row = rows.find(item => item.id === id);
@@ -95,9 +99,9 @@ function school(count = 3) {
       },
     },
     saveRoster: async () => {},
-    addSubject: async () => {},
+    addSubjects: async () => {},
   };
-  const serve = body => handleRequest(deps, admin, requestInput(body), 'token');
+  const serve = body => handleRequest(deps, admin, requestInput(body, ms), 'token');
   // The HTTP shape the browser controller expects (server/class-requests-core.mjs handler).
   const send = async (url, opts) => {
     const body = JSON.parse(opts.body);
@@ -114,6 +118,7 @@ function school(count = 3) {
     }
   };
   const controller = createClassRequestsController({
+    now: () => ms,
     getToken: async () => 'synthetic',
     send,
     onChange() {},
@@ -160,11 +165,25 @@ test('three students of the same class are all approved and assigned in one bulk
 
 test('a single approval still refuses a review taken before the class changed', async () => {
   const s = school(2);
-  const items = s.rows.map(row => ({ id: row.id, classId: 'c23' }));
+  // Every reviewed request carries the profile the administrator saw (가입·승인 개편 v2 1단계).
+  const reviewed = row => ({
+    grade: row.profile.grade,
+    section: row.profile.section,
+    number: row.profile.number,
+    name: row.profile.name,
+  });
+  const items = s.rows.map(row => ({ id: row.id, classId: 'c23', profile: reviewed(row) }));
   const first = await s.serve({ action: 'bulk-preview', items });
   const reason = '학번과 이름을 확인했어요';
   const approve = (n, review) =>
-    s.serve({ action: 'approve', id: ids(n), review, reason, classId: 'c23' });
+    s.serve({
+      action: 'approve',
+      id: ids(n),
+      review,
+      reason,
+      classId: 'c23',
+      profile: reviewed(s.rows[n - 1]),
+    });
   assert.equal((await approve(1, first.items[0].review)).ok, true);
   // The second review bound class version 4; the class is at version 5 now.
   await assert.rejects(approve(2, first.items[1].review), { code: 'STALE_REQUEST' });

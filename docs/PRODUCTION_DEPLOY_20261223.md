@@ -56,7 +56,16 @@ Rules 릴리스부터 게시까지 약 90초 동안은 열려 있던 옛 화면�
 
 Netlify 배포 `6b2a1ae5566632c54ab452e7`(코드 `bfc8562`)와 Rules `756083c0dbe13e0a55663a9163c821cf709cc22078edf553d14710003c404149`(`C:/Dev/mind-color-deploy-1to6/firestore.rules`)를 짝으로 되돌립니다. 되돌리기는 운영 변경이라 따로 승인을 받습니다.
 
+## 교사 업무 스위치 켜기 (같은 날)
+
+- 기록 커밋 `9ab73b7`(`[skip netlify]`, 09:45:38 푸시)은 빌드되지 않았습니다(Netlify 목록에 새 배포 없음).
+- 사용자가 Netlify 관리 화면에서 `VITE_STAFF_DUTIES_ENABLED`·`STAFF_DUTIES_ENABLED`를 등록하고 새 배포를 했습니다. 새 배포 두 개가 모두 커밋 `9ab73b7`(코드는 `00df4f4`와 같음)입니다: `6b2b1dec26b5e718458bf342`(게시 10:04:23), `6b2b1f23379750448c8255d2`(게시 10:09:38, 지금 게시 배포).
+- 변수 확인(읽기 전용, 이 두 변수만 조회): 둘 다 Production 값만 `true`, 다른 배포 환경(dev, branch-deploy, deploy-preview, dev-server)은 `true` 아님, 비밀값 아님. 범위는 둘 다 builds·functions·post_processing·runtime 전체입니다(안내는 각각 Builds·Functions만). 서버 이름 `STAFF_DUTIES_ENABLED`는 `VITE_`로 시작하지 않아 빌드에 있어도 브라우저 번들에 들어가지 않고, `VITE_STAFF_DUTIES_ENABLED`는 서버가 읽지 않습니다. 두 값 모두 비밀이 아니어서 그대로 둡니다.
+- 번들 `index-CCYFo2jE.js`·`main-BhBHKiGZ.js`: 브라우저 스위치 함수가 `return!0`(켜짐)으로 빌드됨. 같은 줄의 계정 관리·도움 요청 스위치는 그대로 Emulator 때만 켜짐. 번들의 공개 환경 객체에 `VITE_STAFF_DUTIES_ENABLED:"true"`가 들어감(공개 웹 설정과 같은 종류).
+- 다시 확인한 것: 새 함수 4개와 `class-requests` 출처 없음 403 `NOT_ALLOWED`·같은 출처·토큰 없음 401 `AUTH_REQUIRED`, `auto-sharing`·`student-start` 403/401, Chrome 360·1440px `/`·`/?demo=student#/student/home` 로그인 화면·체험 없음·오류 0·넘침 0·localStorage 0, 새 동의 문구 있음.
+- 확인하지 않은 것: 서버 스위치가 함수에서 실제로 켜졌는지(토큰 없는 요청은 스위치보다 먼저 401로 막혀 로그인 없이는 알 수 없음), 관리자 화면의 "교사 업무"·"동의서"·"관리 이력" 메뉴. 둘 다 사용자 로그인 확인이 필요합니다.
+- 끄기: 두 변수를 지우거나 `false`로 바꾸고 새 배포(승인 필요).
+
 ## 다음
 
-- 교사 업무 기능 켜기: 사용자가 Netlify에 `STAFF_DUTIES_ENABLED`(Functions)·`VITE_STAFF_DUTIES_ENABLED`(Builds)를 등록하고 새 배포(`docs/GUIDE_ADMIN.md` 11절).
-- 로그인 확인(사용자, 쓰기는 승인 필요).
+- 로그인 확인(사용자): 관리자 화면 새로고침 → "교사 업무"·"동의서"·"관리 이력" 메뉴. 종이 동의서 등록·교과 배정·임시 관리자 기간 지정은 운영 데이터 변경이라 사용자가 직접 하거나 따로 승인합니다.

@@ -1746,10 +1746,11 @@ test('a reflection follows record-saving consent and never rides on a share or s
   await assertSucceeds(getDoc(ref));
   await assertSucceeds(deleteDoc(ref));
 });
-// Teacher duties, the school roster, the paper consent registry and the access log
-// (docs/ROLES_AND_FIRST_LOGIN_20261220.md) are written and read only by the staff servers with
-// the Admin SDK. No Rules change: the default deny covers them. The homeroom and temporary
-// administrator reading of private records and notes goes through the server, never through Rules.
+// Teacher duties, the school roster, the yearly school details check (profileChecks, 가입·승인
+// 개편 v2), the paper consent registry and the access log (docs/ROLES_AND_FIRST_LOGIN_20261220.md)
+// are written and read only by the staff and request servers with the Admin SDK. No Rules
+// change: the default deny covers them. The homeroom and temporary administrator reading of
+// private records and notes goes through the server, never through Rules.
 test('staff duty, roster, paper consent and access log documents stay server-only for every browser role', async () => {
   const paths = [
     'staffAssignments/teacher-approved',
@@ -1758,6 +1759,7 @@ test('staff duty, roster, paper consent and access log documents stay server-onl
     'staffAccessLogs/log-1',
     'paperConsents/student-a',
     'schoolRoster/student-a',
+    'profileChecks/student-a',
   ];
   await env.withSecurityRulesDisabled(async context => {
     const db = context.firestore();

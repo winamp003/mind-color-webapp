@@ -8,6 +8,7 @@ import { initializeApp, deleteApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
 import { studentConsentFixture } from '../fixtures/student-consent.js';
+import { schoolInfoDone } from '../fixtures/school-info.js';
 import { researchPaper } from '../fixtures/research.js';
 import { composeKorean } from './helpers/korean-ime.js';
 
@@ -45,7 +46,7 @@ test.beforeEach(async ({ page }) => {
     password: process.env.MIND_COLOR_TEST_PASSWORD,
   });
   await auth.setCustomUserClaims(uid, { role: 'student' });
-  await db.doc('users/' + uid).set({ displayName: '가상 학생' });
+  await db.doc('users/' + uid).set({ displayName: '가상 학생', ...schoolInfoDone() });
   await db.doc('studentConsents/' + uid).set(studentConsentFixture({ text: true, research: true }));
   requests = { chats: [], summaries: [], research: [], unexpected: 0 };
   expectedRecords = 0;

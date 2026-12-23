@@ -2,11 +2,22 @@ import { escapeHtml as esc } from '../ui.js';
 import { HIGH_SCHOOL_GRADES, OTHER_GRADES, classGradeLabel } from '../class-grades.js';
 import {
   PAPER_ITEMS,
+  SCHOOL_GRADES,
   entryYearRange,
-  parseStudentNumber,
-  studentNumberLabel,
+  profileKind,
+  schoolYearOf,
+  teacherSubjects,
 } from '../school-roster.js';
-import { profileSummary, renderFirstLogin } from './first-login.js';
+import { schoolClassByCode, schoolClassesFor } from '../school-classes.js';
+import {
+  classChoices,
+  classNeedsConfirm,
+  choiceProblem,
+  profileRoleOf,
+  requestPlacement,
+} from '../class-requests.js';
+import { profileSummary, renderFirstLogin, slotText, studentChoiceLabel } from './first-login.js';
+import { renderSchoolInfo } from './school-info.js';
 
 const kinds = {
   'student-role': '학생 이용 신청',
@@ -15,6 +26,7 @@ const kinds = {
   'student-move': '학급 변경 요청',
   'teacher-assign': '담당 학급 배정 요청',
   'teacher-move': '담당 학급 변경 요청',
+  'profile-update': '학교 정보 변경 요청',
 };
 const statuses = {
   pending: '검토 대기',
@@ -29,6 +41,7 @@ const groups = [
   ['학급 배정 요청', ['student-assign']],
   ['학급 변경 요청', ['student-move']],
   ['교사 담당 학급 요청', ['teacher-assign', 'teacher-move']],
+  ['학교 정보 변경 요청', ['profile-update']],
 ];
 const closed = item => ['approved', 'rejected', 'cancelled'].includes(item.status);
 const timestamp = new Intl.DateTimeFormat('ko-KR', {
@@ -42,6 +55,15 @@ const className = item =>
     .filter(Boolean)
     .join(' · ');
 const classList = list => list.map(className).join(', ') || '학급 미배정';
+// In a class picker the class name comes first: a narrow select cuts the end of its text.
+const pickerLabel = (item, recommended) =>
+  [
+    (item.name || item.section) + (recommended ? ' (추천)' : ''),
+    item.year && item.year + '학년도',
+    classGradeLabel(item.grade),
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
 // id is the request the button acts on (data-id); domId is the element id, which keeps the
 // keyboard focus on the button through a redraw (renderPreservingFocus restores focus by id).
@@ -114,7 +136,83 @@ function assignmentActions({
   );
 }
 
-function compare(item, preview) {
+// A 학교 정보 변경 요청: what the roster holds now and what was sent. Only the roster changes
+// (name, and for a student the 학번 of the same class); classes and duties keep their own pages.
+const notAppliedLabels = {
+  class: '학급 배정',
+  classroom: '학급',
+  homeroom: '담임 학급',
+  subjects: '수업 과목·학급',
+};
+const notAppliedText = list =>
+  [...new Set(list.map(key => notAppliedLabels[key] || '그 밖의 정보'))].join(', ');
+const changeLabels = {
+  name: '이름',
+  studentNumber: '학번',
+  grade: '학년',
+  section: '학과·반',
+  number: '출석번호',
+  entryYear: '입학년도',
+};
+function changeValue(field, value, grade, year) {
+  if (value === null || value === undefined || value === '') return '없음';
+  if (field === 'grade') return value + '학년';
+  if (field === 'section')
+    return schoolClassByCode(year, Number(grade), Number(value))?.label || value + '반';
+  if (field === 'number') return value + '번';
+  if (field === 'entryYear') return value + '년';
+  return String(value);
+}
+function changeList(item, plan, ms) {
+  const changes = Array.isArray(plan?.changes) ? plan.changes : null;
+  if (!changes) return '';
+  if (!changes.length)
+    return '<p class="record-meta">저장된 정보와 같아요. 승인해도 바뀌는 것이 없어요.</p>';
+  const year = plan.profile?.schoolYear || schoolYearOf(ms);
+  return (
+    '<ul class="request-changes">' +
+    changes
+      .map(
+        change =>
+          `<li><span>${esc(changeLabels[change.field] || change.field)}</span> ` +
+          `${esc(changeValue(change.field, change.before, item.before?.grade, year))} → ` +
+          `<strong>${esc(changeValue(change.field, change.after, plan.profile?.grade, year))}</strong></li>`,
+      )
+      .join('') +
+    '</ul>'
+  );
+}
+function profileCompare(item, preview, admin, ms) {
+  const kind = profileKind(item.profile);
+  // The applicant sees what they sent; the stored details are on their 내 학교 정보 card.
+  if (!admin)
+    return (
+      `<p class="request-profile">보낸 내용 · ` +
+      `<strong>${esc(profileSummary(kind, item.profile, ms))}</strong></p>`
+    );
+  const student = profileRoleOf(item) === 'student';
+  const plan = preview?.plan;
+  const notApplied = Array.isArray(plan?.notApplied) ? plan.notApplied : [];
+  return (
+    '<div class="class-change-comparison">' +
+    (`<section><h4>지금 정보</h4><p>` +
+      `${esc(item.before ? profileSummary(kind, item.before, ms) : '저장된 정보 없음')}</p></section>`) +
+    `<section><h4>고친 정보</h4><p>${esc(profileSummary(kind, plan?.profile || item.profile, ms))}</p></section>` +
+    '</div>' +
+    (plan
+      ? `<p class="record-meta">함께 처리돼요 · ${student ? '이름·학번 저장' : '이름 저장'}</p>` +
+        changeList(item, plan, ms)
+      : '') +
+    (notApplied.length
+      ? `<p class="record-meta request-warning">이번 승인으로 바뀌지 않아요 · ` +
+        `${esc(notAppliedText(notApplied))}. ` +
+        `${student ? '학급 배정과 반 이동은 학급 메뉴에서 해요.' : '담임·수업 학급은 학급 메뉴와 교사 업무 메뉴에서 바꿔요.'}</p>`
+      : '')
+  );
+}
+
+function compare(item, preview, admin, ms) {
+  if (item.kind === 'profile-update') return profileCompare(item, preview, admin, ms);
   const current = item.currentClasses || [];
   const role =
     { student: '학생', teacher: '교사', pending: '승인 대기' }[item.currentRole] || '확인 필요';
@@ -133,16 +231,23 @@ function compare(item, preview) {
       `</section>`) +
     `<section><h4>${preview ? '승인 후' : '요청한 상태'}</h4><p>${esc(after)}</p></section>` +
     '</div>' +
-    planSummary(plan)
+    planSummary(plan, ms)
   );
 }
 
-const suggestionNotes = {
-  matched: '입력한 학번(학년·반)과 맞는 학급을 골라 두었어요.',
-  missing: '입력한 학년·반과 맞는 학급이 없어요. 직접 고르거나 학급 없이 승인할 수 있어요.',
-  ambiguous: '같은 학년·반 학급이 여러 개예요. 직접 골라 주세요.',
-  none: '담임 학급이 없다고 적었어요.',
+const placementNotes = {
+  matched: '학번의 학년·학과·반과 맞는 올해 학급을 골라 두었어요.',
+  ambiguous: '같은 학년·학과·반 학급이 여러 개예요. 하나를 골라 연결해 주세요.',
+  confirm: '학년도가 적히지 않은 학급만 맞아요. 맞는 학급이면 골라서 연결해 주세요.',
+  missing: '맞는 학급이 아직 없어요. 학급 메뉴의 학급 확인에서 먼저 만들어 주세요.',
+  'no-table': '이번 학년도 학급표가 없어 학급을 맞출 수 없어요.',
 };
+const warnings = {
+  'school-year': '지난 학년도에 보낸 신청이에요. 올해 학년·학과·반이 맞는지 확인해 주세요.',
+  'entry-year': '입학년도와 학년이 맞지 않아요. 유급·전학이면 그대로 승인해도 돼요.',
+};
+const takenNote =
+  '이 학급에는 이미 담임 선생님이 있어요. 승인해도 지금 담임은 바뀌지 않고 담임이 두 명이 돼요. 정리가 필요하면 학급 메뉴에서 직접 바꿔 주세요.';
 function paperNote(paper) {
   if (!paper) return '종이 동의서 · 아직 기록이 없어요. 동의서 메뉴에서 입력할 수 있어요.';
   const items = PAPER_ITEMS.filter(([key]) => paper.items?.[key]).map(([, label]) => label);
@@ -154,135 +259,247 @@ function paperNote(paper) {
     (items.length ? items.join(', ') : '동의 항목 없음')
   );
 }
-function studentEdit(item, choice, locked) {
-  const { min, max } = entryYearRange();
-  const years = [];
-  for (let year = max; year >= min; year--) years.push(year);
-  const parsed = parseStudentNumber(choice.studentNumber);
+function editSelect(item, field, label, value, options, placeholder, locked) {
   const id = esc(item.id);
   return (
-    `<label class="field"><span>입학년도</span><select id="request-edit-year-${id}" ` +
-    `data-request-field="edit-entryYear" data-id="${id}"${locked ? ' disabled' : ''}>` +
-    years
+    `<label class="field"><span>${label}</span>` +
+    `<select id="request-edit-${field}-${id}" data-request-field="edit-${field}" data-id="${id}"` +
+    `${locked ? ' disabled' : ''}>` +
+    (placeholder ? `<option value="">${placeholder}</option>` : '') +
+    options
       .map(
-        year =>
-          `<option value="${year}"${String(year) === choice.entryYear ? ' selected' : ''}>` +
-          `${year}년</option>`,
+        ([option, title]) =>
+          `<option value="${esc(option)}"${String(option) === String(value) ? ' selected' : ''}>` +
+          `${esc(title)}</option>`,
       )
       .join('') +
-    '</select></label>' +
-    (`<label class="field"><span>학번 다섯 자리</span>` +
-      `<input id="request-edit-number-${id}" `) +
-    `type="text" inputmode="numeric" maxlength="5" autocomplete="off" ` +
-    `data-request-field="edit-studentNumber" data-id="${id}" value="${esc(choice.studentNumber)}"` +
-    `${locked ? ' disabled' : ''}></label>` +
-    (`<p class="record-meta">` +
-      `${esc(parsed ? studentNumberLabel(parsed) : '학번 다섯 자리를 확인해 주세요.')}</p>`)
+    '</select></label>'
   );
 }
-function profileEdit(state, item, choice) {
+// The entry year the server will store: derived from 학년 unless the administrator changed it.
+function shownEntryYear(choice, ms) {
+  if (choice.entryYearTouched) return choice.entryYear;
+  const grade = Number(choice.grade);
+  return SCHOOL_GRADES.includes(grade) ? String(schoolYearOf(ms) - grade + 1) : choice.entryYear;
+}
+function studentEdit(item, choice, locked, ms) {
+  const id = esc(item.id);
+  const { min, max } = entryYearRange(ms);
+  const years = [];
+  for (let year = max; year >= min; year--) years.push([year, year + '년']);
+  const classes = schoolClassesFor(schoolYearOf(ms), Number(choice.grade)) || [];
+  return (
+    editSelect(
+      item,
+      'grade',
+      '학년',
+      choice.grade,
+      SCHOOL_GRADES.map(value => [value, value + '학년']),
+      '학년',
+      locked,
+    ) +
+    editSelect(
+      item,
+      'section',
+      '학과·반',
+      choice.section,
+      classes.map(entry => [entry.code, entry.label]),
+      '학과·반',
+      locked,
+    ) +
+    (`<label class="field"><span>출석번호</span>` + `<input id="request-edit-number-${id}" `) +
+    `type="text" inputmode="numeric" maxlength="2" autocomplete="off" ` +
+    `data-request-field="edit-number" data-id="${id}" value="${esc(choice.number)}"` +
+    `${locked ? ' disabled' : ''}></label>` +
+    editSelect(
+      item,
+      'entryYear',
+      '입학년도 · 유급·전학일 때만 고쳐요',
+      shownEntryYear(choice, ms),
+      years,
+      '',
+      locked,
+    )
+  );
+}
+function profileEdit(state, item, choice, ms) {
   const id = esc(item.id);
   const locked = state.busy || Boolean(state.bulk);
   return (
     `<div class="request-edit" id="request-edit-fields-${id}">` +
     (`<label class="field"><span>이름</span>` +
       `<input id="request-edit-name-${id}" type="text" `) +
-    `maxlength="20" autocomplete="off" data-request-field="edit-name" data-id="${id}" ` +
+    `maxlength="60" autocomplete="off" data-request-field="edit-name" data-id="${id}" ` +
     `value="${esc(choice.name)}"${locked ? ' disabled' : ''}></label>` +
-    (item.kind === 'student-role'
-      ? studentEdit(item, choice, locked)
-      : item.profile.subject
-        ? `<label class="field"><span>과목</span>` +
-          `<input id="request-edit-subject-${id}" type="text" ` +
-          `maxlength="20" autocomplete="off" data-request-field="edit-subjectName" data-id="${id}" ` +
-          `value="${esc(choice.subjectName)}"${locked ? ' disabled' : ''}></label>`
-        : '') +
-    '<p class="record-meta">고친 내용은 미리보기와 승인에 함께 쓰여요.</p></div>'
+    (profileRoleOf(item) === 'student' ? studentEdit(item, choice, locked, ms) : '') +
+    (item.kind === 'profile-update'
+      ? '<p class="record-meta">고친 내용은 미리보기와 승인에 함께 쓰여요.</p></div>'
+      : '<p class="record-meta">고친 내용은 미리보기와 승인에 함께 쓰여요. ' +
+        '고치면 학급 연결 확인과 한꺼번에 승인 선택을 다시 해야 해요.</p></div>')
+  );
+}
+// The class of a student, or a teacher's homeroom class: only classes that fit the slot.
+function classPicker(state, item, choice, locked, ms) {
+  const id = esc(item.id);
+  const teacher = item.kind === 'teacher-role';
+  if (teacher && !item.profile.homeroom)
+    return '<p class="record-meta">비담임교사로 신청했어요.</p>';
+  const classes = state.classes || [];
+  const slot = teacher
+    ? item.profile.homeroom
+    : { grade: Number(choice.grade), section: Number(choice.section) };
+  const placement = requestPlacement(item, choice, classes, ms);
+  const options = classChoices(classes, slot, ms);
+  const needsConfirm = classNeedsConfirm(classes, slot, choice.classId, ms);
+  const taken =
+    teacher &&
+    item.suggestion?.homeroomTaken === true &&
+    choice.classId &&
+    choice.classId === item.suggestion.classId;
+  return (
+    `<label class="field"><span>${teacher ? '담임 학급' : '배정할 학급'}</span>` +
+    `<select id="request-class-${id}" data-request-field="choice-class" data-id="${id}"` +
+    `${locked ? ' disabled' : ''}>` +
+    `<option value="">` +
+    `${options.length ? (teacher ? '담임 학급을 골라 주세요' : '학급을 골라 주세요') : '맞는 학급이 없어요'}` +
+    '</option>' +
+    options
+      .map(
+        room =>
+          `<option value="${esc(room.id)}"${room.id === choice.classId ? ' selected' : ''}>` +
+          `${esc(pickerLabel(room, placement.status === 'matched' && room.id === placement.classId))}` +
+          '</option>',
+      )
+      .join('') +
+    '</select></label>' +
+    `<p class="record-meta">${esc(placementNotes[placement.status] || '')}</p>` +
+    (needsConfirm
+      ? `<label class="first-login-check request-confirm">` +
+        `<input type="checkbox" id="request-confirm-${id}" data-request-field="choice-confirm" ` +
+        `data-id="${id}"${choice.classConfirmed ? ' checked' : ''}${locked ? ' disabled' : ''}>` +
+        '<span>이 학급으로 연결할게요</span></label>'
+      : '') +
+    (taken ? `<p class="access-note request-warning">${takenNote}</p>` : '')
+  );
+}
+// Each subject with its own classes. A subject left without classes is not registered.
+function subjectPicker(state, item, choice, locked, ms) {
+  const id = esc(item.id);
+  const classes = state.classes || [];
+  const year = item.profile.schoolYear || schoolYearOf(ms);
+  const subjects = teacherSubjects(item.profile);
+  if (!subjects.length) return '<p class="record-meta">수업 학급이 없다고 적었어요.</p>';
+  return (
+    subjects
+      .map((subject, index) => {
+        const rooms = [
+          ...new Map(
+            subject.classes
+              .flatMap(slot => classChoices(classes, slot, ms))
+              .map(room => [room.id, room]),
+          ).values(),
+        ];
+        const picked = choice.subjects?.[index]?.classIds || [];
+        const missing = subject.classes.filter(
+          slot => !classChoices(classes, slot, ms).length,
+        ).length;
+        return (
+          `<fieldset class="request-subject-classes"><legend>` +
+          `${esc(subject.name)} 수업 학급</legend>` +
+          (`<p class="record-meta">신청한 학급 · ` +
+            `${esc(subject.classes.map(slot => slotText(slot, year)).join(', '))}</p>`) +
+          (rooms.length
+            ? '<div class="request-chip-grid">' +
+              rooms
+                .map(
+                  room =>
+                    `<label class="first-login-pill"><input type="checkbox" ` +
+                    `id="request-subject-${id}-${index}-${esc(room.id)}" ` +
+                    `data-request-field="choice-subject" data-id="${id}" data-index="${index}" ` +
+                    `value="${esc(room.id)}"${picked.includes(room.id) ? ' checked' : ''}` +
+                    `${locked ? ' disabled' : ''}><span>${esc(className(room))}</span></label>`,
+                )
+                .join('') +
+              '</div>'
+            : '') +
+          (missing
+            ? `<p class="record-meta">신청한 학급 중 ${missing}개는 맞는 학급이 없어요.</p>`
+            : '') +
+          '</fieldset>'
+        );
+      })
+      .join('') +
+    '<p class="record-meta">수업 학급은 학생이 고른 감정 비율만 보는 권한이에요. ' +
+    '기록 원문은 볼 수 없어요. 학급을 고르지 않은 과목은 등록하지 않아요.</p>'
   );
 }
 // The administrator's choices for a self-reported signup: class, subject classes, corrections.
-function profileChoices(state, item) {
+function profileChoices(state, item, ms) {
   const choice = state.choices?.[item.id];
   if (!choice) return '';
   const id = esc(item.id);
   const locked = state.busy || Boolean(state.bulk);
-  const classes = state.classes || [];
-  const suggested = item.suggestion?.classId;
-  const teacher = item.kind === 'teacher-role';
-  const options = classes
-    .map(
-      room =>
-        `<option value="${esc(room.id)}"${room.id === choice.classId ? ' selected' : ''}>` +
-        `${esc(className(room))}${room.id === suggested ? ' (추천)' : ''}</option>`,
-    )
-    .join('');
-  const subjectRooms = teacher && item.profile.subject ? classes : [];
+  const student = profileRoleOf(item) === 'student';
+  const update = item.kind === 'profile-update';
+  const warning = warnings[item.suggestion?.warning];
   return (
     '<div class="request-choice">' +
-    `<label class="field"><span>${teacher ? '담임 학급' : '배정할 학급'}</span>` +
-    `<select id="request-class-${id}" data-request-field="choice-class" data-id="${id}"` +
-    `${locked ? ' disabled' : ''}>` +
-    (`<option value="">${teacher ? '담임 학급 없이 승인' : '학급 없이 승인'}</option>${options}` +
-      `</select></label>`) +
-    (item.suggestion
-      ? `<p class="record-meta">${suggestionNotes[item.suggestion.status] || ''}</p>`
+    (student
+      ? `<p class="request-number" id="request-label-${id}">` +
+        `${esc(studentChoiceLabel(choice, ms))}</p>` +
+        (`<p class="record-meta">입학년도 ${esc(shownEntryYear(choice))}` +
+          `${choice.entryYearTouched ? ' · 관리자가 고침' : ''}</p>`)
       : '') +
-    (item.suggestion?.warning === 'entry-year'
-      ? '<p class="record-meta request-warning">입학년도와 학년이 맞지 않아요. 유급·전학이면 그대로 승인해도 돼요.</p>'
-      : '') +
-    (subjectRooms.length
-      ? `<fieldset class="request-subject-classes"><legend>` +
-        `${esc(item.profile.subject.name)} 수업 학급</legend>` +
-        '<div class="request-chip-grid">' +
-        subjectRooms
-          .map(
-            room =>
-              `<label class="first-login-pill"><input type="checkbox" ` +
-              `id="request-subject-${id}-${esc(room.id)}" data-request-field="choice-subject" ` +
-              `data-id="${id}" value="${esc(room.id)}"` +
-              `${
-                choice.subjectClassIds.includes(room.id) ? ' checked' : ''
-              }${locked ? ' disabled' : ''}>` +
-              `<span>${esc(className(room))}</span></label>`,
-          )
-          .join('') +
-        '</div>' +
-        (item.suggestion?.subjectMissing
-          ? `<p class="record-meta">적어 준 수업 학급 중 ${item.suggestion.subjectMissing}개는 맞는 학급이 없어요.</p>`
-          : '') +
-        '<p class="record-meta">수업 학급은 학생이 고른 감정 비율만 보는 권한이에요. 기록 원문은 볼 수 없어요.</p>' +
-        '</fieldset>'
-      : '') +
-    (item.kind === 'student-role'
-      ? `<p class="record-meta request-paper">${esc(paperNote(item.paperConsent))}</p>`
-      : '') +
+    // A 학교 정보 변경 요청 changes the roster only: no class, subject or paper choice.
+    (update ? '' : classPicker(state, item, choice, locked, ms)) +
+    (warning ? `<p class="record-meta request-warning">${warning}</p>` : '') +
+    (update
+      ? ''
+      : student
+        ? `<p class="record-meta request-paper">${esc(paperNote(item.paperConsent))}</p>`
+        : subjectPicker(state, item, choice, locked, ms)) +
     `<button type="button" class="button ghost small" id="request-edit-${id}" ` +
     `data-request-action="edit" data-id="${id}" aria-expanded="${choice.editing}"` +
     (`${locked ? ' disabled' : ''}>${choice.editing ? '고치기 닫기' : '입력 내용 고치기'}` +
       `</button>`) +
-    (choice.editing ? profileEdit(state, item, choice) : '') +
+    (choice.editing ? profileEdit(state, item, choice, ms) : '') +
     '</div>'
   );
 }
-function planSummary(plan) {
+function planSummary(plan, ms) {
   if (!plan) return '';
+  const teacher = plan.role === 'teacher';
   const steps = [];
-  if (plan.profile) steps.push('이름·학번 저장');
+  if (plan.profile) steps.push(teacher ? '이름 저장' : '이름·학번 저장');
   steps.push(
     plan.classroom
-      ? (plan.role === 'teacher' ? '담임 학급 ' : '학급 배정 ') + className(plan.classroom)
-      : plan.role === 'teacher'
+      ? (teacher ? '담임 학급 ' : '학급 배정 ') + className(plan.classroom)
+      : teacher
         ? '담임 학급 없음'
         : '학급 배정 없음',
   );
-  if (plan.subjects)
+  // One entry per subject; a plan of an older server held one subject.
+  const subjects = Array.isArray(plan.subjects)
+    ? plan.subjects
+    : plan.subjects
+      ? [{ name: plan.subjects.subject, classes: plan.subjects.classes }]
+      : [];
+  for (const subject of subjects)
     steps.push(
-      '수업 학급 ' +
-        plan.subjects.subject +
-        ' · ' +
-        plan.subjects.classes.map(item => className(item)).join(', '),
+      '수업 학급 ' + subject.name + ' · ' + (subject.classes || []).map(className).join(', '),
     );
-  return `<p class="record-meta">함께 처리돼요 · ${esc(steps.join(' / '))}</p>`;
+  const profile = plan.profile;
+  return (
+    (!teacher && profile?.studentNumber
+      ? `<p class="request-number">학번 ${esc(profile.studentNumber)} · ` +
+        `${esc(slotText(profile, profile.schoolYear || schoolYearOf(ms)))}</p>`
+      : '') +
+    `<p class="record-meta">함께 처리돼요 · ${esc(steps.join(' / '))}</p>` +
+    (plan.connection === 'confirmed'
+      ? '<p class="record-meta">관리자가 확인한 학급으로 연결해요.</p>'
+      : '') +
+    (teacher && plan.homeroomTaken ? `<p class="access-note request-warning">${takenNote}</p>` : '')
+  );
 }
 function decision(state, item, preview) {
   const { id } = item;
@@ -295,7 +512,7 @@ function decision(state, item, preview) {
     '<label class="field"><span>처리 사유 · 필수</span>' +
     `<input id="request-reason-${esc(id)}" type="text" data-request-field="reason" data-id="${esc(id)}" ` +
     `value="${esc(state.reasons?.[id] || '')}" maxlength="160" autocomplete="off" ` +
-    (choices ? 'placeholder="비워 두면 ‘입력한 학교 정보 확인’으로 보내요" ' : 'required ') +
+    (item.profile ? 'placeholder="비워 두면 ‘입력한 학교 정보 확인’으로 보내요" ' : 'required ') +
     `${busy ? 'disabled' : ''}></label>` +
     '<p class="record-meta">신청자에게 보이는 내용이에요. 개인정보는 넣지 마세요.</p>' +
     '<div class="class-editor-actions">' +
@@ -316,7 +533,7 @@ function decision(state, item, preview) {
   );
 }
 
-function requestCard(state, original) {
+function requestCard(state, original, ms) {
   const admin = state.role === 'admin';
   const preview =
     admin && original.status === 'pending' && state.preview?.request?.id === original.id;
@@ -328,17 +545,22 @@ function requestCard(state, original) {
       : admin
         ? decision(state, item, preview)
         : button('cancel', '신청 취소', state.busy, { id });
-  const selectable =
+  const reviewable =
     admin && status === 'pending' && kind === 'student-role' && state.choices?.[id] && !preview;
+  const problem = reviewable ? choiceProblem(item, state.choices[id], state.classes, ms) : null;
   return (
     `<article data-request-id="${esc(id)}" data-kind="${esc(kind)}" data-status="${esc(status)}"` +
     `${preview ? ' id="class-request-preview" tabindex="-1"' : ''}>` +
-    (selectable
-      ? `<label class="request-select">` +
-        `<input type="checkbox" id="request-select-${esc(id)}" ` +
-        `data-request-field="select" data-id="${esc(id)}"` +
-        `${state.selected?.includes(id) ? ' checked' : ''}${state.busy || state.bulk?.running ? ' disabled' : ''}>` +
-        '<span>한꺼번에 승인에 넣기</span></label>'
+    (reviewable
+      ? problem
+        ? `<p class="request-select request-select-blocked">` +
+          `${problem.field === 'edit' ? '입력 내용 확인 필요' : '학급 확인 필요'} · ` +
+          '한 명씩 확인하고 승인해 주세요</p>'
+        : `<label class="request-select">` +
+          `<input type="checkbox" id="request-select-${esc(id)}" ` +
+          `data-request-field="select" data-id="${esc(id)}"` +
+          `${state.selected?.includes(id) ? ' checked' : ''}${state.busy || state.bulk?.running ? ' disabled' : ''}>` +
+          '<span>한꺼번에 승인에 넣기</span></label>'
       : '') +
     (`<strong>${esc(kinds[kind])}</strong> <span class="tag">` +
       `${esc(statuses[status])}</span>`) +
@@ -350,12 +572,14 @@ function requestCard(state, original) {
       : '') +
     `<p class="record-meta">신청 ${when(item.createdAt)}` +
     `${item.decidedAt ? ' · 처리 ' + when(item.decidedAt) : ''}</p>` +
-    (item.profile
+    (item.profile && kind !== 'profile-update'
       ? `<p class="request-profile">${admin ? '' : '보낸 내용 · '}<strong>` +
-        `${esc(profileSummary(kind, item.profile))}</strong></p>`
+        `${esc(profileSummary(kind, item.profile, ms))}</strong></p>`
       : '') +
-    compare(item, preview ? state.preview : null) +
-    (admin && status === 'pending' && !preview && item.profile ? profileChoices(state, item) : '') +
+    compare(item, preview ? state.preview : null, admin, ms) +
+    (admin && status === 'pending' && !preview && item.profile
+      ? profileChoices(state, item, ms)
+      : '') +
     (item.reason ? `<p>처리 사유 · ${esc(item.reason)}</p>` : '') +
     (admin && item.actorUid
       ? `<p class="record-meta">처리자 UID <code>${esc(item.actorUid)}</code></p>`
@@ -368,32 +592,33 @@ function requestCard(state, original) {
   );
 }
 
-function bulkTools(state, items) {
+function bulkTools(state, items, ms) {
   const rows = items.filter(
     item => item.kind === 'student-role' && item.status === 'pending' && state.choices?.[item.id],
   );
   if (!rows.length) return '';
-  const selected = (state.selected || []).filter(id => rows.some(row => row.id === id));
-  const all = selected.length >= Math.min(rows.length, 25);
+  const ready = rows.filter(row => !choiceProblem(row, state.choices[row.id], state.classes, ms));
+  const selected = (state.selected || []).filter(id => ready.some(row => row.id === id));
+  const all = ready.length > 0 && selected.length >= Math.min(ready.length, 25);
   const bulk = state.bulk;
   const busy = state.busy;
   const nameOf = id => {
     const row = rows.find(item => item.id === id);
     const choice = state.choices[id];
-    const parsed = parseStudentNumber(choice?.studentNumber);
     return (
       (choice?.name || row?.profile?.name || '') +
-      (parsed ? ' · ' + studentNumberLabel(parsed) : '')
+      (choice ? ' · ' + studentChoiceLabel(choice, ms) : '')
     );
   };
-  const ready = bulk ? bulk.items.filter(item => item.review && !item.code) : [];
+  const approvable = bulk ? bulk.items.filter(item => item.review && !item.code) : [];
   return (
     '<div class="request-bulk-bar">' +
     `<button type="button" class="button secondary" id="class-request-select-all" ` +
-    `data-request-action="select-all"${busy || bulk ? ' disabled' : ''}>` +
+    `data-request-action="select-all"${busy || bulk || !ready.length ? ' disabled' : ''}>` +
     `${all ? '선택 해제' : '학생 신청 모두 선택'}</button>` +
     `<span class="record-meta" aria-live="polite">선택 ${selected.length}명` +
-    `${rows.length > 25 ? ' · 한 번에 25명까지' : ''}</span>` +
+    `${ready.length > 25 ? ' · 한 번에 25명까지' : ''}` +
+    `${ready.length < rows.length ? ' · 학급 확인이 필요한 학생은 한 명씩 승인해요' : ''}</span>` +
     `<button type="button" class="button primary" id="class-request-bulk-start" ` +
     `data-request-action="bulk-preview"${busy || bulk || !selected.length ? ' disabled' : ''}>` +
     `선택한 ${selected.length}명 한꺼번에 확인</button>` +
@@ -428,7 +653,7 @@ function bulkTools(state, items) {
           : '') +
         '<div class="class-editor-actions">' +
         `<button type="button" class="button primary" data-request-action="bulk-approve"` +
-        `${busy || !ready.length ? ' disabled' : ''}>${ready.length}명 승인 확정</button>` +
+        `${busy || !approvable.length ? ' disabled' : ''}>${approvable.length}명 승인 확정</button>` +
         `<button type="button" class="button secondary" data-request-action="bulk-cancel"` +
         `${busy ? ' disabled' : ''}>닫기</button>` +
         '</div></section>'
@@ -439,15 +664,18 @@ const bulkCodes = {
   REQUEST_CLOSED: '이미 처리했거나 취소한 신청이에요.',
   STALE_REQUEST: '신청 뒤 계정 정보가 바뀌었어요.',
   CLASS_NOT_FOUND: '고른 학급이 없거나 운영이 끝났어요.',
+  CLASS_REQUIRED: '학급 확인이 필요해요. 한 명씩 확인하고 승인해 주세요.',
+  CLASS_MISMATCH: '고른 학급이 학년·학과·반과 맞지 않아요.',
+  REFRESH_REQUIRED: '화면이 예전 버전이에요. 페이지를 새로고침해 주세요.',
   NOT_ALLOWED: '내 계정의 신청은 승인할 수 없어요.',
   BULK_STUDENTS_ONLY: '학생 신청만 한꺼번에 승인할 수 있어요.',
 };
 
-function content(state) {
+function content(state, ms) {
   const { role, requests = [], assigned = [] } = state;
   const open = requests.filter(item => !closed(item));
   const history = requests.filter(closed);
-  const cards = items => items.map(item => requestCard(state, item)).join('');
+  const cards = items => items.map(item => requestCard(state, item, ms)).join('');
   const past = history.length
     ? '<details id="class-request-history"><summary>신청 처리 이력</summary>' +
       '<p class="record-meta">최근 신청 이력을 최대 50건까지 표시해요.</p>' +
@@ -465,7 +693,7 @@ function content(state) {
           const items = open.filter(item => types.includes(item.kind));
           return (
             `<section class="request-group"><h3>${title}</h3>` +
-            (types.includes('student-role') ? bulkTools(state, items) : '') +
+            (types.includes('student-role') ? bulkTools(state, items, ms) : '') +
             (items.length
               ? cards(items)
               : limited
@@ -484,7 +712,7 @@ function content(state) {
       ? ''
       : `<p><strong>${role === 'teacher' ? '현재 담당 학급' : '현재 소속 학급'}` +
         `</strong> · ${esc(classList(assigned))}</p>`) +
-    (open.length ? cards(open) : pending ? renderFirstLogin(state) : assignmentActions(state)) +
+    (open.length ? cards(open) : pending ? renderFirstLogin(state, ms) : assignmentActions(state)) +
     (pending
       ? '<p class="record-meta">승인 후 ‘권한 다시 확인’을 누르거나 다시 로그인해 주세요.</p>'
       : '<p class="record-meta">관리자가 승인한 뒤에 학급이 바뀌어요.</p>') +
@@ -492,7 +720,8 @@ function content(state) {
   );
 }
 
-export function renderClassRequests(state = {}) {
+// ms: the time the school year and class table are read for (tests pin it; the app uses now).
+export function renderClassRequests(state = {}, ms = Date.now()) {
   const { role, busy, loaded, error, message } = state;
   if (!['pending', 'student', 'teacher', 'admin'].includes(role)) return '';
   const initial = role !== 'admin' && !loaded;
@@ -502,8 +731,11 @@ export function renderClassRequests(state = {}) {
     teacher: '담당 학급 배정과 변경',
     admin: '가입·학급 신청 관리',
   }[role];
+  // 내 학교 정보 (approved students and teachers): the yearly check card goes first.
+  const info = renderSchoolInfo(state, ms);
   return (
     `<section id="class-requests" class="${role === 'pending' ? '' : 'panel'}" aria-labelledby="class-request-title">` +
+    info.top +
     '<div class="panel-heading">' +
     `<h2 id="class-request-title">${heading}</h2>` +
     // Right after sign-in several lists finish loading and each redraws the page. The id keeps a
@@ -512,6 +744,7 @@ export function renderClassRequests(state = {}) {
       domId: 'class-request-refresh',
     }) +
     '</div>' +
+    info.entry +
     (initial
       ? '<p class="record-meta">관리자에게 신청하거나 내 신청 상태를 확인할 수 있어요.</p>'
       : '') +
@@ -524,7 +757,7 @@ export function renderClassRequests(state = {}) {
       ? `<p class="access-note" id="class-request-message" tabindex="-1" role="status">` +
         `${esc(message)}</p>`
       : '') +
-    (loaded ? content(state) : '') +
+    (loaded ? content(state, ms) : '') +
     '</section>'
   );
 }

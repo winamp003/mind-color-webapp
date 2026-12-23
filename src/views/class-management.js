@@ -1,6 +1,10 @@
 import { escapeHtml as esc } from '../ui.js';
 import { HIGH_SCHOOL_GRADES, OTHER_GRADES, classGradeLabel } from '../class-grades.js';
-import { CLASS_CHANGE_REASONS, CLASS_DELETE_REASONS } from '../class-management.js';
+import {
+  CLASS_CHANGE_REASONS,
+  CLASS_DELETE_REASONS,
+  schoolClassCheck,
+} from '../class-management.js';
 
 const reasonLabels = Object.fromEntries([...CLASS_CHANGE_REASONS, ...CLASS_DELETE_REASONS]);
 // Class status wording: "inactive" is presented as a closed class whose records are kept.
@@ -173,6 +177,172 @@ function candidateRow(user, state) {
   );
 }
 
+// 학급 확인 (가입 개편 v2, 1단계). Shown only with the real controller's state (the DEV demo keeps
+// its own class page). It lists and creates; existing classes are only opened, never changed here.
+const checkStatus = {
+  connected: ['연결됨', 'green'],
+  'year-check': ['연도 확인 필요', 'peach'],
+  duplicate: ['중복', 'peach'],
+  inactive: ['운영 종료', ''],
+  missing: ['없음', 'peach'],
+};
+const checkOutcome = {
+  created: '만들었어요',
+  skipped: '건너뛰었어요',
+  stopped: '멈췄어요',
+  unsent: '보내지 않았어요',
+};
+function renderCheckPanel(state, locked) {
+  const { checkPlan: plan, checkProgress: progress, checkResults: results = [] } = state;
+  if (plan?.items?.length)
+    return (
+      `<div id="class-check-panel" class="class-change-recovery">` +
+      `<h4 id="class-check-confirm-title" tabindex="-1">학급 ${plan.items.length}개를 만들까요?</h4>` +
+      `<ul>` +
+      plan.items
+        .map(
+          item =>
+            `<li>${esc(item.label)} → 학급명 ‘${esc(item.change.name)}’ · ` +
+            `${esc(item.change.year)}학년도 · ${esc(classGradeLabel(item.change.grade))} · ` +
+            `반 ${esc(item.change.section)}</li>`,
+        )
+        .join('') +
+      `</ul>` +
+      `<p class="record-meta">사유는 ‘학급 구성’이에요. 서버에서 하나씩 확인한 뒤 차례로 만들어요. 기존 학급은 바꾸지 않아요.</p>` +
+      `<div class="class-editor-actions">` +
+      `<button id="class-check-confirm" type="button" class="button primary" data-action="class-check-create" ${locked ? 'disabled' : ''}>` +
+      `${plan.items.length}개 만들기</button>` +
+      `<button id="class-check-cancel" type="button" class="button secondary" data-action="class-check-cancel" ${state.checkCreating ? 'disabled' : ''}>취소</button>` +
+      `</div></div>`
+    );
+  if (state.checkCreating && progress)
+    return (
+      `<div id="class-check-panel" class="class-change-recovery">` +
+      `<p id="class-check-progress" class="record-meta" role="status" tabindex="-1">` +
+      `${progress.done + 1}/${progress.total} 만드는 중 · ${esc(progress.label)}</p></div>`
+    );
+  if (!results.length) return '';
+  const stopped = results.some(item => item.outcome === 'stopped');
+  return (
+    `<div id="class-check-panel" class="class-change-recovery">` +
+    `<p id="class-check-result" class="access-note${stopped ? ' access-error' : ''}" role="${stopped ? 'alert' : 'status'}" tabindex="-1">` +
+    `${esc(state.checkNotice)}</p>` +
+    `<ul>` +
+    results
+      .map(
+        item =>
+          `<li>${esc(item.label)} · ${checkOutcome[item.outcome] || ''}` +
+          `${item.message ? ' · ' + esc(item.message) : ''}</li>`,
+      )
+      .join('') +
+    `</ul>` +
+    `${
+      state.uncertain
+        ? '<p class="record-meta">결과를 확인하기 전에는 다른 학급을 만들지 않아요.</p>' +
+          '<button id="class-check-retry" type="button" class="button secondary" data-action="class-retry">같은 요청으로 결과 확인</button>'
+        : ''
+    }` +
+    `</div>`
+  );
+}
+function renderCheckRow(row, { locked, loading }) {
+  const [label, tone] = checkStatus[row.status];
+  const action =
+    row.status === 'missing'
+      ? `<button id="class-check-create-${esc(row.key)}" type="button" class="button secondary small" data-action="class-check-plan" data-class-check="${esc(row.key)}" aria-label="${esc(row.entry.grade + '학년 ' + row.entry.codeText + ' ' + row.entry.label)} 만들기" ${locked || loading ? 'disabled' : ''}>만들기</button>`
+      : row.status === 'connected'
+        ? esc(row.classes[0]?.name || '')
+        : row.classes
+            .map(item => {
+              const text = item.name + (item.year ? '' : ' · 학년도 없음');
+              return (
+                `<button type="button" class="button secondary small" data-action="class-select" data-class-id="${esc(item.id)}" aria-label="${esc(text)} 학급 열기" ${locked ? 'disabled' : ''}>` +
+                `${esc(text)}</button>`
+              );
+            })
+            .join(' ');
+  return (
+    `<tr id="class-check-row-${esc(row.key)}"><th scope="row">${esc(row.entry.codeText)}</th>` +
+    `<td><span class="class-check-name">${esc(row.entry.label)} ` +
+    `<span class="tag ${tone}">${label}</span></span></td><td>${action}</td></tr>`
+  );
+}
+function renderClassCheck(state, locked) {
+  const year = state.checkYear,
+    loading = Boolean(state.checkLoading),
+    check = schoolClassCheck(state.checkLoaded ? state.checkClasses : [], year);
+  const panel = renderCheckPanel(state, locked),
+    origin = state.checkOrigin || '';
+  const originGrade = origin === 'all' ? 0 : Number(origin.split('-')[0]) || 0;
+  const loaded = state.checkLoaded && check.table;
+  // A result whose place is not on screen (the check was closed or failed) shows under the title.
+  const panelPlaced = loaded && (origin === 'all' || originGrade > 0);
+  const heading =
+    `<div class="panel-heading"><div>` +
+    `<h3 id="class-check-title">${esc(year)}학년도 학급 확인</h3>` +
+    `<p class="record-meta">학교 학급표와 만들어 둔 학급을 맞춰 봐요. 이 화면은 기존 학급을 바꾸지 않아요.</p>` +
+    `</div>` +
+    `${
+      check.table
+        ? `<div class="class-assignment-actions">` +
+          `<button id="class-check-load" type="button" class="button secondary small" data-action="class-check-load" ${loading || state.checkCreating ? 'disabled' : ''}>` +
+          `${state.checkLoaded ? '다시 확인' : '학급 확인하기'}</button>` +
+          `${
+            state.checkLoaded
+              ? `<button id="class-check-close" type="button" class="button secondary small" data-action="class-check-close" ${state.checkCreating ? 'disabled' : ''}>닫기</button>`
+              : ''
+          }` +
+          `</div>`
+        : ''
+    }` +
+    `</div>`;
+  if (!check.table)
+    return (
+      `<section id="class-check" class="class-history" aria-labelledby="class-check-title">` +
+      heading +
+      `<p id="class-check-no-table" class="access-note">이번 학년도 학급표가 없어요. 학급표를 먼저 추가해야 해요.</p>` +
+      `</section>`
+    );
+  const grades = [1, 2, 3]
+    .map(grade => {
+      const rows = check.rows.filter(row => row.entry.grade === grade);
+      return (
+        `<h4 id="class-check-grade-${grade}">${grade}학년</h4>` +
+        `<div class="table-wrap"><table class="data-table" aria-labelledby="class-check-grade-${grade}">` +
+        `<thead><tr><th scope="col">코드</th><th scope="col">학급 · 상태</th>` +
+        `<th scope="col">연결된 학급 · 할 일</th></tr></thead><tbody>` +
+        rows.map(row => renderCheckRow(row, { locked, loading })).join('') +
+        `</tbody></table></div>` +
+        `${panelPlaced && originGrade === grade ? panel : ''}`
+      );
+    })
+    .join('');
+  return (
+    `<section id="class-check" class="class-history" aria-labelledby="class-check-title">` +
+    heading +
+    `${panelPlaced ? '' : panel}` +
+    error(state.checkError, 'class-check-error') +
+    `${loading ? '<p role="status" class="record-meta">학급을 확인하고 있어요.</p>' : ''}` +
+    `${
+      loaded
+        ? `<p id="class-check-summary" class="record-meta">` +
+          `연결됨 ${check.counts.connected} · 없음 ${check.counts.missing} · 확인 필요 ${check.review}</p>` +
+          `<p class="record-meta">연도 확인 필요는 학년도가 비어 있는 학급, 중복은 같은 반으로 보이는 학급이 여럿, 운영 종료는 닫힌 학급만 있는 경우예요. 학급 이름을 눌러 열고 직접 고쳐 주세요.</p>` +
+          `${
+            check.counts.missing
+              ? `<div class="class-editor-actions">` +
+                `<button id="class-check-create-all" type="button" class="button secondary" data-action="class-check-plan" data-class-check="all" ${locked || loading ? 'disabled' : ''}>` +
+                `없는 학급 모두 만들기 (${check.counts.missing}개)</button></div>`
+              : ''
+          }` +
+          `${panelPlaced && origin === 'all' ? panel : ''}` +
+          grades
+        : ''
+    }` +
+    `</section>`
+  );
+}
+
 export function renderClassManagement(state = {}) {
   const {
     classes = [],
@@ -213,9 +383,11 @@ export function renderClassManagement(state = {}) {
     historyLoading = false,
     historyError = '',
     historyLoaded = false,
+    checkCreating = false,
   } = state;
   const previewKind = previewChange?.kind || '';
-  const locked = busy || confirming || uncertain;
+  // Creating classes from 학급 확인 holds the rest of the page like any other change in progress.
+  const locked = busy || confirming || uncertain || checkCreating;
   const choices = [
     ...new Map(
       [...classes, ...candidateClasses]
@@ -299,6 +471,7 @@ export function renderClassManagement(state = {}) {
         : ''
     }\n` +
     `  ${editor ? resultArea + previewContent : ''}\n` +
+    `  ${Object.hasOwn(state, 'checkClasses') ? renderClassCheck(state, locked) : ''}\n` +
     `  <form id="class-list-search-form" class="class-management-search" role="search" aria-label="학급 검색">` +
     `<label class="field" for="class-list-query"><span>학급명 검색</span>` +
     `<input id="class-list-query" type="search" value="${esc(listQuery)}" maxlength="120" autocomplete="off">` +

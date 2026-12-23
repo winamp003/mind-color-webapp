@@ -7,7 +7,6 @@ import { dateKey } from '../../src/data.js';
 import { randomUUID } from 'node:crypto';
 import { ownerKey } from '../../server/class-requests-core.mjs';
 import { approvalReference } from '../../server/user-approval-firebase.mjs';
-import { schoolYearOf } from '../../src/school-roster.js';
 import { composeKorean } from './helpers/korean-ime.js';
 
 test.use({ trace: 'off', video: 'off', screenshot: 'off' });
@@ -25,8 +24,10 @@ if (
 const app = initializeApp({ projectId }, 'class-requests-e2e'),
   auth = getAuth(app),
   db = getFirestore(app);
+// 가입·승인 개편 v2 1단계: a self-reported student is approved into the class of the school class
+// table that fits (1학년 03 = 미래자동차과 1반 here). The second class never fits a table code.
 const classes = [
-  { id: 'requests-first', name: '가상 전기과', grade: 10 },
+  { id: 'requests-first', name: '가상 전기과', grade: 10, section: '3' },
   { id: 'requests-second', name: '가상 전자과', grade: 11 },
 ];
 const [first, second] = classes;
@@ -52,12 +53,12 @@ test.beforeEach(async () => {
       uid === admin ? { role: 'admin' } : { fixturePermission: true },
     );
   }
-  for (const { id, name, grade } of classes)
+  for (const { id, name, grade, section } of classes)
     await classroom(id).set({
       name,
       grade,
       year: 2026,
-      section: id,
+      section: section ?? id,
       status: 'active',
       version: 1,
       consentEpoch: 0,
@@ -116,25 +117,34 @@ async function refresh(page) {
   expect((await loaded).status()).toBe(200);
   await expect(control).toBeEnabled();
 }
-// A signup now goes with the first-login self-report (src/views/first-login.js). The section
-// "requests-*" never matches a student number's 반, so no class is suggested or assigned.
+// A signup goes with the first-login self-report (src/views/first-login.js). A student picks
+// 학년 → 학과·반 → 출석번호 and is matched to the first class; the teacher applies as 비담임교사
+// without subject classes, so no class is suggested or assigned for the teacher.
 const applicantName = '가상 신청자';
 const studentNumber = '10312';
+const studentLine = '학번 10312 · 1학년 미래자동차과 1반 12번';
 async function fillFirstLogin(page, kind) {
   const form = page.locator('#class-requests .first-login');
   await expect(form).toBeVisible();
   await expect(form.locator('#first-login-title')).toHaveText('처음 오셨네요');
   if (kind === 'teacher-role') {
     await page.locator('#first-login-who-teacher').check();
-    await expect(page.locator('#first-login-homeroom')).toBeVisible();
-    await expect(page.locator('#first-login-studentNumber')).toHaveCount(0);
+    await expect(page.locator('#first-login-homeroomTeacher')).toBeVisible();
+    await expect(page.locator('#first-login-number')).toHaveCount(0);
   }
   await page.locator('#first-login-name').fill(applicantName);
+  if (kind === 'teacher-role') {
+    await page.locator('#first-login-homeroomTeacher-no').check();
+    await page.locator('#first-login-noSubjects').check();
+    await expect(page.locator('#first-login-subject-add')).toHaveCount(0);
+  }
   if (kind === 'student-role') {
-    // First-year students of this school year: no entry-year mismatch warning.
-    await page.locator('#first-login-entryYear').selectOption(String(schoolYearOf()));
-    await page.locator('#first-login-studentNumber').fill(studentNumber);
-    await expect(page.locator('#first-login-number-preview')).toHaveText('1학년 3반 12번');
+    // No entry year is asked: the server derives it from 학년.
+    await expect(page.locator('#first-login-entryYear')).toHaveCount(0);
+    await page.locator('#first-login-grade').selectOption('1');
+    await page.locator('#first-login-section').selectOption('3');
+    await page.locator('#first-login-number').fill('12');
+    await expect(page.locator('#first-login-number-preview')).toHaveText(studentLine);
     await expect(page.locator('#first-login-number-preview')).toHaveAttribute('data-state', 'ok');
   }
   await expect(page.locator('#first-login-name')).toHaveValue(applicantName);
@@ -157,11 +167,11 @@ async function submit(page, kind, target) {
   if (target) await expect(pending).toContainText(target.name);
   if (kind === 'student-role')
     await expect(pending.locator('.request-profile')).toContainText(
-      '보낸 내용 · ' + applicantName + ' · 1학년 3반 12번',
+      '보낸 내용 · ' + applicantName + ' · ' + studentLine,
     );
   if (kind === 'teacher-role')
     await expect(pending.locator('.request-profile')).toContainText(
-      applicantName + ' · 담임·교과 없음',
+      applicantName + ' · 비담임 · 수업 학급 없음',
     );
   return await pending.getAttribute('data-request-id');
 }
@@ -221,7 +231,7 @@ async function checkAssignment(page, role, target) {
 
 for (const role of ['student', 'teacher']) {
   test(
-    role + ' applies, receives approval, requests assignment and corrects the assigned class',
+    role + ' applies, is approved, gets a class and corrects the assigned class',
     async ({ page, browser }) => {
       const student = role === 'student';
       const manager = await browser.newPage();
@@ -239,7 +249,18 @@ for (const role of ['student', 'teacher']) {
           role,
         });
         expect((await approvalReference(db, applicant).get()).data().state).toBe('approved');
-        expect((await db.collection('users/' + applicant + '/enrollments').get()).empty).toBe(true);
+        // The student goes into the matched class with the approval; the teacher gets no class.
+        if (student) {
+          const entry = { status: 'active', role };
+          expect((await member(applicant, first.id).get()).data()).toMatchObject(entry);
+          expect((await mirror(applicant, first.id).get()).data()).toMatchObject({
+            ...entry,
+            classId: first.id,
+          });
+        } else
+          expect((await db.collection('users/' + applicant + '/enrollments').get()).empty).toBe(
+            true,
+          );
         // The confirmed self-report becomes the server-only roster entry; it grants nothing.
         expect((await db.doc('schoolRoster/' + applicant).get()).data()).toMatchObject({
           uid: applicant,
@@ -251,13 +272,16 @@ for (const role of ['student', 'teacher']) {
         });
         await page.locator('[data-action="refresh-role"]').click();
         await expect(page.locator('.account-role')).toHaveText(student ? '학생' : '교사');
-        if (student) await expect(page.locator('#class-pending-note')).toBeVisible();
-        else await expect(page.locator('main h1')).toHaveText('승인된 학급이 없어요');
+        if (!student) await expect(page.locator('main h1')).toHaveText('승인된 학급이 없어요');
+        // A role approval records this year's 내 학교 정보 check: no check card right after.
+        await expect(page.locator('#school-info')).toHaveCount(0);
         await result(page, signup, 'approved', '이용 자격 확인');
-        const assignment = await submit(page, role + '-assign', first);
-        expect((await member(applicant, first.id).get()).exists).toBe(false);
-        await decide(manager, assignment, '소속 확인');
-        await result(page, assignment, 'approved', '소속 확인');
+        if (!student) {
+          const assignment = await submit(page, role + '-assign', first);
+          expect((await member(applicant, first.id).get()).exists).toBe(false);
+          await decide(manager, assignment, '소속 확인');
+          await result(page, assignment, 'approved', '소속 확인');
+        }
         await checkAssignment(page, role, first);
 
         if (student) {

@@ -1,4 +1,5 @@
 import { studentConsentFixture } from '../fixtures/student-consent.js';
+import { schoolInfoDone } from '../fixtures/school-info.js';
 // Safety net for splitting src/main.js (docs/MAIN_JS_SPLIT_PLAN_20261210.md, stage 0).
 // These behaviours of the real Firebase app had no browser test before the split. Every account,
 // class and record here is synthetic and lives only in the loopback demo emulators.
@@ -109,6 +110,7 @@ test.beforeAll(async () => {
       displayName: item.name,
       createdAt: Timestamp.now(),
       updatedAt: Timestamp.now(),
+      ...schoolInfoDone(),
     });
   put('classes/' + classId, { name: className, status: 'active', consentEpoch: 0 });
   put('classes/' + classId + '/activities/' + activityId, {

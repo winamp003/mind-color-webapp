@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { schoolInfoDone } from '../fixtures/school-info.js';
 import { randomUUID } from 'node:crypto';
 import { initializeApp, deleteApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
@@ -110,6 +111,7 @@ test.beforeEach(async () => {
       displayName: item.name,
       createdAt: Timestamp.now(),
       updatedAt: Timestamp.now(),
+      ...schoolInfoDone(),
     });
   for (const [key, id] of Object.entries(classes)) {
     put('classes/' + id, { name: '가상 대시보드 ' + key, status: 'active', consentEpoch: 0 });

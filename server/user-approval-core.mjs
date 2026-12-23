@@ -163,37 +163,54 @@ async function mark(deps, uid, state, code, extra = {}) {
     await deps.updateApproval(uid, { state, lastCode: code, ...extra });
   } catch {}
 }
+// A refusal raised before the reservation exists wrote nothing, so a caller may undo its own
+// step (the class request goes back to pending). Anything later keeps the unknown outcome.
+function untouched(error) {
+  if (error instanceof ApprovalError && error.status < 500) error.reserved = false;
+  return error;
+}
 export async function approvePendingUser(deps, identity, body) {
-  await requireCurrentAdmin(deps, identity);
-  targetInput(body);
-  if (body.uid === identity.uid) fail(403, 'SELF_APPROVAL_FORBIDDEN');
+  try {
+    await requireCurrentAdmin(deps, identity);
+    targetInput(body);
+    if (body.uid === identity.uid) fail(403, 'SELF_APPROVAL_FORBIDDEN');
+  } catch (error) {
+    throw untouched(error);
+  }
   return applyPendingRole(deps, identity, body);
 }
 // Only an administrator approves; the administrator is checked again after the reservation.
 async function applyPendingRole(deps, identity, body) {
-  let user = await deps.getUser(body.uid);
-  if (user.uid !== body.uid) fail(409, 'TARGET_CHANGED');
-  if (!isPendingUser(user)) fail(409, 'NOT_PENDING');
-  if (email(user.email) !== email(body.email) || userReview(user) !== body.review)
-    fail(409, 'TARGET_CHANGED');
-  const next = { ...(user.customClaims || {}), role: body.role };
-  if (Buffer.byteLength(JSON.stringify(next), 'utf8') > 1000) fail(400, 'CLAIMS_TOO_LARGE');
-  const reservation = {
-    uid: user.uid,
-    actorUid: identity.uid,
-    actorKind: 'admin',
-    role: body.role,
-    state: 'processing',
-    beforeReview: body.review,
-    afterClaimsHash: hash(next),
-    accountCreatedHash: creationHash(user),
-    requestedAt: deps.now?.() || Date.now(),
-  };
+  let user, next, reservation;
+  try {
+    user = await deps.getUser(body.uid);
+    if (user.uid !== body.uid) fail(409, 'TARGET_CHANGED');
+    if (!isPendingUser(user)) fail(409, 'NOT_PENDING');
+    if (email(user.email) !== email(body.email) || userReview(user) !== body.review)
+      fail(409, 'TARGET_CHANGED');
+    next = { ...(user.customClaims || {}), role: body.role };
+    if (Buffer.byteLength(JSON.stringify(next), 'utf8') > 1000) fail(400, 'CLAIMS_TOO_LARGE');
+    reservation = {
+      uid: user.uid,
+      actorUid: identity.uid,
+      actorKind: 'admin',
+      role: body.role,
+      state: 'processing',
+      beforeReview: body.review,
+      afterClaimsHash: hash(next),
+      accountCreatedHash: creationHash(user),
+      requestedAt: deps.now?.() || Date.now(),
+    };
+  } catch (error) {
+    throw untouched(error);
+  }
   try {
     await deps.reserveApproval(user.uid, reservation, identity);
   } catch (error) {
-    if (error instanceof ApprovalError) throw error;
-    if (error.code === 6 || error.code === 'already-exists') fail(409, 'APPROVAL_LOCKED');
+    // The reservation transaction refused (lock held, gate, record already there): nothing written.
+    if (error instanceof ApprovalError) throw untouched(error);
+    if (error.code === 6 || error.code === 'already-exists')
+      throw untouched(new ApprovalError(409, 'APPROVAL_LOCKED'));
     fail(503, 'APPROVAL_STORE_UNAVAILABLE');
   }
   try {

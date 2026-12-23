@@ -1,4 +1,123 @@
 {
+  "signupV2Stage1_20261223": {
+    "date": "2026-12-23",
+    "status": "completed-local",
+    "doc": "docs/SIGNUP_V2_STAGE1_20261223.md",
+    "plan": "SIGNUP_ROSTER_PLAN_20261223_v2.md (사용자 제공 지시서) 0단계 보고 뒤 승인 멈춤 수정 + 1단계만",
+    "userDecisions": [
+      "승인 멈춤 버그 먼저 고치기",
+      "명렬 보관: 학교가 전교생 개인정보 동의서를 일괄로 받아 허용",
+      "교사 업무 저장의 전역 잠금은 3B에서(추천안)",
+      "버그 수정과 1단계만 하고 멈춤"
+    ],
+    "done": [
+      "승인 서버의 예약 전 400번대 거절이면 신청을 대기로 되돌림(user-approval-core untouched, class-requests-core approve catch)",
+      "src/school-classes.js 2026학년도 학급표 40개, 학번 조합, 섬유(패션)디자인과 같은 학과, 표 없는 학년도 거부",
+      "새 가입 화면(학생 학년→학과·반→출석번호→이름, 입학년도 칸 없음, 이름 60자; 교사 담임/비담임·과목별 학급·수업 학급 없음)",
+      "내 학교 정보(profile-status/profile-confirm/profile-update, profileChecks, users/{uid}.schoolInfoYear 표시로 확인한 계정은 로그인 때 묻지 않음)",
+      "관리자 검토: 유일한 이번 학년도 학급만 추천, 그 밖은 \"이 학급으로 연결할게요\" 확인, 관리자 수정 시 대조·확인·미리보기·선택 무효화, 서버 재대조(CLASS_REQUIRED·CLASS_MISMATCH), 담임 중복 경고만, 과목별 수업 학급, 학급 미확정 학생은 한꺼번에 승인 제외",
+      "관리자 학급 화면 \"2026학년도 학급 확인\"(연결됨·연도 확인 필요·중복·운영 종료·없음, 확인 뒤 학급 관리 서버로 생성)",
+      "rosterName 40→60자, 교사 승인 후속 문구 \"이름 저장\"",
+      "화면 점검 뒤 수정: 학급 확인 표 3칸·줄바꿈(360px 가로 밀림), 학급 선택 칸 이름 앞으로"
+    ],
+    "changedFiles": [
+      "server/class-requests-core.mjs",
+      "server/class-requests-firebase.mjs",
+      "server/staff-firebase.mjs",
+      "server/user-approval-core.mjs",
+      "src/school-classes.js(new)",
+      "src/school-roster.js",
+      "src/class-requests.js",
+      "src/class-management.js",
+      "src/firebase/repository.js",
+      "src/app/render.js",
+      "src/app/session.js",
+      "src/demo-staff.js",
+      "src/theme.css",
+      "src/views/first-login.js",
+      "src/views/class-requests.js",
+      "src/views/class-management.js",
+      "src/views/school-info.js(new)",
+      "tests/school-classes.test.js(new)",
+      "tests/school-class-check.test.js(new)",
+      "tests/school-info-client.test.js(new)",
+      "tests/fixtures/school-info.js(new)",
+      "tests/firebase-e2e/school-class-check.spec.js(new)",
+      "tests/school-roster.test.js",
+      "tests/class-requests-core.test.js",
+      "tests/class-requests-profile.test.js",
+      "tests/first-login-client.test.js",
+      "tests/bulk-approval.test.js",
+      "tests/rules/firestore.test.js",
+      "tests/firebase-e2e/{first-login-approval,class-requests,auto-sharing,expression-chat,main-safety-net,mind-summary,student-consent,teacher-dashboard,ui-activities}.spec.js",
+      "docs/SIGNUP_V2_STAGE1_20261223.md(new)",
+      "AGENTS.md"
+    ],
+    "rulesChanged": false,
+    "indexesChanged": false,
+    "tests": {
+      "unit": "1162 중 1161 통과, 실패 1 = learning-live-verifier \"real isolated Vite child\"(전체 병렬 실행 중 시간 초과, 단독 재실행 14/14 통과, 이번 변경과 무관)",
+      "unitClock2027": "가입 관련 단위 118/118(시계 2027-04-01로 옮겨 실행)",
+      "format": "format:check 통과",
+      "e2eDemo": "59/59",
+      "rules": "65/65",
+      "firebase": "마지막 전체 실행(학급 확인 스펙·화면 수정 포함): Rules 65/65, 통합 244 중 243 통과, 실패 1 = student-consent.spec.js:111(45초 제한인데 23.8분 걸림 = 검사 중 컴퓨터가 멈춘 것으로 보임, 로그아웃 뒤 빈 화면에서 시간 초과). 그 파일만 다시 4/4, 그 테스트 5회 반복 5/5 통과. 그 전 전체 실행 240/240에서도 통과",
+      "firstFirebaseRun": "202/240, 실패 38 = 모두 새 profile-status 호출을 네트워크 감시가 잡음 → users/{uid}.schoolInfoYear 표시로 해결(감시는 그대로), 재실행 48/48 후 전체 240/240",
+      "production": "빌드 + 운영 빌드 검사 1/1",
+      "screens": "Emulator 화면 15개(가입 학생·교사, 내 학교 정보, 관리자 검토, 학급 확인 × 360·768·1440) 가로 넘침 0, 임시 캡처 스펙은 실행 뒤 삭제",
+      "appDomSnapshot": "5개 화면 의도된 변경(학생 홈·설정, 교사 첫 화면의 내 학교 정보 줄, 관리자 학급 화면의 학급 확인), 14개 동일"
+    },
+    "notVerified": [
+      "운영 반영·운영 확인(배포 안 함)",
+      "실제 Google 로그인, 실제 학생 자료",
+      "배포 직후 기존 학생·교사가 몰릴 때 class-requests 함수의 IP당 60초 60회 한도 영향(문서 4절)"
+    ],
+    "backups": {
+      "before": "C:/Dev/mind-color-backups/mind-color-signup-v2-stage1-before-20261223-141011-223-KST-206f8b",
+      "inProgress": [
+        "C:/Dev/mind-color-backups/mind-color-signup-v2-stage1-in-progress-20261223-145735-661-KST-3dfee6",
+        "C:/Dev/mind-color-backups/mind-color-signup-v2-stage1-in-progress-20261223-154130-729-KST-e47bbf"
+      ]
+    },
+    "next": [
+      "사용자 화면 확인과 다음 단계 지정(2단계 명렬 업로드, 3A, 3B, 3C, 4, 5)",
+      "운영 반영은 승인 대상(커밋·푸시). Rules·인덱스 변경 없음",
+      "2027학년도 학급표를 2027-02-28 전에 src/school-classes.js에 추가"
+    ]
+  },
+  "staffSwitchOn20261223": {
+    "date": "2026-12-23",
+    "status": "switch-on-login-check-pending",
+    "by": "user (Netlify 관리 화면)",
+    "doc": "docs/PRODUCTION_DEPLOY_20261223.md (교사 업무 스위치 켜기)",
+    "recordCommit": "9ab73b7 [skip netlify], 09:45:38 푸시, 빌드 없음",
+    "deploys": [
+      {
+        "id": "6b2b1dec26b5e718458bf342",
+        "commit": "9ab73b7",
+        "publishedAt": "2026-12-23T01:04:23.860Z"
+      },
+      {
+        "id": "6b2b1f23379750448c8255d2",
+        "commit": "9ab73b7",
+        "publishedAt": "2026-12-23T01:09:38.444Z",
+        "published": true
+      }
+    ],
+    "variables": {
+      "VITE_STAFF_DUTIES_ENABLED": "Production만 true, 비밀 아님, 범위 전체(builds·functions·post_processing·runtime)",
+      "STAFF_DUTIES_ENABLED": "Production만 true, 비밀 아님, 범위 전체"
+    },
+    "checks": "번들 main-BhBHKiGZ.js 교사 업무 스위치 return!0(켜짐), 계정 관리·도움 요청은 그대로 꺼짐. 함수 403/401 그대로. Chrome 360·1440 로그인 화면·체험 없음·오류 0·넘침 0·localStorage 0",
+    "notVerified": [
+      "서버 STAFF_DUTIES_ENABLED가 함수에서 켜졌는지(로그인 필요)",
+      "관리자 화면 교사 업무·동의서·관리 이력 메뉴"
+    ],
+    "next": [
+      "사용자 로그인 확인",
+      "종이 동의서 등록·교과 배정·임시 관리자 기간(운영 데이터, 사용자 직접 또는 승인)"
+    ]
+  },
   "productionDeploy20261223": {
     "date": "2026-12-23",
     "status": "deployed-switches-off",

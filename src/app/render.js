@@ -38,6 +38,7 @@ import {
 } from '../views/admin-overview.js';
 import { adminOverviewState } from './admin-pages.js';
 import { renderClassRequests } from '../views/class-requests.js';
+import { schoolInfoFirst } from '../class-requests.js';
 import {
   renderStaffDuties,
   renderPaperConsents,
@@ -342,6 +343,8 @@ export function render(focusMain = false) {
     (isTeacher && page === 'overview')
       ? renderClassRequests(classRequests.state)
       : '';
+  // 내 학교 정보: while this school year's check is showing, the panel goes above the page.
+  const panelFirst = Boolean(requestPanel) && schoolInfoFirst(classRequests.state);
   const accountControls = renderAccountControls({
     busy: appState.providerBusy,
     googleLinked: hasGoogleProvider(appState.session.user),
@@ -365,6 +368,7 @@ export function render(focusMain = false) {
       classPicker +
       renderDataStatus({ error: appState.dataError, loading: appState.dataLoading }),
     content:
+      (panelFirst ? requestPanel : '') +
       (role === 'student' && page === 'chat'
         ? renderChat(chat.state, {
             activity: true,
@@ -441,7 +445,8 @@ export function render(focusMain = false) {
                           history: page === 'history' ? studentHistory.state : null,
                           fromHistory: studentHistory.cameFromCalendar(id),
                           helpRequests: helpRequestsAvailable() ? 'open' : 'closed',
-                        })) + requestPanel,
+                        })) +
+      (panelFirst ? '' : requestPanel),
     className,
     classNotice,
     leaveDialog: renderActivityLeaveDialog({
@@ -532,6 +537,19 @@ export function renderPreservingFocus({ keepResearchForm = true, keepControl = f
     !appState.mutationBusy
   )
     return;
+  // 내 학교 정보: a name or subject typed while correcting it keeps its Korean syllable. A session
+  // change (sign-out, another account or role) redraws at once.
+  if (
+    focused?.matches('#class-requests [data-request-field][data-composing="true"]') &&
+    ['student', 'teacher'].includes(appState.session.role) &&
+    classRequests.state.role === appState.session.role &&
+    classRequests.state.info?.editing &&
+    !classRequests.state.busy &&
+    !classRequests.state.info.busy
+  ) {
+    focused.dataset.renderDeferred = 'true';
+    return;
+  }
   // <student-reflection-composition> Stage 7: a late snapshot must not cut a Korean syllable in the
   // student's own "마음 돌아보기". The draft is kept as typed; the next render shows the rest.
   if (

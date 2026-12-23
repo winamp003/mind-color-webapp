@@ -3,6 +3,7 @@ import { initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
 import { studentConsentFixture } from '../fixtures/student-consent.js';
+import { schoolInfoDone } from '../fixtures/school-info.js';
 import { emptyConsent } from '../../src/consent-policy.js';
 
 test.use({ trace: 'off', video: 'off', screenshot: 'off' });
@@ -28,7 +29,7 @@ async function createStudent() {
     password: process.env.MIND_COLOR_TEST_PASSWORD,
   });
   await auth.setCustomUserClaims(uid, { role: 'student' });
-  await db.doc('users/' + uid).set({ displayName: '가상 학생' });
+  await db.doc('users/' + uid).set({ displayName: '가상 학생', ...schoolInfoDone() });
   return uid;
 }
 async function login(page, uid) {

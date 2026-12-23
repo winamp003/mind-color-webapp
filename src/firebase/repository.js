@@ -50,6 +50,8 @@ export function createFirebaseRepository({
   onChange = () => {},
   onError = () => {},
   onClassReady = () => {},
+  // Called once the account's own users document is read (가입·승인 개편 v2: 내 학교 정보).
+  onProfile = () => {},
   // Staff duties on: the student also reads homeroom comments on their own records.
   homeroomComments = false,
 }) {
@@ -1041,9 +1043,14 @@ export function createFirebaseRepository({
     if (stopped) throw Error('종료된 데이터 연결입니다.');
     const profileSnapshot = await getDocFromServer(doc(db, 'users', uid));
     if (stopped) return;
-    profile = profileSnapshot.exists()
-      ? { displayName: profileSnapshot.data().displayName || '' }
-      : { displayName: '' };
+    const data = profileSnapshot.exists() ? profileSnapshot.data() : {};
+    // schoolInfoYear: the school year whose school details the account confirmed (server-written,
+    // a hint for whether to ask again, never authority).
+    profile = {
+      displayName: data.displayName || '',
+      schoolInfoYear: Number.isInteger(data.schoolInfoYear) ? data.schoolInfoYear : null,
+    };
+    onProfile({ ...profile });
     if (role === 'admin') {
       notify();
       return;

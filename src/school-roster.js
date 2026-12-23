@@ -3,9 +3,12 @@
 // consent items (D1–D4). None of this is authority: roles stay Custom Claims, memberships stay
 // server-written, and these values are request data, roster data or admin-recorded consent only.
 import { consentTerm } from './consent-policy.js';
+import { hasSchoolClassTable, schoolClassByCode, composeStudentNumber } from './school-classes.js';
 
-// Sections offered in the teacher's class picker. Students type theirs in the 5-digit number.
+// Sections offered by the old teacher class picker (before the school class table, 2026-12-23).
 export const MAX_SECTIONS = 15;
+// Names: Korean or a foreign name in Latin letters, commas and brackets allowed (가입 개편 v2).
+export const NAME_MAX = 60;
 export const SCHOOL_GRADES = Object.freeze([1, 2, 3]);
 // High school 1·2·3학년 are stored as class grades 10·11·12 (src/class-grades.js, AGENTS.md §1).
 export const toClassGrade = grade => grade + 9;
@@ -35,6 +38,15 @@ export function parseStudentNumber(value) {
 }
 export const studentNumberLabel = item =>
   item ? item.grade + '학년 ' + item.section + '반 ' + item.number + '번' : '';
+// "1학년 신재생에너지과 1반 5번" from the school class table of that school year. Without a table,
+// or for a code the table does not have, the plain number label is used instead.
+export function studentClassLabel(item, ms = Date.now()) {
+  if (!item) return '';
+  const entry = schoolClassByCode(item.schoolYear || schoolYearOf(ms), item.grade, item.section);
+  return entry
+    ? item.grade + '학년 ' + entry.label + (item.number ? ' ' + item.number + '번' : '')
+    : studentNumberLabel(item);
+}
 export function entryYearRange(ms = Date.now()) {
   const year = schoolYearOf(ms);
   return { min: year - 4, max: year };
@@ -51,7 +63,9 @@ const clean = value =>
   typeof value === 'string' ? value.normalize('NFC').replace(/\s+/g, ' ').trim() : '';
 export function normalizeName(value) {
   const text = clean(value);
-  return text.length >= 1 && text.length <= 20 && /^[\p{L}\p{M}][\p{L}\p{M} ·.'-]*$/u.test(text)
+  return text.length >= 1 &&
+    text.length <= NAME_MAX &&
+    /^[\p{L}\p{M}][\p{L}\p{M} ·.,'()-]*$/u.test(text)
     ? text
     : null;
 }
@@ -74,56 +88,108 @@ const plain = (value, keys) =>
   !Array.isArray(value) &&
   Object.keys(value).every(key => keys.includes(key));
 
-export function studentProfile(input, ms = Date.now()) {
-  if (!plain(input, ['entryYear', 'studentNumber', 'name'])) return null;
-  const parsed = parseStudentNumber(input.studentNumber),
+// A class code must exist in the school class table of that school year. Without a table there
+// is no class to choose (never an earlier year's table).
+const tableSlot = (slot, year) =>
+  Boolean(slot) &&
+  hasSchoolClassTable(year) &&
+  Boolean(schoolClassByCode(year, slot.grade, slot.section));
+const whole = value =>
+  typeof value === 'string' && /^\d{1,2}$/.test(value) ? Number(value) : value;
+
+// Students send 학년, 학급 코드 (section: the class picked from the table) and 출석번호 with their
+// name. The server derives the student number and the entry year (학년도 − 학년 + 1); only an
+// administrator may set another entry year (repeaters, transfers: options.admin). An older tab may
+// still send {entryYear, studentNumber, name}: its entry year is ignored and derived the same way.
+export function studentProfile(input, ms = Date.now(), options = {}) {
+  const year = schoolYearOf(ms);
+  let slot, name, entryYear;
+  if (plain(input, ['entryYear', 'studentNumber', 'name']) && 'studentNumber' in input) {
+    slot = parseStudentNumber(input.studentNumber);
     name = normalizeName(input.name);
-  if (!parsed || !name || !validEntryYear(input.entryYear, ms)) return null;
+  } else {
+    const keys = ['grade', 'section', 'number', 'name', ...(options.admin ? ['entryYear'] : [])];
+    if (!plain(input, keys)) return null;
+    const number = whole(input.number);
+    slot =
+      grade(input.grade) && sectionNumber(input.section) && sectionNumber(number)
+        ? { grade: input.grade, section: sectionNumber(input.section), number }
+        : null;
+    name = normalizeName(input.name);
+    if (options.admin && input.entryYear !== undefined) entryYear = input.entryYear;
+  }
+  if (!slot || !name || !tableSlot(slot, year)) return null;
+  const derived = year - slot.grade + 1;
+  if (entryYear === undefined) entryYear = derived;
+  if (!validEntryYear(entryYear, ms)) return null;
   return {
-    entryYear: input.entryYear,
-    studentNumber: String(input.studentNumber),
-    ...parsed,
+    schoolYear: year,
+    entryYear,
+    ...(entryYear !== derived ? { entryYearEdited: true } : {}),
+    studentNumber: composeStudentNumber(slot.grade, slot.section, slot.number),
+    grade: slot.grade,
+    section: slot.section,
+    number: slot.number,
     name,
   };
 }
-const classSlot = item =>
-  plain(item, ['grade', 'section']) && grade(item.grade) && sectionNumber(item.section)
-    ? { grade: item.grade, section: sectionNumber(item.section) }
-    : null;
-export function teacherProfile(input) {
-  if (!plain(input, ['name', 'homeroom', 'subject'])) return null;
+const classSlot = (item, year) => {
+  if (!plain(item, ['grade', 'section']) || !grade(item.grade) || !sectionNumber(item.section))
+    return null;
+  const slot = { grade: item.grade, section: sectionNumber(item.section) };
+  return tableSlot(slot, year) ? slot : null;
+};
+const slotOrder = (a, b) => a.grade - b.grade || a.section - b.section;
+const subjectKey = name => name.toLocaleLowerCase('ko-KR').replace(/\s+/g, '');
+// One subject: a name and its own classes (1–30, no repeats). Subjects never share a class list.
+function subjectEntry(input, year) {
+  if (!plain(input, ['name', 'classes']) || !Array.isArray(input.classes)) return null;
+  const title = normalizeSubject(input.name),
+    classes = input.classes.map(item => classSlot(item, year));
+  const keys = new Set(classes.map(item => item && item.grade * 100 + item.section));
+  if (
+    !title ||
+    !classes.length ||
+    classes.length > MAX_SUBJECT_CLASSES ||
+    classes.some(item => !item) ||
+    keys.size !== classes.length
+  )
+    return null;
+  return { name: title, classes: classes.sort(slotOrder) };
+}
+// Teachers: 담임교사 picks one homeroom class (homeroom), 비담임교사 sends null. Both may add up to
+// MAX_SUBJECTS subjects, each with its own classes; none at all ("수업 학급 없음") is an empty list,
+// never an empty subject. An older tab's single `subject` is read as a list of one.
+export function teacherProfile(input, ms = Date.now()) {
+  const legacy = plain(input, ['name', 'homeroom', 'subject']) && !('subjects' in (input || {}));
+  if (!legacy && !plain(input, ['name', 'homeroom', 'subjects'])) return null;
+  const year = schoolYearOf(ms);
   const name = normalizeName(input.name);
   if (!name) return null;
-  let homeroom = null,
-    subject = null;
+  let homeroom = null;
   if (input.homeroom !== undefined && input.homeroom !== null) {
-    homeroom = classSlot(input.homeroom);
+    homeroom = classSlot(input.homeroom, year);
     if (!homeroom) return null;
   }
-  if (input.subject !== undefined && input.subject !== null) {
-    if (!plain(input.subject, ['name', 'classes']) || !Array.isArray(input.subject.classes))
-      return null;
-    const title = normalizeSubject(input.subject.name),
-      classes = input.subject.classes.map(classSlot);
-    const keys = new Set(classes.map(item => item && item.grade * 100 + item.section));
-    if (
-      !title ||
-      !classes.length ||
-      classes.length > MAX_SUBJECT_CLASSES ||
-      classes.some(item => !item) ||
-      keys.size !== classes.length
-    )
-      return null;
-    subject = {
-      name: title,
-      classes: classes.sort((a, b) => a.grade - b.grade || a.section - b.section),
-    };
-  }
-  return { name, homeroom, subject };
+  const list = legacy
+    ? input.subject === undefined || input.subject === null
+      ? []
+      : [input.subject]
+    : input.subjects === undefined
+      ? []
+      : input.subjects;
+  if (!Array.isArray(list) || list.length > MAX_SUBJECTS) return null;
+  const subjects = list.map(item => subjectEntry(item, year));
+  if (subjects.some(item => !item)) return null;
+  if (new Set(subjects.map(item => subjectKey(item.name))).size !== subjects.length) return null;
+  return { schoolYear: year, name, homeroom, subjects };
 }
-export function requestProfile(kind, input, ms = Date.now()) {
-  if (kind === 'student-role') return studentProfile(input, ms);
-  if (kind === 'teacher-role') return teacherProfile(input);
+// A stored teacher profile from before 2026-12-23 kept one `subject`; read both shapes the same.
+export const teacherSubjects = profile =>
+  Array.isArray(profile?.subjects) ? profile.subjects : profile?.subject ? [profile.subject] : [];
+export function requestProfile(kind, input, ms = Date.now(), options = {}) {
+  if (kind === 'student-role') return studentProfile(input, ms, options);
+  if (kind === 'teacher-role') return teacherProfile(input, ms);
   return null;
 }
 export const profileKind = profile =>
@@ -138,35 +204,62 @@ export function sectionKey(value) {
     .replace(/반$/, '');
   return /^\d{1,3}$/.test(text) ? String(Number(text)) : text.toLocaleLowerCase('ko-KR');
 }
+// A class document fits a slot when it is active, has the same class grade (1·2·3 → 10·11·12)
+// and the same class code as its section ("08", "8", "8반" all read as 8).
+export const classFits = (item, slot) =>
+  Boolean(item && slot) &&
+  (item.status ?? 'active') === 'active' &&
+  item.grade === toClassGrade(slot.grade) &&
+  sectionKey(item.section) === String(slot.section);
+// Suggest a class only when exactly one active class of this school year fits and the code is in
+// that year's school class table. A fitting class without a year is not suggested: the
+// administrator confirms the connection (status 'confirm' with its candidates).
+//   matched · ambiguous · confirm · missing · no-table (this school year has no class table)
 export function findClass(classes, slot, ms = Date.now()) {
   if (!slot) return { classId: '', status: 'missing' };
   const year = schoolYearOf(ms);
-  const matches = (classes || []).filter(
-    item =>
-      (item.status ?? 'active') === 'active' &&
-      item.grade === toClassGrade(slot.grade) &&
-      sectionKey(item.section) === String(slot.section) &&
-      (!item.year || item.year === year),
-  );
-  return matches.length === 1
-    ? { classId: matches[0].id, status: 'matched' }
-    : { classId: '', status: matches.length ? 'ambiguous' : 'missing' };
+  if (!hasSchoolClassTable(year)) return { classId: '', status: 'no-table' };
+  if (!schoolClassByCode(year, slot.grade, slot.section)) return { classId: '', status: 'missing' };
+  const fits = (classes || []).filter(item => classFits(item, slot));
+  const exact = fits.filter(item => item.year === year);
+  if (exact.length === 1) return { classId: exact[0].id, status: 'matched' };
+  if (exact.length > 1) return { classId: '', status: 'ambiguous' };
+  const loose = fits.filter(item => !item.year);
+  return loose.length
+    ? { classId: '', status: 'confirm', candidates: loose.map(item => item.id) }
+    : { classId: '', status: 'missing' };
 }
+// A request made in an earlier school year names last year's grade: the administrator re-checks.
+const staleYear = (profile, ms) =>
+  Boolean(profile?.schoolYear) && profile.schoolYear !== schoolYearOf(ms);
 export function suggestPlacement(kind, profile, classes, ms = Date.now()) {
   if (!profile) return null;
   if (kind === 'student-role')
     return {
       ...findClass(classes, profile, ms),
-      warning: entryYearMismatch(profile, ms) ? 'entry-year' : '',
+      warning: staleYear(profile, ms)
+        ? 'school-year'
+        : entryYearMismatch(profile, ms)
+          ? 'entry-year'
+          : '',
     };
   const homeroom = profile.homeroom
     ? findClass(classes, profile.homeroom, ms)
     : { classId: '', status: 'none' };
-  const subject = (profile.subject?.classes || []).map(slot => findClass(classes, slot, ms));
+  const subjects = teacherSubjects(profile).map(subject => {
+    const found = subject.classes.map(slot => findClass(classes, slot, ms));
+    return {
+      name: subject.name,
+      classIds: found.filter(item => item.classId).map(item => item.classId),
+      missing: found.filter(item => !item.classId).length,
+    };
+  });
   return {
     ...homeroom,
-    subjectClassIds: subject.filter(item => item.classId).map(item => item.classId),
-    subjectMissing: subject.filter(item => !item.classId).length,
+    subjects,
+    subjectClassIds: [...new Set(subjects.flatMap(item => item.classIds))],
+    subjectMissing: subjects.reduce((sum, item) => sum + item.missing, 0),
+    warning: staleYear(profile, ms) ? 'school-year' : '',
   };
 }
 
@@ -292,3 +385,7 @@ export function windowMonths(scope, ms = Date.now()) {
   const last = scope.to.slice(0, 7);
   return { first: scope.from.slice(0, 7), last: last < now ? last : now };
 }
+
+// Appended for the request server (가입·승인 개편 v2, 1단계): the same subject name test the
+// teacher profile uses (case and spaces ignored), so an approval matches its subjects by name.
+export { subjectKey };

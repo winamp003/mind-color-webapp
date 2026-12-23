@@ -18,6 +18,8 @@ import { createExcellenceDemo } from './demo-excellence.js';
 import { createHomeroomDemo } from './demo-homeroom.js';
 import { EMOTIONS } from './data.js';
 import {
+  classFits,
+  findClass,
   kstDateKey,
   monthRange,
   clampRange,
@@ -126,7 +128,7 @@ function seed(now = Date.now()) {
       email: 'new-student-1@example.test',
       profile: requestProfile(
         'student-role',
-        { entryYear: year, studentNumber: '10203', name: '가상 신입생 가' },
+        { grade: 1, section: 2, number: 3, name: '가상 신입생 가' },
         now,
       ),
     },
@@ -137,7 +139,7 @@ function seed(now = Date.now()) {
       email: 'new-student-2@example.test',
       profile: requestProfile(
         'student-role',
-        { entryYear: year - 1, studentNumber: '20311', name: '가상 전학생 나' },
+        { grade: 2, section: 3, number: 11, name: '가상 전학생 나' },
         now,
       ),
     },
@@ -148,7 +150,7 @@ function seed(now = Date.now()) {
       email: 'new-student-3@example.test',
       profile: requestProfile(
         'student-role',
-        { entryYear: year - 2, studentNumber: '30907', name: '가상 학생 다' },
+        { grade: 3, section: 9, number: 7, name: '가상 학생 다' },
         now,
       ),
     },
@@ -157,23 +159,51 @@ function seed(now = Date.now()) {
       kind: 'teacher-role',
       uid: 'demo-new-4',
       email: 'new-teacher@example.test',
-      profile: requestProfile('teacher-role', {
-        name: '가상 새 선생님',
-        homeroom: { grade: 3, section: 1 },
-        subject: {
-          name: '전기전자',
-          classes: [
-            { grade: 1, section: 2 },
-            { grade: 2, section: 3 },
+      profile: requestProfile(
+        'teacher-role',
+        {
+          name: '가상 새 선생님',
+          homeroom: { grade: 3, section: 1 },
+          subjects: [
+            {
+              name: '전기전자',
+              classes: [
+                { grade: 1, section: 2 },
+                { grade: 2, section: 3 },
+              ],
+            },
+            { name: '신재생에너지', classes: [{ grade: 3, section: 7 }] },
           ],
         },
-      }),
+        now,
+      ),
+    },
+    // 학교 정보 변경 요청 from an approved student of 가상 2학년 3반 (the name only).
+    {
+      id: '66666666-6666-4666-8666-666666666666',
+      kind: 'profile-update',
+      uid: 'demo-class-2-s2',
+      email: 'student-b2@example.test',
+      currentRole: 'student',
+      currentClasses: [
+        { id: classes[1].id, name: classes[1].name, year, grade: classes[1].grade, section: '3' },
+      ],
+      before: requestProfile(
+        'student-role',
+        { grade: 2, section: 3, number: 2, name: '가상 학생 나리' },
+        now,
+      ),
+      profile: requestProfile(
+        'student-role',
+        { grade: 2, section: 3, number: 2, name: '가상 학생 나래' },
+        now,
+      ),
     },
   ].map(row => ({
-    ...row,
-    status: 'pending',
     currentRole: 'pending',
     currentClasses: [],
+    ...row,
+    status: 'pending',
     fromClass: null,
     toClass: null,
     createdAt: now - day,
@@ -500,17 +530,101 @@ export function createStaffDemo({ role, onChange = () => {}, notify = () => {}, 
       requester: { uid: row.uid, displayName: '', email: row.email },
       actorUid: row.actorUid || '',
     });
-    const plan = (row, extras) => ({
-      role: row.kind.split('-')[0],
-      classroom: extras?.classId ? publicRoom(room(extras.classId)) : null,
-      subjects: extras?.subjectClassIds?.length
-        ? {
-            subject: extras.profile?.subject?.name,
-            classes: extras.subjectClassIds.map(id => publicRoom(room(id))),
-          }
-        : null,
-      profile: extras?.profile ? requestProfile(row.kind, extras.profile, now()) : null,
-    });
+    // The server's checks for a reviewed request (server/class-requests-core.mjs), in short.
+    const fail = (code, status = 409) => {
+      throw Object.assign(Error(code), { code, status });
+    };
+    const takenBy = classId => data.teachers.some(item => item.homeroom.includes(classId));
+    const plan = (row, extras, { bulk = false } = {}) => {
+      if (!row.profile) return { role: row.kind.split('-')[0], classroom: null, profile: null };
+      if (!extras?.profile || extras.subjectClassIds !== undefined) fail('REFRESH_REQUIRED');
+      if (row.kind === 'profile-update') {
+        if (['classId', 'classConfirmed', 'subjects'].some(key => extras[key] !== undefined))
+          fail('INVALID_REQUEST', 400);
+        const role = row.currentRole;
+        const profile = requestProfile(role + '-role', extras.profile, now(), { admin: true });
+        if (!profile) fail('INVALID_REQUEST', 400);
+        const assigned = (row.currentClasses || []).map(item => room(item.id)).filter(Boolean);
+        if (
+          role === 'student' &&
+          assigned.length &&
+          !assigned.some(item => classFits(item, profile))
+        )
+          fail('CLASS_MOVE_LATER');
+        const before = row.before || {};
+        const fields =
+          role === 'student'
+            ? ['name', 'studentNumber', 'grade', 'section', 'number', 'entryYear']
+            : ['name'];
+        return {
+          role,
+          profile,
+          changes: fields
+            .filter(field => (before[field] ?? null) !== (profile[field] ?? null))
+            .map(field => ({
+              field,
+              before: before[field] ?? null,
+              after: profile[field] ?? null,
+            })),
+          notApplied:
+            role === 'student'
+              ? assigned.length
+                ? []
+                : ['class']
+              : [
+                  ...(profile.homeroom ? ['homeroom'] : []),
+                  ...(profile.subjects.length ? ['subjects'] : []),
+                ],
+        };
+      }
+      const role = row.kind.split('-')[0];
+      const profile = requestProfile(row.kind, extras.profile, now(), { admin: true });
+      if (!profile) fail('INVALID_REQUEST', 400);
+      const slot = role === 'student' ? profile : profile.homeroom;
+      let classroom = null;
+      let connection;
+      if (slot) {
+        if (!extras.classId) fail('CLASS_REQUIRED');
+        classroom = room(extras.classId);
+        if (!classroom || classroom.status !== 'active') fail('CLASS_NOT_FOUND', 404);
+        const found = findClass(data.classes, slot, now());
+        if (found.status === 'matched') {
+          if (found.classId !== classroom.id) fail('CLASS_MISMATCH');
+          connection = 'matched';
+        } else if (extras.classConfirmed !== true || !classFits(classroom, slot))
+          fail(bulk ? 'CLASS_REQUIRED' : 'CLASS_MISMATCH');
+        else connection = 'confirmed';
+      } else if (extras.classId || extras.classConfirmed) fail('CLASS_MISMATCH');
+      let subjects = null;
+      if (role === 'teacher') {
+        const wanted =
+          extras.subjects ?? profile.subjects.map(item => ({ name: item.name, classIds: [] }));
+        const names = list =>
+          list
+            .map(item => item.name)
+            .sort()
+            .join('|');
+        if (names(wanted) !== names(profile.subjects)) fail('INVALID_REQUEST', 400);
+        subjects = profile.subjects
+          .map(subject => ({
+            name: subject.name,
+            classes: wanted
+              .find(item => item.name === subject.name)
+              .classIds.map(id => room(id))
+              .filter(Boolean)
+              .map(publicRoom),
+          }))
+          .filter(item => item.classes.length);
+      }
+      return {
+        role,
+        classroom: classroom && publicRoom(classroom),
+        ...(connection ? { connection } : {}),
+        ...(role === 'teacher' && classroom ? { homeroomTaken: takenBy(classroom.id) } : {}),
+        subjects: subjects?.length ? subjects : null,
+        profile,
+      };
+    };
     if (body.action === 'list')
       return {
         role: 'admin',
@@ -538,23 +652,57 @@ export function createStaffDemo({ role, onChange = () => {}, notify = () => {}, 
         items: body.items.map(item => {
           const target = data.requests.find(entry => entry.id === item.id);
           if (target?.status !== 'pending') return { id: item.id, code: 'REQUEST_CLOSED' };
-          return { id: item.id, review: review(), plan: plan(target, item) };
+          try {
+            return { id: item.id, review: review(), plan: plan(target, item, { bulk: true }) };
+          } catch (error) {
+            if (!error.code) throw error;
+            return { id: item.id, code: error.code };
+          }
         }),
       };
     if (!row || row.status !== 'pending') return reply({ code: 'REQUEST_CLOSED' }, 409);
-    if (body.action === 'preview')
-      return { request: view(row), review: review(), plan: plan(row, body) };
-    if (body.action === 'reject' || body.action === 'approve') {
-      const extras = plan(row, body);
+    if (body.action === 'reject') {
       Object.assign(row, {
-        status: body.action === 'approve' ? 'approved' : 'rejected',
+        status: 'rejected',
+        reason: body.reason,
+        decidedAt: now(),
+        actorUid: 'demo-admin',
+      });
+      return { ok: true };
+    }
+    let extras;
+    try {
+      if (body.action === 'preview' || body.action === 'approve') extras = plan(row, body);
+    } catch (error) {
+      if (!error.code) throw error;
+      return reply({ code: error.code }, error.status);
+    }
+    if (body.action === 'preview') return { request: view(row), review: review(), plan: extras };
+    if (body.action === 'approve') {
+      Object.assign(row, {
+        status: 'approved',
         reason: body.reason,
         decidedAt: now(),
         actorUid: 'demo-admin',
         ...(extras.profile ? { profile: extras.profile } : {}),
       });
-      if (body.action === 'reject') return { ok: true };
       const followUps = { roster: 'done' };
+      if (row.kind === 'profile-update') {
+        // Only the roster changes: the name (and 학번 within the same class) in the class list.
+        for (const list of Object.values(data.students))
+          for (const item of list)
+            if (item.uid === row.uid) {
+              item.name = extras.profile.name;
+              if (extras.profile.number) item.number = extras.profile.number;
+            }
+        log({
+          type: 'approval',
+          actorUid: 'demo-admin',
+          targetUid: row.uid,
+          summary: { kind: row.kind, followUps },
+        });
+        return { ok: true, followUps };
+      }
       if (extras.classroom) {
         followUps.classroom = 'done';
         if (row.kind === 'student-role')
@@ -605,6 +753,7 @@ export function createStaffDemo({ role, onChange = () => {}, notify = () => {}, 
   const classRequests = createClassRequestsController({
     getToken: async () => 'demo',
     send: fake(requests),
+    now,
     onChange: (action, id) => {
       onChange();
       focusRequestResult(action, id);

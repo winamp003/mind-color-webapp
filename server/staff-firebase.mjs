@@ -129,7 +129,7 @@ export function assignmentView(data) {
   };
 }
 export const rosterName = (roster, fallback = '') =>
-  String(roster?.name || fallback || '이름 미등록').slice(0, 40);
+  String(roster?.name || fallback || '이름 미등록').slice(0, 60);
 const millisOf = value => {
   const ms = value?.toMillis?.() ?? (value instanceof Date ? value.getTime() : null);
   return Number.isSafeInteger(ms) ? ms : null;

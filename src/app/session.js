@@ -24,6 +24,7 @@ import { observeAccountSession } from '../firebase/account-session.js';
 import { dateKey } from '../data.js';
 import { studentConsentAccount } from '../firebase/student-consent.js';
 import { createFirebaseRepository } from '../firebase/repository.js';
+import { schoolYearOf } from '../school-roster.js';
 import {
   resetPhotoAnalysis,
   discardPhotoLoad,
@@ -191,6 +192,15 @@ async function acceptSession(next) {
     getConsent: () => aiConsent.state,
     // Homeroom comments on private records exist only where the staff duties are on.
     homeroomComments: staffDutiesAvailable(),
+    // 내 학교 정보: an account whose users document already marks this school year as confirmed
+    // is not asked again, so it makes no request at sign-in; any other approved student or teacher
+    // loads this year's check from the server. Administrators have no such check.
+    onProfile: profile => {
+      if (version !== appState.sessionVersion || !classManagementAvailable()) return;
+      if (profile.schoolInfoYear === schoolYearOf())
+        classRequests.markInfoConfirmed(profile.schoolInfoYear);
+      else void classRequests.loadInfo();
+    },
     onChange: () => {
       if (
         version !== appState.sessionVersion ||

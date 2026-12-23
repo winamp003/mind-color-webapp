@@ -28,8 +28,10 @@ const app = initializeApp({ projectId }, 'first-login-approval-e2e'),
   db = getFirestore(app);
 const year = schoolYearOf();
 const email = uid => uid + '@example.test';
-// 고등학교 2학년 3반 of this school year: the class a student number 203xx is matched to.
+// 고등학교 2학년 3반 of this school year: the class 2학년 03 (미래자동차과 1반 in the 2026 school
+// class table, student numbers 203xx) is matched to.
 const room = { name: '가상 2학년 3반', grade: 11, section: '3' };
+const tableRoom = '2학년 미래자동차과 1반';
 const roomLabel = '고등학교 2학년 · ' + room.name;
 let prefix, admin, classId, users;
 
@@ -154,7 +156,7 @@ async function applyByApi(browser, uid, profile) {
   try {
     await loginToRequests(page, uid, 768);
     await expect(page.locator('#class-requests .first-login')).toBeVisible();
-    const kind = 'studentNumber' in profile ? 'student-role' : 'teacher-role';
+    const kind = 'grade' in profile ? 'student-role' : 'teacher-role';
     expect(await api(page, { action: 'submit', kind, profile })).toMatchObject({
       status: 200,
       ok: true,
@@ -208,51 +210,55 @@ test('a student fills the first-login form and the administrator approves it in 
   await expect(form).toBeVisible();
   await expect(form.locator('#first-login-title')).toHaveText('처음 오셨네요');
   const preview = page.locator('#first-login-number-preview');
-  await expect(preview).toHaveText('예: 20312 → 2학년 3반 12번');
+  await expect(preview).toHaveText('학년과 학과·반을 고르고 출석번호를 적으면 학번이 만들어져요.');
   await expect(preview).toHaveAttribute('aria-live', 'polite');
+  // No entry year is asked: the server derives it from 학년.
+  await expect(page.locator('#first-login-entryYear')).toHaveCount(0);
   const send = page.locator('[data-request-action="submit"][data-kind="student-role"]');
-  await expect(send).toHaveText('학생 이용 신청');
+  await expect(send).toHaveText('승인 요청');
 
   // An empty form is not sent: the first wrong field takes the focus and the note explains it.
+  await send.press('Enter');
+  const grade = page.locator('#first-login-grade');
+  await expect(page.locator('#first-login-error')).toHaveText('학년을 골라 주세요.');
+  await expect(grade).toBeFocused();
+  await expect(grade).toHaveAttribute('aria-invalid', 'true');
+  await expect(grade).toHaveAttribute('aria-describedby', 'first-login-error');
+  expect((await db.collection('classRequests').where('uid', '==', student).get()).empty).toBe(true);
+
+  // 학년 → 학과·반 from this school year's class table (2학년 has 13 classes).
+  const section = page.locator('#first-login-section');
+  await expect(section).toBeDisabled();
+  await grade.selectOption('2');
+  await expect(section).toBeEnabled();
+  await expect(section.locator('option')).toHaveCount(14);
+  await section.selectOption('3');
+  await expect(preview).toHaveText(tableRoom + ' · 출석번호를 적어 주세요.');
+
+  // The student number is read back on its own line while typing; the field keeps its focus.
+  const number = page.locator('#first-login-number');
+  await number.focus();
+  await page.keyboard.type('1');
+  await expect(preview).toHaveText('학번 20301 · ' + tableRoom + ' 1번');
+  await page.keyboard.type('2');
+  await expect(preview).toHaveText('학번 20312 · ' + tableRoom + ' 12번');
+  await expect(preview).toHaveAttribute('data-state', 'ok');
+  await expect(number).toBeFocused();
+
   await send.press('Enter');
   const name = page.locator('#first-login-name');
   await expect(page.locator('#first-login-error')).toHaveText('이름을 적어 주세요.');
   await expect(name).toBeFocused();
   await expect(name).toHaveAttribute('aria-invalid', 'true');
-  await expect(name).toHaveAttribute('aria-describedby', 'first-login-error');
-  expect((await db.collection('classRequests').where('uid', '==', student).get()).empty).toBe(true);
   await composeKorean(page, name, '김하늘');
-
-  // The student number is read back on its own line while typing; the field keeps its focus.
-  const number = page.locator('#first-login-studentNumber');
-  await number.focus();
-  await page.keyboard.type('203');
-  await expect(preview).toHaveText('학번 다섯 자리를 적어 주세요.');
-  await expect(preview).toHaveAttribute('data-state', 'pending');
-  await page.keyboard.type('12');
-  await expect(preview).toHaveText('2학년 3반 12번');
-  await expect(preview).toHaveAttribute('data-state', 'ok');
-  await expect(number).toBeFocused();
-
-  await send.press('Enter');
-  await expect(page.locator('#first-login-error')).toHaveText('입학년도를 골라 주세요.');
-  await expect(page.locator('#first-login-entryYear')).toBeFocused();
-  // An entry year that does not match the grade only warns (repeaters, transfers).
-  await page.locator('#first-login-entryYear').selectOption(String(year));
-  await expect(preview).toHaveText(
-    '2학년 3반 12번 · 입학년도로 보면 1학년이에요. 맞다면 그대로 신청해도 돼요.',
-  );
-  await expect(preview).toHaveAttribute('data-state', 'warn');
-  await page.locator('#first-login-entryYear').selectOption(String(year - 1));
-  await expect(preview).toHaveText('2학년 3반 12번');
-  await expect(preview).toHaveAttribute('data-state', 'ok');
+  await expect(preview).toHaveText('학번 20312 · ' + tableRoom + ' 12번');
   await expect(name).toHaveValue('김하늘');
   await fits(page);
   await send.press('Enter');
   const pending = page.locator('article[data-status="pending"][data-kind="student-role"]');
   await expect(button(pending, 'cancel')).toBeEnabled();
   await expect(pending.locator('.request-profile')).toHaveText(
-    '보낸 내용 · 김하늘 · 2학년 3반 12번 · ' + (year - 1) + '년 입학',
+    '보낸 내용 · 김하늘 · 학번 20312 · ' + tableRoom + ' 12번',
   );
   await shown(page.locator('#class-request-message'));
   await fits(page);
@@ -260,6 +266,7 @@ test('a student fills the first-login form and the administrator approves it in 
   const stored = (await db.doc('classRequests/' + id).get()).data();
   expect(stored).toMatchObject({ uid: student, kind: 'student-role', status: 'pending' });
   expect(stored.profile).toEqual({
+    schoolYear: year,
     entryYear: year - 1,
     studentNumber: '20312',
     grade: 2,
@@ -278,13 +285,19 @@ test('a student fills the first-login form and the administrator approves it in 
     await refresh(manager);
     const row = card(manager, id);
     await expect(row.locator('.request-profile')).toHaveText(
-      '김하늘 · 2학년 3반 12번 · ' + (year - 1) + '년 입학',
+      '김하늘 · 학번 20312 · ' + tableRoom + ' 12번',
     );
+    await expect(row.locator('#request-label-' + id)).toHaveText(
+      '학번 20312 · ' + tableRoom + ' 12번',
+    );
+    await expect(row).toContainText('입학년도 ' + (year - 1));
     await expect(row).toContainText(email(student));
     // The matching class of this school year is chosen for the administrator, marked 추천.
     await expect(row.locator('#request-class-' + id)).toHaveValue(classId);
     await expect(row.locator('#request-class-' + id + ' option:checked')).toContainText('(추천)');
-    await expect(row).toContainText('입력한 학번(학년·반)과 맞는 학급을 골라 두었어요.');
+    await expect(row).toContainText('학번의 학년·학과·반과 맞는 올해 학급을 골라 두었어요.');
+    // The one exact match needs no extra confirmation.
+    await expect(row.locator('#request-confirm-' + id)).toHaveCount(0);
     await expect(row).not.toContainText('입학년도와 학년이 맞지 않아요.');
     await expect(row.locator('.request-paper')).toHaveText(
       '종이 동의서 · ' + kstDateKey() + ' 받음 · 담임 열람',
@@ -306,6 +319,7 @@ test('a student fills the first-login form and the administrator approves it in 
     await expect(opened).toContainText('승인 대기');
     await expect(opened).toContainText('승인 후');
     await expect(opened).toContainText('학생 · ' + year + '학년도 · ' + roomLabel);
+    await expect(opened).toContainText('학번 20312 · ' + tableRoom);
     await expect(opened).toContainText('함께 처리돼요 · 이름·학번 저장 / 학급 배정');
     await manager.keyboard.press('Tab');
     await expect(manager.locator('#request-reason-' + id)).toBeFocused();
@@ -358,7 +372,7 @@ test('a student fills the first-login form and the administrator approves it in 
   await fits(page);
 });
 
-test('the administrator corrects a name and approves two students at once', async ({
+test('the administrator corrects a name and a class and approves two students at once', async ({
   page,
   browser,
 }) => {
@@ -367,20 +381,22 @@ test('the administrator corrects a name and approves two students at once', asyn
   const unmatched = await applicant('bulk-unmatched', '가상 학생 둘');
   const teacher = await applicant('bulk-teacher', '가상 선생님');
   const first = await applyByApi(browser, matched, {
-    entryYear: year - 1,
-    studentNumber: '20301',
+    grade: 2,
+    section: 3,
+    number: 1,
     name: '가상 학생 하나',
   });
-  // 2학년 4반 has no class: the student is approved without a class.
+  // 2학년 04 (스마트자동화과 1반) has no class document: the student cannot be approved yet.
   const second = await applyByApi(browser, unmatched, {
-    entryYear: year - 1,
-    studentNumber: '20415',
+    grade: 2,
+    section: 4,
+    number: 15,
     name: '가상 학생 셋',
   });
   const teacherRequest = await applyByApi(browser, teacher, {
     name: '가상 선생님',
     homeroom: null,
-    subject: { name: '전기전자', classes: [{ grade: 2, section: 3 }] },
+    subjects: [{ name: '전기전자', classes: [{ grade: 2, section: 3 }] }],
   });
 
   await loginToRequests(page, admin, 360);
@@ -390,12 +406,20 @@ test('the administrator corrects a name and approves two students at once', asyn
   // Teacher signups are never approved in bulk; their subject classes are suggested instead.
   await expect(page.locator('#request-select-' + teacherRequest)).toHaveCount(0);
   await expect(
-    card(page, teacherRequest).locator('#request-subject-' + teacherRequest + '-' + classId),
+    card(page, teacherRequest).locator('#request-subject-' + teacherRequest + '-0-' + classId),
   ).toBeChecked();
-  await expect(card(page, second)).toContainText('입력한 학년·반과 맞는 학급이 없어요.');
+  await expect(card(page, teacherRequest)).toContainText('비담임교사로 신청했어요.');
+  // No class for 2학년 04: no class to pick, no bulk selection, one by one after a fix.
+  await expect(card(page, second)).toContainText(
+    '맞는 학급이 아직 없어요. 학급 메뉴의 학급 확인에서 먼저 만들어 주세요.',
+  );
   await expect(page.locator('#request-class-' + second)).toHaveValue('');
+  await expect(page.locator('#request-select-' + second)).toHaveCount(0);
+  await expect(card(page, second).locator('.request-select-blocked')).toHaveText(
+    '학급 확인 필요 · 한 명씩 확인하고 승인해 주세요',
+  );
 
-  // 입력 내용 고치기: the corrected name goes with the preview and the approval.
+  // 입력 내용 고치기: the corrected name and 학과·반 go with the preview and the approval.
   const edit = page.locator('#request-edit-' + second);
   await expect(edit).toHaveText('입력 내용 고치기');
   await edit.press('Enter');
@@ -404,6 +428,12 @@ test('the administrator corrects a name and approves two students at once', asyn
   await expect(corrected).toBeFocused();
   await corrected.fill('');
   await composeKorean(page, corrected, '가상 학생 둘');
+  await page.locator('#request-edit-section-' + second).selectOption('3');
+  // The corrected 학과·반 is matched to the class of this school year.
+  await expect(page.locator('#request-label-' + second)).toHaveText(
+    '학번 20315 · ' + tableRoom + ' 15번',
+  );
+  await expect(page.locator('#request-class-' + second)).toHaveValue(classId);
 
   // Keyboard only: tick both students, preview them together, then confirm.
   for (const id of [first, second]) {
@@ -421,9 +451,23 @@ test('the administrator corrects a name and approves two students at once', asyn
   await shown(bulk);
   await expect(bulk.locator('li[data-state="ready"]')).toHaveCount(2);
   await expect(bulk).toContainText(
-    '가상 학생 하나 · 2학년 3반 1번 · ' + year + '학년도 · ' + roomLabel + ' 배정',
+    '가상 학생 하나 · 학번 20301 · ' +
+      tableRoom +
+      ' 1번 · ' +
+      year +
+      '학년도 · ' +
+      roomLabel +
+      ' 배정',
   );
-  await expect(bulk).toContainText('가상 학생 둘 · 2학년 4반 15번 · 학급 없이 승인');
+  await expect(bulk).toContainText(
+    '가상 학생 둘 · 학번 20315 · ' +
+      tableRoom +
+      ' 15번 · ' +
+      year +
+      '학년도 · ' +
+      roomLabel +
+      ' 배정',
+  );
   await expect(bulk).not.toContainText('가상 학생 셋');
   await expect(bulk).not.toContainText('가상 선생님');
   await fits(page);
@@ -445,9 +489,15 @@ test('the administrator corrects a name and approves two students at once', asyn
     });
   expect((await auth.getUser(teacher)).customClaims).toEqual({ fixturePermission: true });
   await expectStudentIn(matched, classId);
-  expect((await db.collection('users/' + unmatched + '/enrollments').get()).empty).toBe(true);
+  await expectStudentIn(unmatched, classId);
   await expectRoster(matched, { name: '가상 학생 하나', grade: 2, section: 3, number: 1 });
-  await expectRoster(unmatched, { name: '가상 학생 둘', grade: 2, section: 4, number: 15 });
+  await expectRoster(unmatched, {
+    name: '가상 학생 둘',
+    studentNumber: '20315',
+    grade: 2,
+    section: 3,
+    number: 15,
+  });
   for (const id of [first, second])
     expect((await db.doc('classRequests/' + id).get()).data()).toMatchObject({
       status: 'approved',
@@ -466,16 +516,8 @@ test('two students of the same class are approved at once into the suggested cla
   const one = await applicant('same-one', '가상 같은 반 하나');
   const two = await applicant('same-two', '가상 같은 반 둘');
   const ids = [
-    await applyByApi(browser, one, {
-      entryYear: year - 1,
-      studentNumber: '20305',
-      name: '가상 같은 반 하나',
-    }),
-    await applyByApi(browser, two, {
-      entryYear: year - 1,
-      studentNumber: '20306',
-      name: '가상 같은 반 둘',
-    }),
+    await applyByApi(browser, one, { grade: 2, section: 3, number: 5, name: '가상 같은 반 하나' }),
+    await applyByApi(browser, two, { grade: 2, section: 3, number: 6, name: '가상 같은 반 둘' }),
   ];
   await loginToRequests(page, admin, 1440);
   await refresh(page);

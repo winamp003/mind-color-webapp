@@ -291,6 +291,69 @@ test('an unconfirmed Auth write is held for verification even when the SDK call 
   assert.equal(attempts, 1);
 });
 
+test('a role refusal before its reservation returns the request to pending instead of freezing it', async () => {
+  // 2026-12-23: another administrator's class or account work held the global lock, so the
+  // reservation was refused. Nothing was written, yet the request stayed needs-verification and
+  // could no longer be approved, rejected or cancelled.
+  for (const refuse of [
+    async () => {
+      const { ApprovalError } = await import('../server/user-approval-core.mjs');
+      throw new ApprovalError(409, 'APPROVAL_LOCKED');
+    },
+    async () => {
+      throw Object.assign(new Error('exists'), { code: 'already-exists' });
+    },
+  ]) {
+    const f = fixture(signup);
+    const { review } = await f.preview();
+    f.deps.approval.reserveApproval = refuse;
+    await assert.rejects(f.approve(review), { status: 409, code: 'APPROVAL_LOCKED' });
+    assert.equal(f.row.status, 'pending');
+    assert.deepEqual(
+      f.calls.transitions.map(call => call.status),
+      ['processing', 'pending'],
+    );
+    assert.deepEqual(f.calls.grants, []);
+    f.deps.approval.reserveApproval = async () => {};
+    await f.approve(review);
+    assert.equal(f.row.status, 'approved');
+  }
+  // The account stopped being pending between the review and the role step.
+  const f = fixture(signup);
+  const { review } = await f.preview();
+  let reads = 0;
+  const getUser = f.deps.approval.getUser;
+  f.deps.approval.getUser = async uid => {
+    const user = await getUser(uid);
+    if (uid === f.applicant.identity.uid && ++reads === 2)
+      return { ...user, customClaims: { ...user.customClaims, role: 'teacher' } };
+    return user;
+  };
+  await assert.rejects(f.approve(review), { status: 409, code: 'NOT_PENDING' });
+  assert.equal(f.row.status, 'pending');
+  assert.deepEqual(f.calls.grants, []);
+  f.deps.approval.getUser = getUser;
+  await f.send({ action: 'reject', id, reason });
+  assert.equal(f.row.status, 'rejected');
+});
+
+test('a role refusal after its reservation exists keeps the request held for verification', async () => {
+  const f = fixture(signup);
+  const { review } = await f.preview();
+  let checks = 0;
+  const getUser = f.deps.approval.getUser;
+  f.deps.approval.getUser = async uid => {
+    const user = await getUser(uid);
+    // Reads: the request check, the role step before its reservation, then after it.
+    if (uid === f.applicant.identity.uid && ++checks === 3)
+      return { ...user, email: 'changed@example.test' };
+    return user;
+  };
+  await assert.rejects(f.approve(review), uncertain);
+  assert.equal(f.row.status, 'needs-verification');
+  assert.deepEqual(f.calls.grants, []);
+});
+
 test('concurrent approvals reserve once and apply only the reviewed single-student move', async () => {
   const f = fixture();
   const { review } = await f.preview();

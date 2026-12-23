@@ -1472,6 +1472,50 @@ body:has(.ui-preview) dialog .button.danger { border-color: #8f2d1c; background:
   .ui-preview .first-login-row { grid-template-columns: minmax(0, 1fr); }
 }
 /* ===== /roles-and-first-login ===== */
+/* ===== signup-v2-stage1 ===== (가입·승인 개편 v2 1단계, 2026-12-23)
+   Class names from the school class table ("친환경에너지전기과 1반") are longer than "3반", so the
+   class grid lets each name take a whole cell. Subject blocks of the teacher form, the student
+   number line of the administrator review, and the yearly 내 학교 정보 card. Nothing is fixed to
+   the bottom of the screen. */
+.ui-preview .first-login-section-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 168px), 1fr)); }
+.ui-preview .first-login-section-grid .first-login-pill { justify-content: flex-start; padding: 6px 10px; text-align: left; overflow-wrap: anywhere; }
+.ui-preview .first-login-duty > .first-login-who { max-width: 420px; }
+.ui-preview .first-login-subjects { display: grid; gap: 10px; min-width: 0; margin: 0; padding: 12px; border: 1px solid var(--line-card); border-radius: 14px; }
+.ui-preview .first-login-subjects > legend { padding: 0 4px; font-weight: 700; }
+.ui-preview .first-login-subjects > .button { justify-self: start; }
+.ui-preview .first-login-subject { display: grid; gap: 8px; min-width: 0; padding: 10px; border-radius: 12px; background: var(--paper-deep); }
+.ui-preview .first-login-subject-head { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+.ui-preview .first-login-subject-head > .first-login-field { flex: 1 1 200px; }
+.ui-preview .first-login-subject .first-login-classes { background: #fff; }
+.ui-preview .request-number { margin: 0; font-weight: 700; overflow-wrap: anywhere; }
+.ui-preview .request-confirm { font-weight: 700; }
+.ui-preview .request-select-blocked { color: var(--ink-soft); cursor: default; }
+.ui-preview .request-changes { display: grid; gap: 4px; margin: 0; padding-left: 1.2em; overflow-wrap: anywhere; }
+.ui-preview .request-changes span { color: var(--ink-soft); }
+.ui-preview .school-info { display: grid; gap: 10px; margin: 0 0 16px; padding: 16px; border: 1px solid var(--sun-line); border-radius: 16px; background: var(--sun-soft); }
+.ui-preview .school-info > h3 { margin: 0; font-size: 1.125rem; }
+.ui-preview .school-info > p { margin: 0; }
+.ui-preview .school-info:focus-visible { outline: 3px solid var(--sun-line); outline-offset: 2px; }
+.ui-preview .school-info-current > span { display: block; color: var(--ink-soft); font-size: .875rem; }
+.ui-preview .school-info-current > strong { overflow-wrap: anywhere; }
+.ui-preview .school-info .first-login { margin-top: 0; padding: 12px; border-radius: 14px; background: #fff; }
+.ui-preview .school-info-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 4px 0 12px; padding: 10px 12px; border: 1px solid var(--line-card); border-radius: 12px; background: #fff; }
+/* 2026학년도 학급 확인: three columns (code, class with its state, what to do) that wrap instead of
+   scrolling sideways on a phone. The shared .data-table keeps 430px and nowrap elsewhere. */
+.ui-preview #class-check .data-table { min-width: 0; table-layout: fixed; white-space: normal; word-break: keep-all; overflow-wrap: anywhere; }
+.ui-preview #class-check .data-table thead th:first-child { width: 4rem; }
+.ui-preview #class-check .data-table thead th:last-child { width: 40%; }
+.ui-preview #class-check .class-check-name { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.ui-preview #class-check .data-table td .button { max-width: 100%; white-space: normal; text-align: left; }
+@media (max-width: 400px) {
+  .ui-preview .first-login-section-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 520px) {
+  .ui-preview #class-check .data-table :is(th, td) { padding: 12px 6px; }
+  .ui-preview #class-check .data-table thead th:first-child { width: 2.75rem; }
+  .ui-preview #class-check .data-table thead th:last-child { width: 7rem; }
+}
+/* ===== /signup-v2-stage1 ===== */
 /* ===== help-requests ===== */
 /* Stage 8 help requests (docs/HELP_REQUESTS_20261220.md): calm, large targets, nothing fixed to
    the bottom of the screen (the live Netlify badge rule in AGENTS.md §3). */
