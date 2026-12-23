@@ -11,12 +11,25 @@ import {
 } from '../school-roster.js';
 import { schoolClassByCode, schoolClassesFor } from '../school-classes.js';
 import {
+  BULK_LIMIT,
+  JOB_STEPS,
+  LIST_SIZES,
+  approvalState,
+  blankList,
   classChoices,
   classNeedsConfirm,
   choiceProblem,
+  exactMatch,
   profileRoleOf,
+  requestErrorText,
   requestPlacement,
   rosterNeedsCheck,
+  rowSteps,
+  runLeft,
+  runOpen,
+  stepCode,
+  stepLabel,
+  stepReason,
 } from '../class-requests.js';
 import { profileSummary, renderFirstLogin, slotText, studentChoiceLabel } from './first-login.js';
 import { renderSchoolInfo } from './school-info.js';
@@ -38,13 +51,6 @@ const statuses = {
   cancelled: '취소',
   'needs-verification': '처리 결과 확인 필요',
 };
-const groups = [
-  ['신규 가입 승인 요청', ['student-role', 'teacher-role']],
-  ['학급 배정 요청', ['student-assign']],
-  ['학급 변경 요청', ['student-move']],
-  ['교사 담당 학급 요청', ['teacher-assign', 'teacher-move']],
-  ['학교 정보 변경 요청', ['profile-update']],
-];
 const closed = item => ['approved', 'rejected', 'cancelled'].includes(item.status);
 const timestamp = new Intl.DateTimeFormat('ko-KR', {
   dateStyle: 'short',
@@ -606,7 +612,8 @@ function decision(state, item, preview) {
   );
 }
 
-function requestCard(state, original, ms) {
+// inline: the card opened under its row of the one-line list, where the row holds the selection.
+function requestCard(state, original, ms, { inline = false } = {}) {
   const admin = state.role === 'admin';
   const preview =
     admin && original.status === 'pending' && state.preview?.request?.id === original.id;
@@ -635,11 +642,13 @@ function requestCard(state, original, ms) {
                 : '학급 확인 필요'
           } · ` +
           '한 명씩 확인하고 승인해 주세요</p>'
-        : `<label class="request-select">` +
-          `<input type="checkbox" id="request-select-${esc(id)}" ` +
-          `data-request-field="select" data-id="${esc(id)}"` +
-          `${state.selected?.includes(id) ? ' checked' : ''}${state.busy || state.bulk?.running ? ' disabled' : ''}>` +
-          '<span>한꺼번에 승인에 넣기</span></label>'
+        : inline
+          ? ''
+          : `<label class="request-select">` +
+            `<input type="checkbox" id="request-select-${esc(id)}" ` +
+            `data-request-field="select" data-id="${esc(id)}"` +
+            `${state.selected?.includes(id) ? ' checked' : ''}${state.busy || state.bulk?.running ? ' disabled' : ''}>` +
+            '<span>한꺼번에 승인에 넣기</span></label>'
       : '') +
     (`<strong>${esc(kinds[kind])}</strong> <span class="tag">` +
       `${esc(statuses[status])}</span>`) +
@@ -666,81 +675,608 @@ function requestCard(state, original, ms) {
     (status === 'needs-verification'
       ? '<p class="access-note">처리 결과 확인이 필요해요. 같은 신청을 다시 보내지 마세요.</p>'
       : '') +
+    (admin && ['needs-verification', 'processing'].includes(status)
+      ? verifyBlock(state, item)
+      : '') +
+    (admin && status === 'approved' ? jobBlock(state, item, ms) : '') +
     controls +
     '</article>'
   );
 }
 
-function bulkTools(state, items, ms) {
-  const rows = items.filter(
-    item => item.kind === 'student-role' && item.status === 'pending' && state.choices?.[item.id],
-  );
-  if (!rows.length) return '';
-  const ready = rows.filter(row => !choiceProblem(row, state.choices[row.id], state.classes, ms));
-  const rosterHeld = rows.some(
-    row => choiceProblem(row, state.choices[row.id], state.classes, ms)?.field === 'roster',
-  );
-  const selected = (state.selected || []).filter(id => ready.some(row => row.id === id));
-  const all = ready.length > 0 && selected.length >= Math.min(ready.length, 25);
-  const bulk = state.bulk;
-  const busy = state.busy;
-  const nameOf = id => {
-    const row = rows.find(item => item.id === id);
-    const choice = state.choices[id];
-    return (
-      (choice?.name || row?.profile?.name || '') +
-      (choice ? ' · ' + studentChoiceLabel(choice, ms) : '')
-    );
-  };
-  const approvable = bulk ? bulk.items.filter(item => item.review && !item.code) : [];
+// 가입·승인 개편 v2 3B ------------------------------------------------------------------------
+// A bulk preview or a running bulk approval holds the other buttons of the list.
+const bulkOpen = state => Boolean(state.bulk) && !state.bulk.result;
+// 결과 확인하기 for an approval whose result is unknown, or one still processing after a minute.
+function verifyBlock(state, item) {
+  const id = esc(item.id);
   return (
-    '<div class="request-bulk-bar">' +
-    `<button type="button" class="button secondary" id="class-request-select-all" ` +
-    `data-request-action="select-all"${busy || bulk || !ready.length ? ' disabled' : ''}>` +
-    `${all ? '선택 해제' : '학생 신청 모두 선택'}</button>` +
-    `<span class="record-meta" aria-live="polite">선택 ${selected.length}명` +
-    `${ready.length > 25 ? ' · 한 번에 25명까지' : ''}` +
-    `${ready.length < rows.length ? ' · 학급 확인이 필요한 학생은 한 명씩 승인해요' : ''}` +
-    `${rosterHeld ? ' · 명렬 확인이 필요한 학생도 한 명씩 확인해요' : ''}</span>` +
-    `<button type="button" class="button primary" id="class-request-bulk-start" ` +
-    `data-request-action="bulk-preview"${busy || bulk || !selected.length ? ' disabled' : ''}>` +
-    `선택한 ${selected.length}명 한꺼번에 확인</button>` +
-    '</div>' +
-    (bulk
-      ? '<section id="class-request-bulk" class="request-bulk" tabindex="-1" aria-labelledby="class-request-bulk-title">' +
-        '<h4 id="class-request-bulk-title">한꺼번에 승인 미리보기</h4>' +
-        '<ul class="request-bulk-list">' +
-        bulk.items
+    (item.status === 'processing'
+      ? '<p class="record-meta">처리 중이에요. 1분이 지나도 그대로면 ‘결과 확인하기’를 눌러 주세요.</p>'
+      : '') +
+    '<div class="class-editor-actions">' +
+    button('verify', '결과 확인하기', state.busy || bulkOpen(state), {
+      id: item.id,
+      domId: 'request-verify-' + id,
+    }) +
+    '</div>'
+  );
+}
+// "2학년 미래자동차과 1반" from the 학년 and 학급 code of a row's details.
+function classPlace(shown, year) {
+  if (!shown.grade || !shown.section) return '';
+  const entry = schoolClassByCode(year, shown.grade, shown.section);
+  return shown.grade + '학년 ' + (entry ? entry.label : shown.section + '반');
+}
+// What a step does for this request: the class, the subjects, the name.
+function stepDetail(item, step, ms) {
+  const year = item.profile?.schoolYear || schoolYearOf(ms);
+  const shown = displayOf(item);
+  if (step === 'classroom') {
+    if (profileRoleOf(item) !== 'teacher') return classPlace(shown, year);
+    const homeroom = item.profile?.homeroom;
+    return homeroom ? '담임 ' + slotText(homeroom, year) : '';
+  }
+  if (step === 'subjects')
+    return item.profile
+      ? teacherSubjects(item.profile)
+          .map(subject => subject.name)
+          .join(', ')
+      : '';
+  if (step === 'roster') return shown.name || '';
+  return '';
+}
+const stepState = value =>
+  value === 'done' || value === 'pending' ? value : String(value).split(':')[0];
+const stepWords = value =>
+  value === 'done'
+    ? '완료'
+    : value === 'pending'
+      ? '아직 못 함'
+      : value.startsWith('unknown:')
+        ? '결과 확인 필요'
+        : '실패 · ' + stepReason(stepCode(value));
+// Each step of an approval with where it stands.
+function stepList(steps, role) {
+  const shown = JOB_STEPS.filter(step => steps[step] && steps[step] !== 'skip');
+  if (!shown.length) return '';
+  return (
+    '<ul class="request-job-steps">' +
+    shown
+      .map(
+        step =>
+          `<li data-step="${step}" data-state="${esc(stepState(steps[step]))}">` +
+          `${esc(stepLabel(step, role))} · ${esc(stepWords(steps[step]))}</li>`,
+      )
+      .join('') +
+    '</ul>'
+  );
+}
+// What 다시 하기 확정 would do: the ready steps run, the steps found done are only recorded, and a
+// step that cannot run says why. The confirm button shows when anything would happen.
+function retryBox(state, item, retry, ms) {
+  const id = esc(item.id);
+  const role = profileRoleOf(item);
+  const runnable = retry.runnable === true;
+  const lines = JOB_STEPS.filter(step => retry.steps[step]).map(step => {
+    const value = retry.steps[step];
+    const label = stepLabel(step, role);
+    const detail = stepDetail(item, step, ms);
+    const text =
+      value === 'ready'
+        ? label + (detail ? ' · ' + detail : '')
+        : value === 'done'
+          ? label + ' · 이미 됨'
+          : label + ' · 지금은 할 수 없어요: ' + stepReason(stepCode(value));
+    return (
+      `<li data-step="${step}" data-state="${value === 'ready' || value === 'done' ? value : 'failed'}">` +
+      `${esc(text)}</li>`
+    );
+  });
+  return (
+    `<div class="request-retry" id="request-retry-box-${id}" tabindex="-1" ` +
+    `aria-labelledby="request-retry-title-${id}">` +
+    `<p class="request-retry-title" id="request-retry-title-${id}"><strong>다시 할 처리</strong></p>` +
+    (lines.length ? `<ul class="request-retry-steps">${lines.join('')}</ul>` : '') +
+    (runnable && !retry.ready.length
+      ? '<p class="record-meta">이미 끝난 처리예요. 확정하면 기록만 고쳐요.</p>'
+      : '') +
+    (runnable
+      ? ''
+      : '<p class="record-meta">지금 다시 할 수 있는 처리가 없어요. 이유를 해결한 뒤 ‘남은 처리 다시 하기’를 다시 눌러 주세요.</p>') +
+    '<div class="class-editor-actions">' +
+    (runnable
+      ? button('retry-confirm', '다시 하기 확정', state.busy, {
+          id: item.id,
+          domId: 'request-retry-confirm-' + id,
+          style: 'primary',
+        })
+      : '') +
+    button('retry-cancel', '닫기', state.busy, {
+      id: item.id,
+      domId: 'request-retry-cancel-' + id,
+    }) +
+    '</div></div>'
+  );
+}
+// The result of an approval with steps left (or of unknown result): each step, and 남은 처리 다시
+// 하기. An approval from before 3B is only pointed to the class and roster pages.
+function jobBlock(state, item, ms) {
+  const approval = approvalState(item);
+  if (!approval || approval.kind === 'complete') return '';
+  const id = esc(item.id);
+  const retry = state.retry?.id === item.id ? state.retry : null;
+  return (
+    `<div class="request-job" id="request-job-${id}" data-job="${approval.kind}">` +
+    `<p class="request-job-state"><strong>처리 결과 · ${esc(approval.text)}</strong></p>` +
+    stepList(rowSteps(item), profileRoleOf(item)) +
+    (approval.kind === 'legacy'
+      ? '<p class="record-meta">예전 방식으로 승인한 신청이라 여기서 다시 할 수 없어요. 학급·명단 화면에서 확인해 주세요.</p>'
+      : '<div class="class-editor-actions">' +
+        button('retry', '남은 처리 다시 하기', state.busy || bulkOpen(state), {
+          id: item.id,
+          domId: 'request-retry-' + id,
+        }) +
+        '</div>' +
+        (retry ? retryBox(state, item, retry, ms) : '')) +
+    '</div>'
+  );
+}
+// 지난 한꺼번에 승인이 다 끝나지 않았어요: the counts of the last bulk approval, the students whose
+// result is unknown (each with 결과 확인하기), those refused, and 남은 학생 다시 확인하기.
+function runPerson(item, ms) {
+  const shown = displayOf({ display: item.display || {} });
+  return [
+    shown.name || '이름 없음',
+    classPlace(shown, schoolYearOf(ms)),
+    shown.number ? shown.number + '번' : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+function runBanner(state, ms) {
+  const run = state.run;
+  if (!runOpen(run)) return '';
+  const counts = run.counts;
+  const locked = state.busy || bulkOpen(state);
+  const checks = run.items.filter(item => item.outcome === 'verify');
+  const refused = run.items.filter(item => item.outcome === 'failed');
+  return (
+    '<section id="class-request-run" class="request-run" aria-labelledby="class-request-run-title">' +
+    `<p class="request-run-counts" id="class-request-run-title">` +
+    '<strong>지난 한꺼번에 승인이 다 끝나지 않았어요</strong>' +
+    ` · ${run.total}명 중 완료 ${counts.complete} · 일부 완료 ${counts.partial}` +
+    ` · 확인 필요 ${counts.verify} · 실패 ${counts.failed} · 건너뜀 ${counts.skipped}` +
+    ` · 남은 ${counts.notRun}${counts.running ? ` · 처리 중 ${counts.running}` : ''}</p>` +
+    (checks.length
+      ? `<div class="request-run-group"><p><strong>결과를 확인할 학생 ${checks.length}명</strong> · ` +
+        '같은 학생을 다시 승인하지 말고 결과부터 확인해 주세요.</p>' +
+        '<ul class="request-run-people">' +
+        checks
           .map(
             item =>
-              `<li data-state="${item.code ? 'blocked' : 'ready'}"><strong>` +
-              `${esc(nameOf(item.id))}</strong> · ` +
-              esc(
-                item.code
-                  ? '승인할 수 없어요 · ' +
-                      (bulkCodes[item.code] || '신청 상태를 다시 확인해 주세요.')
-                  : item.plan?.classroom
-                    ? className(item.plan.classroom) + ' 배정'
-                    : '학급 없이 승인',
-              ) +
+              `<li><span>${esc(runPerson(item, ms))}</span>` +
+              button('verify', '결과 확인하기', locked, {
+                id: item.id,
+                domId: 'request-run-verify-' + esc(item.id),
+                style: 'secondary small',
+              }) +
               '</li>',
           )
           .join('') +
-        '</ul>' +
-        '<label class="field"><span>처리 사유</span>' +
-        `<input id="class-request-bulk-reason" type="text" data-request-field="bulkReason" ` +
-        `value="${esc(state.bulkReason || '')}" maxlength="160" autocomplete="off" ` +
-        `placeholder="비워 두면 ‘입력한 학교 정보 확인’으로 보내요"${busy ? ' disabled' : ''}></label>` +
-        (bulk.running
-          ? `<p class="record-meta" role="status">승인하고 있어요 · ${bulk.done}/${bulk.total}</p>`
-          : '') +
-        '<div class="class-editor-actions">' +
-        `<button type="button" class="button primary" data-request-action="bulk-approve"` +
-        `${busy || !approvable.length ? ' disabled' : ''}>${approvable.length}명 승인 확정</button>` +
-        `<button type="button" class="button secondary" data-request-action="bulk-cancel"` +
-        `${busy ? ' disabled' : ''}>닫기</button>` +
-        '</div></section>'
+        '</ul></div>'
+      : '') +
+    (refused.length
+      ? `<div class="request-run-group"><p><strong>승인하지 못한 학생 ${refused.length}명</strong> · ` +
+        '다시 확인할 때 함께 들어가요.</p>' +
+        '<ul class="request-run-people">' +
+        refused
+          .map(
+            item =>
+              `<li><span>${esc(runPerson(item, ms))} — ${esc(bulkReason(item.code))}</span></li>`,
+          )
+          .join('') +
+        '</ul></div>'
+      : '') +
+    (counts.partial
+      ? '<p class="record-meta">일부 완료 학생은 승인됨 탭에서 ‘처리할 것이 남은 것만’을 고른 뒤 ‘남은 처리 다시 하기’로 마칠 수 있어요.</p>'
+      : '') +
+    '<div class="class-editor-actions">' +
+    (runLeft(run).length
+      ? `<button type="button" class="button primary" id="class-request-run-resume" ` +
+        `data-request-action="run-resume"${locked ? ' disabled' : ''}>남은 학생 다시 확인하기</button>`
+      : '') +
+    `<button type="button" class="button secondary" id="class-request-run-close" ` +
+    `data-request-action="run-close"${locked ? ' disabled' : ''}>닫기</button>` +
+    '</div></section>'
+  );
+}
+
+// The administrator's list (가입·승인 개편 v2 3A) -------------------------------------------------
+const tabLabels = { pending: '승인 대기', approved: '승인됨', closed: '취소·반려' };
+// A short tag next to the name in the one-line list; a student signup needs none.
+const kindTags = {
+  'teacher-role': '교사 가입',
+  'student-assign': '학급 배정',
+  'student-move': '학급 변경',
+  'teacher-assign': '담당 학급',
+  'teacher-move': '담당 학급 변경',
+  'profile-update': '정보 수정',
+  account: '신청서 없음',
+};
+const rowStatuses = { ...statuses, approved: '승인됨', 'needs-verification': '결과 확인 필요' };
+const day = new Intl.DateTimeFormat('ko-KR', {
+  month: 'numeric',
+  day: 'numeric',
+  timeZone: 'Asia/Seoul',
+});
+const shortDay = value => (Number.isFinite(value) ? day.format(value) : '');
+const isoDay = value => (Number.isFinite(value) ? new Date(value).toISOString() : '');
+// 학년·반·번호·이름 of a row: the server's display, or (an answer from before 3A) the request's
+// own profile.
+function displayOf(row) {
+  const shown = row.display;
+  if (shown && typeof shown === 'object')
+    return {
+      grade: Number.isInteger(shown.grade) ? shown.grade : null,
+      section: Number.isInteger(shown.section) ? shown.section : null,
+      number: Number.isInteger(shown.number) ? shown.number : null,
+      name: typeof shown.name === 'string' ? shown.name : '',
+    };
+  const profile = row.profile || {};
+  const student = profileRoleOf(row) === 'student' && row.kind !== 'account';
+  return {
+    grade: student && Number.isInteger(profile.grade) ? profile.grade : null,
+    section: student && Number.isInteger(profile.section) ? profile.section : null,
+    number: student && Number.isInteger(profile.number) ? profile.number : null,
+    name: profile.name || '',
+  };
+}
+const rowName = (row, shown) => shown.name || row.requester?.displayName || '이름 없음';
+// The roster finding a row shows: the card's (it follows the administrator's corrections) for a
+// waiting student signup, otherwise the server's.
+function rowRoster(state, row) {
+  const choice = state.choices?.[row.id];
+  if (choice && 'rosterMatch' in choice)
+    return choice.rosterMatch
+      ? { match: choice.rosterMatch }
+      : choice.rosterEdited
+        ? { text: '다시 맞춰 봐요' }
+        : null;
+  const match = row.rosterMatch;
+  return match && rosterLabels[match.status] ? { match } : null;
+}
+// Why a waiting student cannot go into a bulk approval, in a word for the row.
+const holdWords = {
+  edit: '입력 확인',
+  roster: '명렬 확인',
+  class: '학급 확인',
+  confirm: '학급 확인',
+};
+function rowHold(state, row, ms) {
+  const choice = state.choices?.[row.id];
+  if (row.status !== 'pending' || row.kind !== 'student-role' || !choice) return '';
+  const problem = choiceProblem(row, choice, state.classes, ms);
+  if (!problem) return '';
+  return problem.field === 'roster' && choice.rosterMatch?.status === 'taken'
+    ? '승인 불가'
+    : holdWords[problem.field] || '';
+}
+// A student the bulk approval can take: a waiting signup with a class and nothing to check.
+const selectable = (state, row, ms) =>
+  row.status === 'pending' &&
+  row.kind === 'student-role' &&
+  Boolean(row.profile) &&
+  Boolean(state.choices?.[row.id]) &&
+  !choiceProblem(row, state.choices[row.id], state.classes, ms);
+
+function listSelect(name, label, choices, value, disabled) {
+  return (
+    `<label class="field request-filter"><span>${label}</span>` +
+    `<select id="class-request-${name}" data-request-field="list-${name}"` +
+    `${disabled ? ' disabled' : ''}>` +
+    choices
+      .map(
+        ([option, title]) =>
+          `<option value="${esc(option)}"${String(option) === String(value) ? ' selected' : ''}>` +
+          `${esc(title)}</option>`,
+      )
+      .join('') +
+    '</select></label>'
+  );
+}
+function listTabs(state) {
+  const list = state.list;
+  return (
+    '<div class="request-tabs" role="group" aria-label="신청 목록">' +
+    Object.entries(tabLabels)
+      .map(
+        ([tab, label]) =>
+          `<button type="button" id="class-request-tab-${tab}" class="request-tab" ` +
+          `data-request-action="list-tab" data-id="${tab}" aria-pressed="${list.tab === tab}"` +
+          `${state.busy ? ' disabled' : ''}>${label}` +
+          (list.tab === tab && state.loaded
+            ? ` <span class="request-tab-count">${list.total}</span>`
+            : '') +
+          '</button>',
+      )
+      .join('') +
+    '</div>'
+  );
+}
+function listToolbar(state, ms) {
+  const list = state.list;
+  const locked = state.busy;
+  const year = schoolYearOf(ms);
+  const grade = Number(list.grade);
+  const classes = grade ? schoolClassesFor(year, grade) : null;
+  const filtered = Boolean(
+    list.grade || list.roster || list.kind || list.query || list.draft || list.attention,
+  );
+  const closedTab = list.tab === 'closed';
+  return (
+    '<div class="request-toolbar">' +
+    `<form id="class-request-search" class="request-search" role="search">` +
+    `<label class="field"><span>이름·이메일·학번 검색</span>` +
+    `<input id="class-request-query" type="search" data-request-field="list-query" ` +
+    `maxlength="60" autocomplete="off" enterkeyhint="search" placeholder="이름, 이메일 또는 학번" ` +
+    `value="${esc(list.draft)}"${locked ? ' disabled' : ''}></label>` +
+    `<button type="submit" class="button secondary" id="class-request-search-button"` +
+    `${locked ? ' disabled' : ''}>검색</button>` +
+    '</form>' +
+    '<div class="request-filters">' +
+    listSelect(
+      'grade',
+      '학년',
+      [['', '전체 학년'], ...SCHOOL_GRADES.map(value => [value, value + '학년'])],
+      list.grade,
+      locked,
+    ) +
+    listSelect(
+      'section',
+      '반',
+      grade
+        ? [
+            ['', classes ? '전체 반' : '학급표 없음'],
+            ...(classes || []).map(entry => [entry.code, entry.codeText + ' ' + entry.label]),
+          ]
+        : [['', '학년 먼저 고르기']],
+      list.section,
+      locked || !classes,
+    ) +
+    listSelect(
+      'roster',
+      '명렬 확인',
+      list.tab === 'closed'
+        ? [['', '해당 없음']]
+        : [
+            ['', '전체'],
+            ['match', '일치'],
+            ['needs-check', '확인 필요'],
+            ['no-roster', '명렬 없음'],
+            ['taken', '다른 계정이 사용 중'],
+          ],
+      list.roster,
+      locked || list.tab === 'closed',
+    ) +
+    listSelect(
+      'kind',
+      '종류',
+      [
+        ['', '전체'],
+        ['student', '학생 가입'],
+        ['teacher', '교사 가입'],
+        ['class', '학급 배정·변경'],
+        ['profile', '학교 정보 변경'],
+        ...(list.tab === 'approved' ? [['account', '신청서 없는 계정']] : []),
+      ],
+      list.kind,
+      locked,
+    ) +
+    listSelect(
+      'sort',
+      '정렬',
+      [
+        ['class', '학년·반·번호 순'],
+        ['newest', '최근 것부터'],
+        ['oldest', '오래된 것부터'],
+      ],
+      list.sort,
+      locked,
+    ) +
+    listSelect(
+      'size',
+      '한 번에 보기',
+      LIST_SIZES.map(size => [size, size + '건씩']),
+      list.size,
+      locked,
+    ) +
+    '</div>' +
+    '<div class="request-view-row">' +
+    '<div class="request-view" role="group" aria-label="보기 방식">' +
+    [
+      ['compact', '간단히'],
+      ['full', '자세히'],
+    ]
+      .map(
+        ([view, label]) =>
+          `<button type="button" id="class-request-view-${view}" class="request-view-button" ` +
+          `data-request-action="list-view" data-id="${view}" aria-pressed="${list.view === view}"` +
+          `${state.bulk?.running ? ' disabled' : ''}>${label}</button>`,
+      )
+      .join('') +
+    '</div>' +
+    // 3B: 승인 대기 shows unclear results and old processing; 승인됨 the approvals with steps left.
+    `<label class="request-attention"><input type="checkbox" id="class-request-attention" ` +
+    `data-request-field="list-attention"${list.attention && !closedTab ? ' checked' : ''}` +
+    `${locked || closedTab ? ' disabled' : ''}><span>처리할 것이 남은 것만</span></label>` +
+    `<button type="button" class="button ghost small" id="class-request-clear" ` +
+    `data-request-action="list-clear"${locked || !filtered ? ' disabled' : ''}>` +
+    '거르기 지우기</button>' +
+    '</div></div>'
+  );
+}
+// "전체 812건 · 51–100", with the search the list was loaded with.
+function rangeText(list, count) {
+  if (!list.total) return '전체 0건';
+  return '전체 ' + list.total + '건 · ' + (list.start + 1) + '–' + (list.start + count);
+}
+function listSummary(state) {
+  const list = state.list;
+  const count = (state.requests || []).length;
+  return (
+    `<p class="request-summary" id="class-request-summary" tabindex="-1">` +
+    `${esc(rangeText(list, count))}` +
+    `${list.query ? ` · ‘${esc(list.query)}’ 검색` : ''}</p>`
+  );
+}
+function listPager(state) {
+  const list = state.list;
+  const count = (state.requests || []).length;
+  if (!list.total && !list.stack.length) return '';
+  return (
+    '<nav class="request-pager" aria-label="신청 목록 쪽">' +
+    `<button type="button" class="button secondary small" id="class-request-prev" ` +
+    `data-request-action="list-prev"${state.busy || !list.stack.length ? ' disabled' : ''}>` +
+    '이전</button>' +
+    `<span class="request-pager-range">${esc(rangeText(list, count))}</span>` +
+    `<button type="button" class="button secondary small" id="class-request-next" ` +
+    `data-request-action="list-next"${state.busy || !list.next ? ' disabled' : ''}>` +
+    '다음</button>' +
+    '</nav>'
+  );
+}
+function emptyText(list) {
+  const filtered = list.grade || list.roster || list.kind || list.query;
+  if (filtered) return '조건에 맞는 신청이 없어요. 거르기를 바꾸거나 지워 보세요.';
+  if (list.attention && list.tab !== 'closed')
+    return list.tab === 'approved'
+      ? '남은 처리가 있는 승인이 없어요.'
+      : '결과를 확인할 신청이 없어요.';
+  if (list.start > 0 || list.stack.length) return '이 쪽에 남은 신청이 없어요. 이전 쪽을 보세요.';
+  return {
+    pending: '승인을 기다리는 신청이 없어요.',
+    approved: '승인된 신청이 없어요.',
+    closed: '취소하거나 반려한 신청이 없어요.',
+  }[list.tab];
+}
+// One line of the list: 선택 | 학년 | 반 | 번호 | 이름 | 아이디(이메일) | 명렬 확인 | 상태 | 신청일.
+// The name opens the full card under the row. A phone shows two lines (src/theme.css).
+function listRow(state, row, ms) {
+  const id = esc(row.id);
+  const list = state.list;
+  const shown = displayOf(row);
+  const name = rowName(row, shown);
+  const account = row.kind === 'account';
+  const open = !account && list.expanded === row.id;
+  const year = row.profile?.schoolYear || schoolYearOf(ms);
+  const entry = shown.grade ? schoolClassByCode(year, shown.grade, shown.section) : null;
+  const classText = shown.section ? (entry ? entry.label : shown.section + '반') : '';
+  const place = shown.grade
+    ? [shown.grade + '학년', classText, shown.number ? shown.number + '번' : '']
+        .filter(Boolean)
+        .join(' ')
+    : '';
+  const roster = rowRoster(state, row);
+  const hold = rowHold(state, row, ms);
+  const pick = selectable(state, row, ms);
+  const email = row.requester?.email || '';
+  const tag = kindTags[row.kind];
+  // 3B: an approved request says what is left (계정 승인 완료 · 학급 배정 실패, 결과 확인 필요).
+  const approval = approvalState(row);
+  return (
+    `<tr data-row-id="${id}" data-kind="${esc(row.kind)}" data-status="${esc(row.status)}"` +
+    `${open ? ' class="is-open"' : ''}>` +
+    '<td class="request-cell-select">' +
+    (pick
+      ? `<input type="checkbox" id="request-select-${id}" data-request-field="select" ` +
+        `data-id="${id}" aria-label="${esc(name)} 한꺼번에 승인에 넣기"` +
+        `${state.selected?.includes(row.id) ? ' checked' : ''}` +
+        `${state.busy || state.bulk?.running ? ' disabled' : ''}>`
+      : '') +
+    '</td>' +
+    `<td class="request-cell-grade">${shown.grade ? shown.grade : '<span aria-hidden="true">—</span>'}</td>` +
+    `<td class="request-cell-class">${classText ? esc(classText) : '<span aria-hidden="true">—</span>'}</td>` +
+    `<td class="request-cell-number">${shown.number ? shown.number : '<span aria-hidden="true">—</span>'}</td>` +
+    '<th scope="row" class="request-cell-name">' +
+    (account
+      ? `<span class="request-name-text">${esc(name)}</span>`
+      : `<button type="button" class="request-name" id="request-open-${id}" ` +
+        `data-request-action="row-open" data-id="${id}" aria-expanded="${open}"` +
+        `${open ? ` aria-controls="request-card-${id}"` : ''}` +
+        `${state.busy ? ' disabled' : ''}>${esc(name)}</button>`) +
+    (tag ? ` <span class="request-kind">${tag}</span>` : '') +
+    (place ? `<span class="request-row-place">${esc(place)}</span>` : '') +
+    '</th>' +
+    `<td class="request-cell-email"${email ? ` title="${esc(email)}"` : ''}>` +
+    `${email ? esc(email) : '<span aria-hidden="true">—</span>'}</td>` +
+    '<td class="request-cell-roster">' +
+    (roster?.match
+      ? `<span class="request-roster-tag" data-roster="${esc(roster.match.status)}">` +
+        `${esc(rosterLabel(roster.match.status))}${roster.match.ambiguous ? ' · 여러 명' : ''}</span>`
+      : roster?.text
+        ? `<span class="request-roster-tag">${roster.text}</span>`
+        : '<span aria-hidden="true">—</span>') +
+    '</td>' +
+    '<td class="request-cell-status">' +
+    `<span class="request-status" data-status="${esc(row.status)}"` +
+    `${approval && approval.kind !== 'complete' ? ` data-job="${approval.kind}"` : ''}>` +
+    `${esc(approval ? approval.text : rowStatuses[row.status] || '')}</span>` +
+    (hold ? `<span class="request-row-hint">${hold}</span>` : '') +
+    '</td>' +
+    '<td class="request-cell-date">' +
+    (account
+      ? '<span aria-hidden="true">—</span>'
+      : `<time datetime="${isoDay(row.createdAt)}">${esc(shortDay(row.createdAt))}</time>`) +
+    '</td>' +
+    '</tr>' +
+    (open
+      ? `<tr class="request-detail" id="request-card-${id}"><td colspan="9">` +
+        requestCard(state, row, ms, { inline: true }) +
+        '</td></tr>'
       : '')
+  );
+}
+function compactList(state, ms) {
+  const rows = state.requests || [];
+  return (
+    '<div class="request-table-wrap">' +
+    '<table class="request-table" id="class-request-list">' +
+    `<caption class="sr-only">${tabLabels[state.list.tab]} 목록</caption>` +
+    '<thead><tr>' +
+    '<th scope="col" class="request-cell-select"><span class="sr-only">선택</span></th>' +
+    '<th scope="col" class="request-cell-grade">학년</th>' +
+    '<th scope="col" class="request-cell-class">반</th>' +
+    '<th scope="col" class="request-cell-number">번호</th>' +
+    '<th scope="col" class="request-cell-name">이름</th>' +
+    '<th scope="col" class="request-cell-email">아이디(이메일)</th>' +
+    '<th scope="col" class="request-cell-roster">명렬 확인</th>' +
+    '<th scope="col" class="request-cell-status">상태</th>' +
+    '<th scope="col" class="request-cell-date">신청일</th>' +
+    '</tr></thead><tbody>' +
+    rows.map(row => listRow(state, row, ms)).join('') +
+    '</tbody></table></div>'
+  );
+}
+// An approved account without a request (3A shows it; managing it comes later).
+function accountCard(row) {
+  const shown = displayOf(row);
+  return (
+    `<article data-request-id="${esc(row.id)}" data-kind="account" data-status="approved">` +
+    '<strong>신청서 없이 승인된 계정</strong> <span class="tag">승인됨</span>' +
+    `<p>${esc(rowName(row, shown))} · ${esc(row.requester?.email || '이메일 없음')}</p>` +
+    `<p class="record-meta">UID <code>${esc(row.requester?.uid || '')}</code></p>` +
+    '<p class="record-meta">이 계정은 신청서가 없어 여기서 처리할 일이 없어요.</p>' +
+    '</article>'
+  );
+}
+function fullList(state, ms) {
+  return (
+    '<div class="request-cards" id="class-request-list">' +
+    (state.requests || [])
+      .map(row => (row.kind === 'account' ? accountCard(row) : requestCard(state, row, ms)))
+      .join('') +
+    '</div>'
   );
 }
 const bulkCodes = {
@@ -755,7 +1291,243 @@ const bulkCodes = {
   ROSTER_CHANGED: '명렬이 바뀌었어요. 다시 확인해 주세요.',
   ROSTER_TAKEN: '이 학번은 이미 다른 계정이 쓰고 있어요.',
   ROSTER_CHECK_REQUIRED: '명렬과 달라요. 한 명씩 확인하고 승인해 주세요.',
+  PLAN_CHANGED: '미리보기 뒤에 학생 정보나 학급, 명렬 확인 결과가 바뀌었어요. 다시 확인해 주세요.',
+  EDIT_REQUIRED: '입력 내용을 다시 확인해야 해요. 한 명씩 확인하고 승인해 주세요.',
+  TOO_LONG: '정보가 길어 한꺼번에 보낼 수 없어요. 한 명씩 승인해 주세요.',
+  NO_PREVIEW: '미리보기 결과를 받지 못했어요. 다시 확인해 주세요.',
+  REFUSED: '서버가 승인하지 않았어요. 신청 상태를 다시 확인해 주세요.',
 };
+const bulkReason = code =>
+  bulkCodes[code] || requestErrorText(code) || '신청 상태를 다시 확인해 주세요.';
+const personText = item => [item.name, item.label].filter(Boolean).join(' · ');
+// state: ready or blocked in a preview (the same marks as before the stage 3A list).
+const peopleList = (people, extra = () => '', state = '') =>
+  '<ul class="request-bulk-people">' +
+  people
+    .map(
+      item =>
+        `<li${state ? ` data-state="${state}"` : ''}>${esc(personText(item))}${extra(item)}</li>`,
+    )
+    .join('') +
+  '</ul>';
+// People grouped by the reason they were left out: "학급 확인이 필요해요 · 2명" and their names.
+function reasonGroups(people) {
+  const groups = new Map();
+  for (const item of people) {
+    const text = bulkReason(item.code);
+    if (!groups.has(text)) groups.set(text, []);
+    groups.get(text).push(item);
+  }
+  return (
+    '<ul class="request-bulk-reasons">' +
+    [...groups]
+      .map(
+        ([text, list]) =>
+          `<li><strong>${esc(text)} · ${list.length}명</strong>` +
+          peopleList(list, () => '', 'blocked') +
+          '</li>',
+      )
+      .join('') +
+    '</ul>'
+  );
+}
+const waitLine = state =>
+  state.wait > 0
+    ? `<p class="request-wait" role="status">요청이 몰리지 않게 잠시 기다리고 있어요 · ${state.wait}초</p>`
+    : '';
+function bulkPreviewSection(state) {
+  const bulk = state.bulk;
+  const busy = state.busy;
+  const building = bulk.sent < bulk.chunks && !bulk.items.length;
+  const ready = bulk.items.filter(item => item.review && !item.code);
+  const held = bulk.items.filter(item => !item.review || item.code);
+  const counts = bulk.counts;
+  return (
+    '<section id="class-request-bulk" class="request-bulk" tabindex="-1" aria-labelledby="class-request-bulk-title">' +
+    '<h4 id="class-request-bulk-title">한꺼번에 승인 미리보기</h4>' +
+    (bulk.runId && !bulk.running
+      ? '<p class="record-meta">지난 한꺼번에 승인에 이어서 해요. 이미 처리한 학생은 빠졌어요.</p>'
+      : '') +
+    (building
+      ? `<p class="record-meta" role="status">미리보기를 만들고 있어요 · ${bulk.sent}/${bulk.chunks}</p>` +
+        waitLine(state)
+      : `<p class="request-bulk-counts"><strong>선택 ${bulk.items.length}명</strong> · ` +
+        `승인할 수 있어요 ${ready.length}명` +
+        `${held.length ? ` · 빠지는 학생 ${held.length}명` : ''}</p>` +
+        (held.length ? reasonGroups(held) : '') +
+        (ready.length
+          ? `<details class="request-bulk-ready"><summary>승인할 학생 ${ready.length}명 보기</summary>` +
+            peopleList(
+              ready,
+              item =>
+                esc(
+                  ' · ' +
+                    (item.plan?.classroom
+                      ? className(item.plan.classroom) + ' 배정'
+                      : '학급 없이 승인'),
+                ),
+              'ready',
+            ) +
+            '</details>'
+          : '<p class="record-meta">지금 승인할 수 있는 학생이 없어요.</p>') +
+        '<label class="field"><span>처리 사유</span>' +
+        `<input id="class-request-bulk-reason" type="text" data-request-field="bulkReason" ` +
+        `value="${esc(state.bulkReason || '')}" maxlength="160" autocomplete="off" ` +
+        `placeholder="비워 두면 ‘입력한 학교 정보 확인’으로 보내요"${busy ? ' disabled' : ''}></label>` +
+        (bulk.running
+          ? `<p class="request-progress" id="class-request-progress" role="status">` +
+            `${bulk.done}/${bulk.total}명 처리 중 · 완료 ${counts.complete.length}` +
+            `${counts.roleOnly.length ? ` · 계정만 승인 ${counts.roleOnly.length}` : ''}` +
+            ` · 건너뜀 ${counts.skipped.length}</p>` +
+            waitLine(state) +
+            '<p class="record-meta">끝날 때까지 이 화면에서 기다려 주세요. 목록은 끝난 뒤에 새로 불러와요.</p>'
+          : '<p class="record-meta">한 명씩 최신 정보를 다시 확인한 뒤 승인해요. ' +
+            '그사이 바뀐 학생은 건너뛰고, 결과를 알 수 없는 오류가 나면 나머지는 멈춰요.</p>') +
+        '<div class="class-editor-actions">' +
+        `<button type="button" class="button primary" id="class-request-bulk-approve" ` +
+        `data-request-action="bulk-approve"${busy || !ready.length ? ' disabled' : ''}>` +
+        `${ready.length}명 승인 확정</button>` +
+        `<button type="button" class="button secondary" data-request-action="bulk-cancel"` +
+        `${busy ? ' disabled' : ''}>닫기</button>` +
+        '</div>') +
+    '</section>'
+  );
+}
+const stopTexts = {
+  UNKNOWN:
+    '결과를 알 수 없는 승인이 있어 남은 학생은 처리하지 않았어요. 그 학생을 다시 승인하지 말고 신청 상태와 관리 이력을 먼저 확인해 주세요.',
+  PREVIEW:
+    '최신 정보를 확인하지 못해 남은 학생은 처리하지 않았어요. 목록을 새로고침한 뒤 다시 골라 주세요.',
+  RATE_LIMITED:
+    '요청이 많아 서버가 잠시 받지 않아 남은 학생은 처리하지 않았어요. 1분쯤 뒤에 다시 골라 승인해 주세요.',
+  RUN: '승인 기록을 시작하지 못해 아무도 승인하지 않았어요. 잠시 뒤 다시 해 주세요.',
+};
+// With a run (3B) the students left can be taken up again from the notice above the list.
+const resumeHint = ' 남은 학생은 위 안내의 ‘남은 학생 다시 확인하기’로 이어서 할 수 있어요.';
+// The summary after a bulk approval; every selected student is in exactly one group.
+export function bulkResultSection(state) {
+  const { result, runId } = state.bulk;
+  const approved =
+    result.complete.length +
+    result.roleOnly.length +
+    result.verify.filter(item => item.approved).length;
+  const retryable = result.roleOnly.some(item => item.job);
+  const group = (key, title, people, body = '') =>
+    people.length
+      ? `<li data-outcome="${key}"><strong>${title} · ${people.length}명</strong>${body}</li>`
+      : '';
+  return (
+    '<section id="class-request-bulk" class="request-bulk request-bulk-result" tabindex="-1" aria-labelledby="class-request-bulk-title">' +
+    '<h4 id="class-request-bulk-title">한꺼번에 승인 결과</h4>' +
+    `<p class="request-bulk-counts" role="status">선택한 ${result.total}명 중 ${approved}명을 승인했어요.</p>` +
+    '<ul class="request-bulk-outcome">' +
+    group(
+      'complete',
+      '배정까지 완료',
+      result.complete,
+      result.complete.length
+        ? '<details><summary>학생 보기</summary>' + peopleList(result.complete) + '</details>'
+        : '',
+    ) +
+    group(
+      'role-only',
+      '계정만 승인됨(남은 처리 있음)',
+      result.roleOnly,
+      (retryable
+        ? '<p class="record-meta">계정은 승인됐지만 뒤따르는 처리가 끝나지 않았어요. ' +
+          '승인됨 탭에서 ‘처리할 것이 남은 것만’을 고르면 ‘남은 처리 다시 하기’를 할 수 있어요.</p>'
+        : '<p class="record-meta">승인은 됐지만 뒤따르는 처리가 끝나지 않았어요. 학급 배정은 학급 메뉴에서 직접 해 주세요.</p>') +
+        peopleList(result.roleOnly, item => esc(' — ' + (item.failed || []).join('·') + ' 못 함')),
+    ) +
+    group('skipped', '건너뜀', result.skipped, reasonGroups(result.skipped)) +
+    group(
+      'verify',
+      '결과 확인 필요',
+      result.verify,
+      '<p class="record-meta">결과를 다 받지 못한 학생이에요. 같은 학생을 다시 승인하지 말고 신청 목록에서 지금 상태를 먼저 확인해 주세요.</p>' +
+        peopleList(result.verify, item =>
+          item.approved
+            ? esc(' — 계정 승인됨 · ' + (item.failed || []).join('·') + ' 결과 확인 필요')
+            : '',
+        ),
+    ) +
+    group(
+      'not-run',
+      '처리 안 함',
+      result.notRun,
+      `<p class="record-meta">멈춘 뒤 남은 학생이에요. ${
+        runId
+          ? '위 안내의 ‘남은 학생 다시 확인하기’로 이어서 하거나 목록에서 다시 골라 승인할 수 있어요.'
+          : '목록에서 다시 골라 승인할 수 있어요.'
+      }</p>` + peopleList(result.notRun),
+    ) +
+    '</ul>' +
+    (result.stop
+      ? `<p class="access-note request-warning">` +
+        `${esc((stopTexts[result.stop] || stopTexts.UNKNOWN) + (runId && result.notRun.length && result.stop !== 'RUN' ? resumeHint : ''))}</p>`
+      : '') +
+    '<div class="class-editor-actions">' +
+    `<button type="button" class="button secondary" id="class-request-bulk-close" ` +
+    `data-request-action="bulk-cancel"${state.busy ? ' disabled' : ''}>결과 닫기</button>` +
+    '</div></section>'
+  );
+}
+function bulkTools(state, ms) {
+  const rows = (state.requests || []).filter(
+    item => item.kind === 'student-role' && item.status === 'pending' && state.choices?.[item.id],
+  );
+  const bulk = state.bulk;
+  const section = bulkSection(state);
+  if (!rows.length) return section;
+  const ready = rows.filter(row => selectable(state, row, ms));
+  const matches = ready.filter(row => exactMatch(state.choices[row.id].rosterMatch));
+  const held = rows.length - ready.length;
+  const selected = (state.selected || []).filter(id => ready.some(row => row.id === id));
+  const all =
+    ready.length > 0 && ready.slice(0, BULK_LIMIT).every(row => selected.includes(row.id));
+  const busy = state.busy;
+  const locked = busy || Boolean(bulk);
+  return (
+    '<div class="request-bulk-bar">' +
+    `<p class="request-bulk-status" aria-live="polite"><strong>선택 ${selected.length}명</strong>` +
+    ` · 한 번에 ${BULK_LIMIT}명까지` +
+    `${held ? ` · 학급이나 명렬을 확인할 학생 ${held}명은 한 명씩 승인해요` : ''}` +
+    `${state.bulkNote ? ' · ' + esc(state.bulkNote) : ''}</p>` +
+    '<div class="request-bulk-actions">' +
+    `<button type="button" class="button secondary small" id="class-request-select-all" ` +
+    `data-request-action="select-all"${locked || !ready.length ? ' disabled' : ''}>` +
+    `${all ? '선택 해제' : '이 페이지 모두 선택'}</button>` +
+    `<button type="button" class="button secondary small" id="class-request-select-match" ` +
+    `data-request-action="select-match"${locked || !matches.length ? ' disabled' : ''}>` +
+    '명렬과 일치하는 학생만 선택</button>' +
+    `<button type="button" class="button primary small" id="class-request-bulk-start" ` +
+    `data-request-action="bulk-preview"${locked || !selected.length ? ' disabled' : ''}>` +
+    `선택한 ${selected.length}명 한꺼번에 확인</button>` +
+    '</div></div>' +
+    section
+  );
+}
+const bulkSection = state =>
+  state.bulk ? (state.bulk.result ? bulkResultSection(state) : bulkPreviewSection(state)) : '';
+function adminContent(state, ms) {
+  const list = state.list || blankList();
+  const rows = state.requests || [];
+  return (
+    listTabs({ ...state, list }) +
+    listToolbar({ ...state, list }, ms) +
+    runBanner(state, ms) +
+    // A resumed run's preview opens from any tab; selecting students is on 승인 대기 only.
+    (list.tab === 'pending' ? bulkTools(state, ms) : bulkSection(state)) +
+    (state.bulk && !state.bulk.result ? '' : waitLine(state)) +
+    listSummary({ ...state, list }) +
+    (rows.length
+      ? list.view === 'full'
+        ? fullList(state, ms)
+        : compactList({ ...state, list }, ms)
+      : `<p class="record-meta request-empty">${esc(emptyText(list))}</p>`) +
+    listPager({ ...state, list })
+  );
+}
 
 function content(state, ms) {
   const { role, requests = [], assigned = [] } = state;
@@ -768,30 +1540,7 @@ function content(state, ms) {
       cards(history) +
       '</details>'
     : '';
-  if (role === 'admin') {
-    const limited = open.length >= 250;
-    return (
-      (limited
-        ? '<p class="access-note">한 번에 신청 250건까지 보여요. 처리한 뒤 새로고침해서 남은 신청을 확인해 주세요.</p>'
-        : '') +
-      groups
-        .map(([title, types]) => {
-          const items = open.filter(item => types.includes(item.kind));
-          return (
-            `<section class="request-group"><h3>${title}</h3>` +
-            (types.includes('student-role') ? bulkTools(state, items, ms) : '') +
-            (items.length
-              ? cards(items)
-              : limited
-                ? '<p class="record-meta">현재 목록에 표시할 신청이 없어요.</p>'
-                : '<p class="record-meta">대기 중인 신청이 없어요.</p>') +
-            '</section>'
-          );
-        })
-        .join('') +
-      past
-    );
-  }
+  if (role === 'admin') return adminContent(state, ms);
   const pending = role === 'pending';
   return (
     (pending
@@ -843,7 +1592,12 @@ export function renderClassRequests(state = {}, ms = Date.now()) {
       ? `<p class="access-note" id="class-request-message" tabindex="-1" role="status">` +
         `${esc(message)}</p>`
       : '') +
-    (loaded ? content(state, ms) : '') +
+    (loaded
+      ? content(state, ms)
+      : // A bulk approval's summary stays even when the list could not be read again after it.
+        role === 'admin' && state.bulk?.result
+        ? bulkResultSection(state)
+        : '') +
     '</section>'
   );
 }

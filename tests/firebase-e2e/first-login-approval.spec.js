@@ -123,6 +123,33 @@ async function refresh(page) {
   expect((await loaded).status()).toBe(200);
   await expect(control).toBeEnabled();
 }
+// The administrator's list shows one page of one tab (가입·승인 개편 v2, 3A): this test's
+// applicants are found by searching the test prefix (in their emails), in the full card view.
+const listed = page =>
+  page.waitForResponse(
+    response =>
+      response.url() === origin + endpoint && response.request().postDataJSON()?.action === 'list',
+  );
+async function adminList(page, tab = 'pending') {
+  const query = page.locator('#class-request-query');
+  await expect(query).toBeEnabled();
+  if ((await query.inputValue()) !== prefix) {
+    await query.fill(prefix);
+    const loaded = listed(page);
+    await query.press('Enter');
+    expect((await loaded).status()).toBe(200);
+  }
+  const tabButton = page.locator('#class-request-tab-' + tab);
+  if ((await tabButton.getAttribute('aria-pressed')) !== 'true') {
+    const loaded = listed(page);
+    await tabButton.press('Enter');
+    expect((await loaded).status()).toBe(200);
+    await expect(tabButton).toHaveAttribute('aria-pressed', 'true');
+  }
+  const full = page.locator('#class-request-view-full');
+  if ((await full.getAttribute('aria-pressed')) !== 'true') await full.press('Enter');
+  await expect(full).toHaveAttribute('aria-pressed', 'true');
+}
 async function fits(page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
     true,
@@ -283,6 +310,7 @@ test('a student fills the first-login form and the administrator approves it in 
     await loginToRequests(manager, admin, 1440);
     await expect(manager.locator('main h1')).toHaveText('오늘 할 일');
     await refresh(manager);
+    await adminList(manager);
     const row = card(manager, id);
     await expect(row.locator('.request-profile')).toHaveText(
       '김하늘 · 학번 20312 · ' + tableRoom + ' 12번',
@@ -333,6 +361,9 @@ test('a student fills the first-login form and the administrator approves it in 
     await expect(done).toContainText('이름·학번 저장·학급 배정까지 마쳤어요.');
     await shown(done);
     await fits(manager);
+    // The approved request leaves 승인 대기 for 승인됨.
+    await expect(row).toHaveCount(0);
+    await adminList(manager, 'approved');
     await expect(row).toHaveAttribute('data-status', 'approved');
     await expect(row).toContainText('입력한 학교 정보 확인');
   } finally {
@@ -401,6 +432,7 @@ test('the administrator corrects a name and a class and approves two students at
 
   await loginToRequests(page, admin, 360);
   await refresh(page);
+  await adminList(page);
   for (const id of [first, second])
     await expect(card(page, id)).toHaveAttribute('data-status', 'pending');
   // Teacher signups are never approved in bulk; their subject classes are suggested instead.
@@ -474,13 +506,19 @@ test('the administrator corrects a name and a class and approves two students at
   const confirm = bulk.locator('[data-request-action="bulk-approve"]');
   await expect(confirm).toHaveText('2명 승인 확정');
   await confirm.press('Enter');
-  const done = page.locator('#class-request-message');
-  await expect(done).toHaveText('2명을 승인했어요.');
+  const done = page.locator('#class-request-bulk .request-bulk-counts');
+  await expect(done).toHaveText('선택한 2명 중 2명을 승인했어요.');
+  await expect(page.locator('#class-request-bulk [data-outcome="complete"]')).toContainText(
+    '배정까지 완료 · 2명',
+  );
   await shown(done);
   await fits(page);
+  // The approved students leave 승인 대기; the teacher stays there.
+  for (const id of [first, second]) await expect(card(page, id)).toHaveCount(0);
+  await expect(card(page, teacherRequest)).toHaveAttribute('data-status', 'pending');
+  await adminList(page, 'approved');
   for (const id of [first, second])
     await expect(card(page, id)).toHaveAttribute('data-status', 'approved');
-  await expect(card(page, teacherRequest)).toHaveAttribute('data-status', 'pending');
 
   for (const uid of [matched, unmatched])
     expect((await auth.getUser(uid)).customClaims).toEqual({
@@ -521,6 +559,7 @@ test('two students of the same class are approved at once into the suggested cla
   ];
   await loginToRequests(page, admin, 1440);
   await refresh(page);
+  await adminList(page);
   for (const id of ids) {
     await expect(page.locator('#request-class-' + id)).toHaveValue(classId);
     await page.locator('#request-select-' + id).check();
@@ -530,7 +569,9 @@ test('two students of the same class are approved at once into the suggested cla
   await expect(bulk.locator('li[data-state="ready"]')).toHaveCount(2);
   await expect(bulk.locator('[data-request-action="bulk-approve"]')).toHaveText('2명 승인 확정');
   await bulk.locator('[data-request-action="bulk-approve"]').press('Enter');
-  await expect(page.locator('#class-request-message')).toHaveText('2명을 승인했어요.');
+  await expect(page.locator('#class-request-bulk .request-bulk-counts')).toHaveText(
+    '선택한 2명 중 2명을 승인했어요.',
+  );
   for (const uid of [one, two]) {
     expect((await auth.getUser(uid)).customClaims.role).toBe('student');
     await expectStudentIn(uid, classId);

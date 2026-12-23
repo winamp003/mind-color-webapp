@@ -4,7 +4,13 @@
 // same review hashes and version checks. Synthetic people only.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { handleRequest, proposedRequest, requestInput } from '../server/class-requests-core.mjs';
+import {
+  LIST_TABS,
+  handleRequest,
+  listAccount,
+  proposedRequest,
+  requestInput,
+} from '../server/class-requests-core.mjs';
 import { ClassManagementError, classFail, classHash } from '../server/class-management-core.mjs';
 import { ApprovalError } from '../server/user-approval-core.mjs';
 import { createClassRequestsController } from '../src/class-requests.js';
@@ -62,10 +68,25 @@ function school(count = 3) {
     });
   }
   const calls = { assigned: [], approve: [], preview: [] };
+  const jobs = new Map(),
+    runs = new Map();
+  let ops = 0;
+  const pad = n => String(n).padStart(11, '0');
+  const patchJob = (id, { steps, stepIds, ...rest }) => {
+    const job = jobs.get(id);
+    Object.assign(job, rest, {
+      steps: { ...job.steps, ...steps },
+      stepIds: { ...job.stepIds, ...stepIds },
+    });
+  };
   const hooks = { afterAssign: () => {}, previewDown: false };
   const deps = {
     now: () => ms,
     rows: async () => rows.map(row => ({ ...row })),
+    // The paged administrator list (가입·승인 개편 v2 3A) reads one tab and the accounts.
+    tabRows: async tab =>
+      rows.filter(row => LIST_TABS[tab].includes(row.status)).map(row => ({ ...row })),
+    allAccounts: async () => [...people.values()].map(listAccount),
     find: async (actor, id) => {
       const row = rows.find(item => item.id === id);
       if (!row) classFail(404, 'REQUEST_NOT_FOUND');
@@ -74,10 +95,34 @@ function school(count = 3) {
     context: async () => ({ assigned: [], classes: [] }),
     classList: async () => [{ ...room }],
     paperStatus: async () => new Map(),
-    transition: async (actor, item, status) => {
-      rows.find(row => row.id === item.id).status = status;
-      return ids(9);
+    // Each approval's job (3B) is kept with its request, as the Firestore transaction does.
+    transition: async (actor, item, status, reason, operationId, options = {}) => {
+      const row = rows.find(each => each.id === item.id);
+      row.status = status;
+      const id = status === 'processing' ? 'abcabcab-1234-4444-abcd-9' + pad(++ops) : operationId;
+      if (options.job) jobs.set(id, { ...options.job, id });
+      if (options.jobPatch && jobs.has(id)) patchJob(id, options.jobPatch);
+      const state = options.job?.state ?? options.jobPatch?.state;
+      if (state) row.jobState = state;
+      row.operationId = status === 'pending' ? null : id;
+      return id;
     },
+    recordJob: async (id, patch) => patchJob(id, patch),
+    saveJob: async (item, id, patch) => {
+      patchJob(id, patch);
+      rows.find(row => row.id === item.id).jobState = patch.state;
+    },
+    // The administrator's current run (3B): the controller starts one and reads it back after.
+    startRun: async (uid, run) => {
+      runs.set(uid, { ...run });
+    },
+    readRun: async uid => runs.get(uid) ?? null,
+    closeRun: async uid => {
+      if (runs.has(uid)) runs.get(uid).closed = true;
+    },
+    runJobs: async runId => [...jobs.values()].filter(job => job.runId === runId),
+    requestsByIds: async wanted =>
+      new Map(rows.filter(row => wanted.includes(row.id)).map(row => [row.id, { ...row }])),
     approval: {
       getUser: async uid => people.get(uid),
       readApproval: async () => null,
@@ -127,7 +172,7 @@ function school(count = 3) {
       throw Error('unexpected denial');
     },
   });
-  return { room, rows, calls, hooks, deps, serve, controller };
+  return { room, rows, calls, hooks, deps, serve, controller, jobs, runs };
 }
 async function previewAll(c) {
   c.reset('admin');
@@ -143,8 +188,16 @@ test('three students of the same class are all approved and assigned in one bulk
   assert.equal(bulk.items.length, 3);
   assert.ok(bulk.items.every(item => item.review && item.plan?.classroom?.id === 'c23'));
   await s.controller.act('bulk-approve');
-  assert.match(s.controller.state.message, /^3명을 승인했어요/);
-  assert.doesNotMatch(s.controller.state.message, /승인하지 못했어요|처리하지 않았어요/);
+  const result = s.controller.state.bulk.result;
+  assert.deepEqual(
+    result.complete.map(item => item.id),
+    [ids(1), ids(2), ids(3)],
+  );
+  assert.deepEqual(
+    [result.skipped, result.verify, result.notRun, result.roleOnly],
+    [[], [], [], []],
+  );
+  assert.equal(result.stop, '');
   assert.deepEqual(
     s.rows.map(row => row.status),
     ['approved', 'approved', 'approved'],
@@ -161,6 +214,14 @@ test('three students of the same class are all approved and assigned in one bulk
   assert.equal(s.room.version, 7);
   // One preview of all, then a fresh review for each student right before their approval.
   assert.deepEqual(s.calls.preview, [[ids(1), ids(2), ids(3)], [ids(1)], [ids(2)], [ids(3)]]);
+  // The run (3B) holds the three students, each with one complete job of that run.
+  const status = await s.serve({ action: 'run-status' });
+  assert.equal(status.run.total, 3);
+  assert.equal(status.run.counts.complete, 3);
+  assert.deepEqual(
+    [...s.jobs.values()].map(job => [job.requestId, job.state, job.runId]),
+    [ids(1), ids(2), ids(3)].map(id => [id, 'complete', status.run.id]),
+  );
 });
 
 test('a single approval still refuses a review taken before the class changed', async () => {
@@ -194,7 +255,9 @@ test('a single approval still refuses a review taken before the class changed', 
   assert.equal((await approve(2, again.items[0].review)).ok, true);
 });
 
-test('a class that changed what the administrator saw stops the rest of the bulk approval', async () => {
+// A changed plan skips that student only (가입·승인 개편 v2 3A): the renamed class changes the plan of
+// both later students, so neither is approved and both are reported as skipped.
+test('a class that changed what the administrator saw skips the students it changed', async () => {
   const s = school(3);
   await previewAll(s.controller);
   // The class is renamed while the first student is being assigned.
@@ -203,10 +266,19 @@ test('a class that changed what the administrator saw stops the rest of the bulk
     s.hooks.afterAssign = () => {};
   };
   await s.controller.act('bulk-approve');
-  const message = s.controller.state.message;
-  assert.match(message, /^1명을 승인했어요/);
-  assert.match(message, /1명은 승인하지 못했어요/);
-  assert.match(message, /바뀐 신청이 있어 남은 신청은 처리하지 않았어요/);
+  const result = s.controller.state.bulk.result;
+  assert.deepEqual(
+    result.complete.map(item => item.id),
+    [ids(1)],
+  );
+  assert.deepEqual(
+    result.skipped.map(item => [item.id, item.code]),
+    [
+      [ids(2), 'PLAN_CHANGED'],
+      [ids(3), 'PLAN_CHANGED'],
+    ],
+  );
+  assert.deepEqual([result.verify, result.notRun, result.stop], [[], [], '']);
   assert.deepEqual(s.calls.approve, [ids(1)]);
   assert.deepEqual(
     s.rows.map(row => row.status),
@@ -219,10 +291,16 @@ test('a student whose request closed meanwhile is skipped and the others are sti
   await previewAll(s.controller);
   s.rows[1].status = 'cancelled';
   await s.controller.act('bulk-approve');
-  const message = s.controller.state.message;
-  assert.match(message, /^2명을 승인했어요/);
-  assert.match(message, /1명은 승인하지 못했어요/);
-  assert.doesNotMatch(message, /처리하지 않았어요/);
+  const result = s.controller.state.bulk.result;
+  assert.deepEqual(
+    result.complete.map(item => item.id),
+    [ids(1), ids(3)],
+  );
+  assert.deepEqual(
+    result.skipped.map(item => item.id),
+    [ids(2)],
+  );
+  assert.deepEqual([result.verify, result.notRun, result.stop], [[], [], '']);
   assert.deepEqual(s.calls.approve, [ids(1), ids(3)]);
   assert.deepEqual(
     s.calls.assigned.map(item => item.uid),
@@ -236,8 +314,14 @@ test('an unknown answer to the fresh review stops the rest without approving', a
   s.hooks.previewDown = true;
   await s.controller.act('bulk-approve');
   assert.deepEqual(s.calls.approve, []);
-  assert.match(s.controller.state.message, /^0명을 승인했어요/);
-  assert.match(s.controller.state.message, /남은 신청은 처리하지 않았어요/);
+  const result = s.controller.state.bulk.result;
+  assert.deepEqual([result.complete, result.roleOnly, result.verify], [[], [], []]);
+  // The first student's review got no answer and the second was never tried: both not run.
+  assert.deepEqual(
+    result.notRun.map(item => item.id),
+    [ids(1), ids(2)],
+  );
+  assert.equal(result.stop, 'PREVIEW');
   assert.deepEqual(
     s.rows.map(row => row.status),
     ['pending', 'pending'],
@@ -267,7 +351,11 @@ test('a name corrected before the bulk preview goes with every fresh review and 
   assert.equal(corrected.plan.profile.name, '가상 고친 이름');
   assert.equal(corrected.extras.profile.name, '가상 고친 이름');
   await c.act('bulk-approve');
-  assert.equal(c.state.message, '2명을 승인했어요.');
+  assert.deepEqual(
+    c.state.bulk.result.complete.map(item => item.id),
+    [ids(1), ids(2)],
+  );
+  assert.equal(c.state.bulk.result.stop, '');
   assert.deepEqual(s.calls.approve, [ids(1), ids(2)]);
   assert.deepEqual(s.calls.preview, [[ids(1), ids(2)], [ids(1)], [ids(2)]]);
   assert.deepEqual(saved, [

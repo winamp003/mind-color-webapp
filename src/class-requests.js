@@ -67,7 +67,25 @@ const errors = {
   ROSTER_CHECK_REQUIRED:
     '명렬과 다른 점이 있어요. 확인한 뒤 ‘명렬과 다른 점을 확인했어요’를 체크해 주세요.',
   ROSTER_LIMIT: '명렬을 불러오지 못했어요. 잠시 뒤 다시 해 주세요.',
+  RATE_LIMITED:
+    '요청이 많아 서버가 잠시 받지 않아요. 1분쯤 기다린 뒤 다시 해 주세요. 처리하지 않은 학생은 목록에 그대로 있어요.',
+  LIST_LIMIT:
+    '신청이 너무 많아 한 번에 불러올 수 없어요. 학년이나 반으로 걸러서 다시 불러와 주세요.',
+  // 가입·승인 개편 v2 3B: result checks and the steps done again.
+  NOTHING_TO_VERIFY: '확인할 결과가 없어요. 신청 새로고침을 눌러 지금 상태를 봐 주세요.',
+  STILL_PROCESSING: '아직 처리 중일 수 있어요. 1분쯤 뒤에 다시 확인해 주세요.',
+  NOTHING_TO_RETRY: '다시 할 남은 처리가 없어요. 신청 새로고침을 눌러 지금 상태를 봐 주세요.',
+  RETRY_BUSY: '이미 다시 하는 중이에요.',
+  ALREADY_APPROVED:
+    '이 계정은 다른 메뉴에서 이미 승인됐어요. 학급은 학급 화면에서 정하고, 이 신청은 반려해 주세요.',
+  ROLE_UNCONFIRMED:
+    '계정 승인 기록은 있는데 결과를 확인하지 못했어요. 사용자 화면의 계정 관리에서 이 계정의 역할을 확인해 주세요.',
+  ORIGINAL_ACTOR_REQUIRED: '처음 승인한 관리자가 확인해야 해요.',
 };
+// Codes that tell the administrator what to do next rather than that something failed.
+const guidanceCodes = ['ALREADY_APPROVED'];
+// The message for a server code, or '' when there is none (the view uses it for bulk results).
+export const requestErrorText = code => errors[code] || '';
 // A student's signup the roster did not confirm (가입·승인 개편 v2, 2단계). Never which field, never
 // another class: the student checks again or sends it as it is for the administrator to check.
 export { ROSTER_UNCONFIRMED_TEXT };
@@ -102,6 +120,125 @@ function rosterOf(value) {
     candidates: Array.isArray(value.candidates) ? value.candidates.slice(0, 5) : [],
   };
 }
+// An exact roster match: the only one a bulk approval takes without the administrator's check.
+export const exactMatch = match => match?.status === 'match' && match.ambiguous !== true;
+
+// The administrator's list (가입·승인 개편 v2 3A): the server sends one page at a time, after it
+// filtered and sorted every request of the tab, and a cursor for the next page. 이전 goes back
+// through the cursors already used.
+export const LIST_TABS = ['pending', 'approved', 'closed'];
+export const LIST_SIZES = [10, 30, 50, 70, 100];
+export const LIST_SORTS = ['class', 'newest', 'oldest'];
+export const LIST_ROSTER = ['match', 'needs-check', 'no-roster', 'taken'];
+export const LIST_KINDS = ['student', 'teacher', 'class', 'profile', 'account'];
+const QUERY_MAX = 60;
+export const blankList = () => ({
+  tab: 'pending',
+  size: 50,
+  sort: 'class',
+  grade: '',
+  section: '',
+  roster: '',
+  kind: '',
+  // The search applied to the list, and what is typed in the box (sent only by 검색).
+  query: '',
+  draft: '',
+  view: 'compact',
+  after: null,
+  stack: [],
+  total: 0,
+  start: 0,
+  next: null,
+  // The row whose card is open under it in the one-line list.
+  expanded: '',
+  // 처리할 것이 남은 것만 (3B): approved requests with steps left, or results to check.
+  attention: false,
+});
+// The list request for the page shown. Only set filters go; a 반 goes only with its 학년, the
+// roster filter never with the closed tab and 신청서 없는 계정 only with the approved tab.
+export function listBody(list) {
+  const body = { action: 'list', tab: list.tab, size: list.size, sort: list.sort };
+  if (list.after) body.after = list.after;
+  const grade = Number(list.grade);
+  if ([1, 2, 3].includes(grade)) {
+    body.grade = grade;
+    const section = Number(list.section);
+    if (list.section !== '' && Number.isInteger(section) && section >= 1 && section <= 20)
+      body.section = section;
+  }
+  if (LIST_ROSTER.includes(list.roster) && list.tab !== 'closed') body.roster = list.roster;
+  if (LIST_KINDS.includes(list.kind) && (list.kind !== 'account' || list.tab === 'approved'))
+    body.kind = list.kind;
+  const query = String(list.query || '').trim();
+  if (query) body.query = query;
+  if (list.attention === true && list.tab !== 'closed') body.state = 'attention';
+  return body;
+}
+// The page facts of a list answer. An answer without them (a server from before 3A) is one page.
+function listMeta(result, list) {
+  const meta = result.list;
+  if (meta === undefined) return { total: result.requests.length, start: 0, next: null };
+  if (
+    !meta ||
+    typeof meta !== 'object' ||
+    meta.tab !== list.tab ||
+    !Number.isInteger(meta.total) ||
+    meta.total < 0 ||
+    !Number.isInteger(meta.start) ||
+    meta.start < 0 ||
+    (meta.next !== null && typeof meta.next !== 'string')
+  )
+    throw Error('INVALID_RESULT');
+  return { total: meta.total, start: meta.start, next: meta.next || null };
+}
+
+// A bulk approval takes up to 100 students of one page. The server previews at most 25 at once
+// in a body of at most 8,192 bytes, so the preview goes in parts of at most 25 students whose JSON
+// stays under 8,000 bytes (long Korean names make a part smaller; a name is never cut).
+export const BULK_LIMIT = 100;
+export const BULK_CHUNK = 25;
+export const BULK_BODY_BYTES = 8000;
+const encoder = new TextEncoder();
+const bodyBytes = items => encoder.encode(JSON.stringify({ action: 'bulk-preview', items })).length;
+export function bulkChunks(items, { limit = BULK_CHUNK, bytes = BULK_BODY_BYTES } = {}) {
+  const chunks = [],
+    oversize = [];
+  let chunk = [];
+  for (const item of items) {
+    if (bodyBytes([item]) > bytes) {
+      oversize.push(item);
+      continue;
+    }
+    if (chunk.length < limit && bodyBytes([...chunk, item]) <= bytes) chunk.push(item);
+    else {
+      chunks.push(chunk);
+      chunk = [item];
+    }
+  }
+  if (chunk.length) chunks.push(chunk);
+  return { chunks, oversize };
+}
+// Netlify lets 60 calls a minute through to the class-requests function per IP and domain. The
+// administrator's screen keeps to 40 in any 60 seconds (lists, previews and approvals alike) and
+// waits as long as a 429 says (1–120 seconds, 60 when it does not say) before sending the same call
+// again, at most three times.
+export const RATE_CALLS = 40;
+export const RATE_WINDOW = 60000;
+export const RETRY_LIMIT = 3;
+// The plan without the roster stamp and candidates: what a new roster stamp may change when the
+// match stays exact.
+const planCore = plan =>
+  plan?.roster
+    ? {
+        ...plan,
+        roster: {
+          status: plan.roster.status,
+          ambiguous: plan.roster.ambiguous === true,
+          confirmed: plan.roster.confirmed === true,
+        },
+      }
+    : plan || null;
+const exactUnchecked = roster => exactMatch(roster) && roster.confirmed !== true;
 // Approving a self-reported signup may leave the reason empty; this is what the applicant sees.
 export const DEFAULT_APPROVAL_REASON = '입력한 학교 정보 확인';
 const followUpLabels = {
@@ -126,6 +263,215 @@ export function followUpMessage(result, role = 'student') {
     failed.map(key => ' ' + label(key) + '은 하지 못했어요. ' + followUpHelp[key]).join('')
   );
 }
+// The steps after the role that did not finish (for a student: 이름·학번 저장, 학급 배정).
+export const failedSteps = result =>
+  result && typeof result === 'object'
+    ? Object.entries(result)
+        .filter(([key, value]) => followUpLabels[key] && value !== 'done')
+        .map(([key]) => followUpLabels[key])
+    : [];
+
+// 가입·승인 개편 v2 3B: what an approval did, step by step (계정 승인 / 이름·학번 저장 / 학급 배정 /
+// 교과 등록). The server keeps the job; the screen shows its state and the steps still to do.
+export const JOB_STEPS = ['role', 'roster', 'classroom', 'subjects'];
+const JOB_STATES = ['running', 'complete', 'partial', 'verify', 'returned'];
+const STEP_VALUE = /^(?:pending|done|skip|(?:failed|unknown):[A-Z_]{2,40})$/;
+const jobStepLabels = {
+  role: '계정 승인',
+  roster: '이름·학번 저장',
+  classroom: '학급 배정',
+  subjects: '교과 등록',
+};
+// A teacher has no 학번: their roster step is only the name.
+export const stepLabel = (step, role = 'student') =>
+  step === 'roster' && role === 'teacher' ? '이름 저장' : jobStepLabels[step] || '';
+const stepsOf = value => {
+  const steps = {};
+  if (value && typeof value === 'object')
+    for (const step of JOB_STEPS)
+      if (typeof value[step] === 'string' && STEP_VALUE.test(value[step]))
+        steps[step] = value[step];
+  return steps;
+};
+// The job the server answered with ({ id, state, main, steps, code? }), or null when it is not one.
+export function jobOf(value) {
+  if (!value || typeof value !== 'object' || !JOB_STATES.includes(value.state)) return null;
+  return {
+    id: typeof value.id === 'string' ? value.id : '',
+    state: value.state,
+    main: typeof value.main === 'string' ? value.main : '',
+    steps: stepsOf(value.steps),
+    code: typeof value.code === 'string' ? value.code : '',
+  };
+}
+// The steps a list row shows: the job's when the answer carries it, otherwise the follow-ups kept
+// on the request (an approved request's role is done).
+export function rowSteps(row) {
+  const job = jobOf(row?.job);
+  if (job) return job.steps;
+  const steps = row?.status === 'approved' ? { role: 'done' } : {};
+  const follow = row?.followUps;
+  if (follow && typeof follow === 'object')
+    for (const step of JOB_STEPS.slice(1))
+      if (typeof follow[step] === 'string')
+        steps[step] = STEP_VALUE.test(follow[step]) ? follow[step] : 'failed:UNAVAILABLE';
+  return steps;
+}
+// The steps still to do: failed, of unknown result, or not run yet.
+export const openSteps = steps =>
+  JOB_STEPS.filter(step => steps[step] && steps[step] !== 'done' && steps[step] !== 'skip');
+export const stepCode = value => String(value || '').split(':')[1] || '';
+export const jobStateOf = row =>
+  JOB_STATES.includes(row?.jobState) ? row.jobState : jobOf(row?.job)?.state || '';
+// "계정 승인 완료 · 학급 배정 실패", or with two steps or more "계정 승인 완료 · 남은 처리 2개".
+export function partialText(steps, role = 'student') {
+  const open = openSteps(steps).filter(step => step !== 'role');
+  if (open.length > 1) return '계정 승인 완료 · 남은 처리 ' + open.length + '개';
+  if (!open.length) return '계정 승인 완료 · 남은 처리 있음';
+  return (
+    '계정 승인 완료 · ' +
+    stepLabel(open[0], role) +
+    (steps[open[0]] === 'pending' ? ' 남음' : ' 실패')
+  );
+}
+// What an approved request shows in the list and on its card: 승인됨, the steps left (partial), 결과
+// 확인 필요, or for an approval from before 3B whose follow-ups did not all finish, a pointer to the
+// class and roster pages (it is never run again from here). Null for a request not approved.
+export function approvalState(row) {
+  if (row?.status !== 'approved' || row.kind === 'account') return null;
+  const state = jobStateOf(row);
+  const steps = rowSteps(row);
+  if (state === 'partial') return { kind: 'partial', text: partialText(steps, profileRoleOf(row)) };
+  if (state === 'verify') return { kind: 'verify', text: '결과 확인 필요' };
+  if (!state && openSteps(steps).some(step => step !== 'role'))
+    return {
+      kind: 'legacy',
+      text: '승인됨 · 뒤따르는 처리 확인 필요(학급·명단 화면에서 확인)',
+    };
+  return { kind: 'complete', text: '승인됨' };
+}
+const stepReasons = {
+  CLASS_CHANGED: '학급 정보가 그사이 바뀌었어요.',
+  ACCOUNT_CHANGE_BUSY: '다른 관리 작업이 진행 중이었어요.',
+  ROSTER_TAKEN: '이 학번을 다른 계정이 쓰고 있어요.',
+  SUBJECT_LIMIT: '과목이 5개를 넘어요. 교사 업무 메뉴에서 먼저 정리해 주세요.',
+  SUBJECT_CLASS_LIMIT: '한 과목의 수업 학급이 30개를 넘어요.',
+  CLASS_NOT_FOUND: '학급이 없거나 운영이 끝났어요.',
+  CLASS_INACTIVE: '운영이 끝난 학급이에요.',
+  CLASS_MISMATCH: '수업 학급이 올해 학급과 맞지 않아요.',
+  STUDENT_ALREADY_ASSIGNED: '이미 다른 학급에 배정돼 있어요. 학급 메뉴에서 먼저 정리해 주세요.',
+  ORIGINAL_ACTOR_REQUIRED: '처음 승인한 관리자가 다시 해야 해요.',
+  VERIFY_REQUIRED: '결과를 확인하지 못했어요.',
+  UNAVAILABLE: '잠시 처리하지 못했어요.',
+};
+// Why one step did not finish, in a short sentence.
+export const stepReason = code =>
+  stepReasons[code] || requestErrorText(code) || '처리하지 못했어요.';
+// What a single approval did, after 승인을 완료했어요.
+export function jobMessage(job, role = 'student') {
+  const names = list => list.map(step => stepLabel(step, role)).join('·');
+  const done = JOB_STEPS.filter(step => step !== 'role' && job.steps[step] === 'done');
+  const open = openSteps(job.steps).filter(step => step !== 'role');
+  const unknown = open.filter(step => job.steps[step].startsWith('unknown:'));
+  const left = open.filter(step => !unknown.includes(step));
+  return (
+    (done.length ? ' ' + names(done) + '까지 마쳤어요.' : '') +
+    (left.length ? ' ' + names(left) + '은 끝나지 않았어요.' : '') +
+    (unknown.length ? ' ' + names(unknown) + '은 결과를 확인하지 못했어요.' : '') +
+    (open.length ? ' 승인됨 탭에서 이 신청을 열어 남은 처리를 확인해 주세요.' : '')
+  );
+}
+// 남은 처리 다시 하기: the server's look at each step left ('ready', 'done' or 'failed:CODE').
+const RETRY_VALUE = /^(?:ready|done|failed:[A-Z_]{2,40})$/;
+function retryOf(result, id) {
+  if (
+    !result ||
+    typeof result.review !== 'string' ||
+    !result.review ||
+    !result.steps ||
+    typeof result.steps !== 'object'
+  )
+    throw Error('INVALID_RESULT');
+  const steps = {};
+  for (const step of JOB_STEPS) {
+    const value = result.steps[step];
+    if (value === undefined) continue;
+    if (typeof value !== 'string' || !RETRY_VALUE.test(value)) throw Error('INVALID_RESULT');
+    steps[step] = value;
+  }
+  const job = jobOf(result.job);
+  const recorded = job?.steps || {};
+  const ready = JOB_STEPS.filter(step => steps[step] === 'ready');
+  // A step the job still records as not done that the server found done (the result record was
+  // lost): confirming only fixes the record.
+  const fixes = JOB_STEPS.filter(step => steps[step] === 'done' && recorded[step] !== 'done');
+  // No step left at all: every step finished and only the job's state is behind, so confirming
+  // fixes that record. Only refusals left: nothing would happen (the server says NOTHING_TO_RETRY).
+  const runnable = ready.length + fixes.length > 0 || !Object.keys(steps).length;
+  return { id, review: result.review, steps, job, ready, fixes, runnable };
+}
+// The last bulk approval of this administrator (approvalRuns): what happened to each student.
+export const RUN_OUTCOMES = [
+  'complete',
+  'partial',
+  'verify',
+  'skipped',
+  'failed',
+  'notRun',
+  'running',
+];
+const RUN_ID = /^[0-9a-f-]{36}$/i;
+function runOf(result) {
+  if (!result || typeof result !== 'object' || !Object.hasOwn(result, 'run'))
+    throw Error('INVALID_RESULT');
+  const run = result.run;
+  if (run === null) return null;
+  const counts = run?.counts;
+  if (
+    !run ||
+    typeof run !== 'object' ||
+    typeof run.id !== 'string' ||
+    !RUN_ID.test(run.id) ||
+    !Number.isInteger(run.total) ||
+    run.total < 0 ||
+    !counts ||
+    typeof counts !== 'object' ||
+    RUN_OUTCOMES.some(key => !Number.isInteger(counts[key]) || counts[key] < 0) ||
+    !Array.isArray(run.items)
+  )
+    throw Error('INVALID_RESULT');
+  return {
+    id: run.id,
+    total: run.total,
+    createdAt: Number.isFinite(run.createdAt) ? run.createdAt : null,
+    counts: Object.fromEntries(RUN_OUTCOMES.map(key => [key, counts[key]])),
+    items: run.items
+      .filter(item => item && typeof item.id === 'string' && RUN_OUTCOMES.includes(item.outcome))
+      .map(item => ({
+        id: item.id,
+        outcome: item.outcome,
+        code: typeof item.code === 'string' ? item.code : '',
+        display: item.display && typeof item.display === 'object' ? item.display : null,
+      })),
+  };
+}
+// The students a resumed run takes again: not run yet, or refused before anything was written.
+export const runLeft = run =>
+  run ? run.items.filter(item => item.outcome === 'notRun' || item.outcome === 'failed') : [];
+// The notice shows while something of the run is left: not run, to check, running or refused.
+export const runOpen = run =>
+  Boolean(run) &&
+  run.counts.notRun + run.counts.verify + run.counts.running + run.counts.failed > 0;
+const verifyTexts = {
+  ROLE_UNCONFIRMED: errors.ROLE_UNCONFIRMED,
+  ORIGINAL_ACTOR_REQUIRED: errors.ORIGINAL_ACTOR_REQUIRED,
+  ROSTER_UNCONFIRMED:
+    '학교 정보 저장 결과를 확인하지 못했어요. 사용자 화면의 학생 명렬에서 이름·학번을 확인해 주세요.',
+};
+const UNKNOWN_APPROVAL =
+  '승인 결과를 받지 못했어요. 같은 신청을 다시 승인하지 말고 아래 목록에서 지금 상태를 확인해 주세요. ‘결과 확인 필요’로 보이면 ‘결과 확인하기’를 눌러 주세요.';
+const unknownResult = error =>
+  !error.status || error.status >= 500 || error.code === 'VERIFY_REQUIRED';
 // The same plan always gives the same text, whatever order the server wrote its keys in.
 const canonical = value =>
   Array.isArray(value)
@@ -461,8 +807,39 @@ const initial = role => ({
   info: blankSchoolInfo(),
   // The roster did not confirm the student's signup: 다시 확인하기 / 그대로 승인 요청.
   rosterAsk: false,
+  // The administrator's page of the list, its filters and view (kept across reloads).
+  list: blankList(),
+  // Seconds left while the administrator's screen waits for the call limit (0 when not waiting).
+  wait: 0,
+  // What 명렬과 일치하는 학생만 선택 picked, said next to the selection count.
+  bulkNote: '',
+  // 3B: the last bulk approval that did not finish (read once when the list first loads), whether
+  // it was read, and the open 남은 처리 다시 하기 of one approved request.
+  run: null,
+  runLoaded: false,
+  retry: null,
 });
 const textFields = ['reason', 'name', 'number', 'subjectName', 'bulkReason'];
+const listFields = [
+  'list-size',
+  'list-grade',
+  'list-section',
+  'list-roster',
+  'list-kind',
+  'list-sort',
+  'list-attention',
+];
+// 3B: result checks, steps done again, and the last bulk approval.
+const jobActions = ['verify', 'retry', 'retry-confirm', 'retry-cancel', 'run-resume', 'run-close'];
+const listActions = [
+  'list-tab',
+  'list-next',
+  'list-prev',
+  'list-search',
+  'list-clear',
+  'list-view',
+  'row-open',
+];
 const editFields = ['edit-name', 'edit-number'];
 const classFields = ['grade', 'toClassId', 'fromClassId'];
 const profileFields = [
@@ -486,7 +863,6 @@ const adminFields = [
   'edit-entryYear',
   'choice-roster',
 ];
-const BULK_LIMIT = 25;
 const approvedRole = role => ['student', 'teacher'].includes(role);
 // The profile form is open for a pending account and while an approved user corrects 내 학교 정보.
 const formOpen = current =>
@@ -533,30 +909,84 @@ export function createClassRequestsController({
   onDenied,
   send = fetch,
   now = Date.now,
+  // The call limit's clock and wait (tests give a fake pair so a long bulk approval runs at once).
+  clock = Date.now,
+  wait = ms => new Promise(resolve => setTimeout(resolve, ms)),
 }) {
   let state = initial(null);
   const reset = (role = null) => {
     state = initial(role);
   };
+  // When the administrator's last calls went out (any session: the limit is per IP and domain).
+  const recent = [];
+  // Waits until one more call fits in the last 60 seconds, showing the seconds left.
+  async function pace(current) {
+    for (;;) {
+      const at = clock();
+      while (recent.length && at - recent[0] >= RATE_WINDOW) recent.shift();
+      if (recent.length < RATE_CALLS) {
+        recent.push(at);
+        current.wait = 0;
+        return true;
+      }
+      const left = recent[0] + RATE_WINDOW - at;
+      current.wait = Math.ceil(left / 1000);
+      onChange();
+      await wait(Math.min(1000, left));
+      if (current !== state) return false;
+    }
+  }
+  // A 429: Netlify did not run the call. It is sent again after the time it asks for.
+  function retryAfter(response) {
+    const raw = String(response.headers?.get?.('Retry-After') ?? '').trim();
+    let seconds = /^\d+$/.test(raw) ? Number(raw) : NaN;
+    if (!Number.isFinite(seconds) && raw) {
+      const at = Date.parse(raw);
+      if (Number.isFinite(at)) seconds = Math.ceil((at - clock()) / 1000);
+    }
+    return Number.isFinite(seconds) ? Math.min(120, Math.max(1, seconds)) : 60;
+  }
+  async function hold(current, seconds) {
+    for (let left = seconds; left > 0; left--) {
+      current.wait = left;
+      onChange();
+      await wait(1000);
+      if (current !== state) return false;
+    }
+    current.wait = 0;
+    return true;
+  }
   async function call(current, body) {
-    const token = await getToken();
-    if (current !== state) return;
-    const response = await send(apiEndpoint('class-requests'), {
-      method: 'POST',
-      credentials: 'same-origin',
-      cache: 'no-store',
-      redirect: 'error',
-      headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    });
-    const data = await response.json();
-    if (!response.ok)
-      throw Object.assign(Error('REQUEST_FAILED'), {
-        code: data.code,
-        status: response.status,
-        roster: rosterOf(data.roster),
+    const admin = current.role === 'admin';
+    for (let attempt = 0; ; attempt++) {
+      const token = await getToken();
+      if (current !== state) return;
+      if (admin && !(await pace(current))) return;
+      const response = await send(apiEndpoint('class-requests'), {
+        method: 'POST',
+        credentials: 'same-origin',
+        cache: 'no-store',
+        redirect: 'error',
+        headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
       });
-    return data;
+      if (admin && response.status === 429) {
+        if (attempt >= RETRY_LIMIT) {
+          current.wait = 0;
+          throw Object.assign(Error('REQUEST_FAILED'), { code: 'RATE_LIMITED', status: 429 });
+        }
+        if (!(await hold(current, retryAfter(response)))) return;
+        continue;
+      }
+      const data = await response.json();
+      if (!response.ok)
+        throw Object.assign(Error('REQUEST_FAILED'), {
+          code: data.code,
+          status: response.status,
+          roster: rosterOf(data.roster),
+        });
+      return data;
+    }
   }
   // Keeps what the user was typing or choosing across a list reload.
   function carry(current, result) {
@@ -586,7 +1016,7 @@ export function createClassRequestsController({
         )
         .map(row => row.id),
     );
-    return {
+    const kept = {
       reasons,
       choices,
       selected: current.selected.filter(id => bulkable.has(id) && !rosterMoved.has(id)),
@@ -594,6 +1024,16 @@ export function createClassRequestsController({
       bulkReason: current.bulkReason,
       info: current.info,
     };
+    if (current.role === 'admin') {
+      // The page, filters and view stay; an open card only while its row is still on the page.
+      const list = current.list;
+      if (!result.requests.some(row => row.id === list.expanded)) list.expanded = '';
+      kept.list = list;
+      // The notice of the last bulk approval is its own; a new list does not change it.
+      kept.run = current.run;
+      kept.runLoaded = current.runLoaded;
+    }
+    return kept;
   }
   // A new roster (another stamp) or a new match leaves nothing checked from before: the match, the
   // administrator's check and the bulk selection. True when that happened.
@@ -611,18 +1051,142 @@ export function createClassRequestsController({
     return true;
   }
   async function reload(current, action) {
-    const result = await call(current, { action: current.role === 'admin' ? 'list' : 'mine' });
+    const admin = current.role === 'admin';
+    const result = await call(current, admin ? listBody(current.list) : { action: 'mine' });
     if (current !== state) return false;
     if (result?.role !== current.role || !Array.isArray(result.requests))
       throw Error('INVALID_RESULT');
+    const meta = admin ? listMeta(result, current.list) : null;
     if (action === 'refresh' && approvedRole(current.role)) {
       await onAssigned?.(result.assigned);
       if (current !== state) return false;
     }
-    Object.assign(current, initial(current.role), result, carry(current, result), {
+    const { list: _page, ...rest } = result;
+    Object.assign(current, initial(current.role), rest, carry(current, result), {
       loaded: true,
     });
+    if (meta) Object.assign(current.list, meta);
     return true;
+  }
+  // What stays when the administrator's list is dropped after an error: the form, the school
+  // details card and the list's filters (with the first page).
+  const cleared = current => ({
+    profile: current.profile,
+    info: current.info,
+    list: Object.assign(current.list, { after: null, stack: [], expanded: '' }),
+    run: current.run,
+    runLoaded: current.runLoaded,
+  });
+  // The last bulk approval of this administrator. A server that keeps no runs (or an answer that
+  // is not one) shows no notice; a lost answer or a 5xx is asked again with the next refresh.
+  // False only when the page moved on meanwhile.
+  async function loadRun(current) {
+    try {
+      const result = await call(current, { action: 'run-status' });
+      if (current !== state) return false;
+      current.run = runOf(result);
+      current.runLoaded = true;
+    } catch (error) {
+      if (current !== state) return false;
+      if ([401, 403].includes(error.status)) throw error;
+      if (
+        error.message === 'INVALID_RESULT' ||
+        (error.status >= 400 && error.status < 500 && error.status !== 429)
+      )
+        current.runLoaded = true;
+    }
+    return true;
+  }
+  // Another page, tab, filter, size or order: nothing chosen on this page goes with it. A failed
+  // load keeps the rows shown and the filters they were loaded with.
+  async function loadPage(current, before, focus) {
+    Object.assign(current, {
+      selected: [],
+      bulk: null,
+      preview: null,
+      error: '',
+      message: '',
+      bulkNote: '',
+      busy: true,
+    });
+    current.list.expanded = '';
+    onChange();
+    try {
+      await reload(current, 'list');
+    } catch (error) {
+      if (current !== state) return;
+      if ([401, 403].includes(error.status)) return onDenied();
+      current.list = before;
+      before.expanded = '';
+      current.error = errors[error.code] || '목록을 불러오지 못했어요. 잠시 뒤 다시 해 주세요.';
+    } finally {
+      if (current === state) {
+        current.busy = false;
+        current.wait = 0;
+        onChange(current.error ? 'error' : 'list', focus);
+      }
+    }
+  }
+  function listTool(current, action, id) {
+    if (current.role !== 'admin') return;
+    const list = current.list;
+    if (action === 'list-view') {
+      if (!['compact', 'full'].includes(id) || list.view === id) return;
+      list.view = id;
+      return onChange('list-view');
+    }
+    if (action === 'row-open') {
+      const row = current.requests.find(item => item.id === id);
+      if (!row || row.kind === 'account') return;
+      list.expanded = list.expanded === id ? '' : id;
+      // A preview (and a 남은 처리 다시 하기) belongs to its open card.
+      if (current.preview && current.preview.request?.id !== list.expanded) current.preview = null;
+      if (current.retry && current.retry.id !== list.expanded) current.retry = null;
+      current.error = current.message = '';
+      return onChange('row-open', id);
+    }
+    const before = { ...list, stack: [...list.stack] };
+    let focus;
+    if (action === 'list-next' || action === 'list-prev') {
+      if (action === 'list-next') {
+        if (!list.next) return;
+        list.stack.push(list.after);
+        list.after = list.next;
+      } else {
+        if (!list.stack.length) return;
+        list.after = list.stack.pop();
+      }
+      return loadPage(current, before, 'class-request-' + action.slice(5));
+    }
+    if (action === 'list-tab') {
+      if (!LIST_TABS.includes(id) || id === list.tab) return;
+      list.tab = id;
+      if (id === 'closed') Object.assign(list, { roster: '', attention: false });
+      if (id !== 'approved' && list.kind === 'account') list.kind = '';
+      focus = 'class-request-tab-' + id;
+    } else if (action === 'list-search') {
+      const query = String(list.draft || '').trim();
+      if (query.length > QUERY_MAX || /[\u0000-\u001f\u007f]/.test(query)) {
+        current.error = '검색어는 60자까지 글자로 적어 주세요.';
+        return onChange('error');
+      }
+      list.query = query;
+      focus = 'class-request-query';
+    } else if (action === 'list-clear') {
+      Object.assign(list, {
+        grade: '',
+        section: '',
+        roster: '',
+        kind: '',
+        query: '',
+        draft: '',
+        attention: false,
+      });
+      focus = 'class-request-query';
+    } else return;
+    list.after = null;
+    list.stack = [];
+    return loadPage(current, before, focus);
   }
   async function act(action, id, kind, { silent = false } = {}) {
     const current = state,
@@ -641,7 +1205,18 @@ export function createClassRequestsController({
       return act('submit', 'as-is', 'student-role');
     }
     if (!current.role || current.busy || (!current.loaded && action !== 'refresh')) return;
-    if (['edit', 'select-all', 'bulk-preview', 'bulk-approve', 'bulk-cancel'].includes(action))
+    if (listActions.includes(action)) return listTool(current, action, id);
+    if (jobActions.includes(action)) return jobTool(current, action, id);
+    if (
+      [
+        'edit',
+        'select-all',
+        'select-match',
+        'bulk-preview',
+        'bulk-approve',
+        'bulk-cancel',
+      ].includes(action)
+    )
       return adminTool(current, action, id);
     const preview = current.preview;
     Object.assign(current, { message: '', error: '', preview: null, profileError: null });
@@ -714,17 +1289,31 @@ export function createClassRequestsController({
         }
         if (result?.ok !== true) throw Error('UNCONFIRMED');
         committed = true;
-        notes = followUpMessage(
-          result.followUps,
-          kind?.startsWith('teacher') ? 'teacher' : 'student',
-        );
+        const job = jobOf(result.job);
+        const role =
+          profileRoleOf(row) === 'teacher' || kind?.startsWith('teacher') ? 'teacher' : 'student';
+        // The job (3B) says what each step did; an older answer has only the follow-ups.
+        notes = job ? jobMessage(job, role) : followUpMessage(result.followUps, role);
         if (admin) onApplied(kind);
       }
       if (!(await reload(current, action))) return;
+      // The notice of the last bulk approval is read once, with the first list.
+      if (admin && action === 'refresh' && !current.runLoaded && !(await loadRun(current))) return;
       current.message = (messages[action] || '') + notes;
     } catch (error) {
       if (current !== state) return;
       if (admin && [401, 403].includes(error.status)) return onDenied();
+      // An approval whose answer did not come (no answer, 5xx, VERIFY_REQUIRED): it is never sent
+      // again. The list is read again to show what the server holds now.
+      if (admin && action === 'approve' && !committed && unknownResult(error)) {
+        try {
+          if (await reload(current, 'approve')) current.message = UNKNOWN_APPROVAL;
+          return;
+        } catch (again) {
+          if (current !== state) return;
+          if ([401, 403].includes(again.status)) return onDenied();
+        }
+      }
       // The roster did not confirm the signup: no request was made, the student decides.
       if (error.code === 'ROSTER_UNCONFIRMED' && action === 'submit' && !committed) {
         current.rosterAsk = true;
@@ -738,10 +1327,12 @@ export function createClassRequestsController({
         focusId = id + ':roster';
       }
       if ([401, 403].includes(error.status) || committed || action === 'refresh')
-        Object.assign(current, initial(current.role), {
-          profile: current.profile,
-          info: current.info,
-        });
+        Object.assign(current, initial(current.role), cleared(current));
+      // 다른 메뉴에서 이미 승인됨: what to do next, not a failure of this page.
+      if (admin && !committed && guidanceCodes.includes(error.code)) {
+        current.message = errors[error.code];
+        return;
+      }
       current.error = committed
         ? '처리는 완료됐지만 목록을 불러오지 못했어요. 신청 상태를 새로고침해 주세요.'
         : errors[error.code] ||
@@ -779,7 +1370,7 @@ export function createClassRequestsController({
   // Administrator tools for self-reported signups: edit, select, preview several, approve several.
   async function adminTool(current, action, id) {
     if (current.role !== 'admin') return;
-    current.error = current.message = '';
+    current.error = current.message = current.bulkNote = '';
     if (action === 'edit') {
       const choice = current.choices[id];
       if (!choice) return;
@@ -788,21 +1379,48 @@ export function createClassRequestsController({
       current.bulk = null;
       return onChange('edit', id);
     }
+    // 이 페이지 모두 선택: the students of this page only, never more than 100.
     if (action === 'select-all') {
       const ids = bulkRows(current)
         .map(row => row.id)
         .slice(0, BULK_LIMIT);
-      current.selected = current.selected.length >= ids.length && ids.length ? [] : ids;
+      current.selected =
+        ids.length && ids.every(item => current.selected.includes(item)) ? [] : ids;
       current.bulk = null;
       return onChange('select-all');
     }
+    // 명렬과 일치하는 학생만 선택: an exact match the administrator need not check.
+    if (action === 'select-match') {
+      const ids = bulkRows(current)
+        .filter(row => exactMatch(current.choices[row.id].rosterMatch))
+        .map(row => row.id)
+        .slice(0, BULK_LIMIT);
+      current.selected = ids;
+      current.bulk = null;
+      current.bulkNote = ids.length
+        ? '명렬과 일치하는 학생 ' + ids.length + '명을 골랐어요.'
+        : '이 페이지에는 명렬과 바로 맞는 학생이 없어요.';
+      return onChange('select-match');
+    }
     if (action === 'bulk-cancel') {
+      if (current.bulk?.running) return;
       current.bulk = null;
       return onChange('bulk-cancel');
     }
     if (action === 'bulk-preview') return bulkPreview(current);
     return bulkApprove(current);
   }
+  // Why a selected student cannot be previewed (the selection keeps these out; a safety net).
+  const heldCode = (problem, choice) =>
+    problem.field === 'roster'
+      ? choice.rosterMatch?.status === 'taken'
+        ? 'ROSTER_TAKEN'
+        : 'ROSTER_CHECK_REQUIRED'
+      : problem.field === 'edit'
+        ? 'EDIT_REQUIRED'
+        : 'CLASS_REQUIRED';
+  // One preview of every selected student, sent in parts the server accepts, shown as one: who
+  // can be approved, and who is left out and why.
   async function bulkPreview(current) {
     const chosen = current.requests.filter(
       row => current.selected.includes(row.id) && current.choices[row.id],
@@ -815,45 +1433,115 @@ export function createClassRequestsController({
       current.error = '한 번에 ' + BULK_LIMIT + '명까지 승인할 수 있어요.';
       return onChange('error');
     }
+    const entries = new Map();
     const items = [];
-    for (const row of chosen) {
-      const choice = current.choices[row.id];
-      const problem = choiceProblem(row, choice, current.classes, now());
-      if (problem) {
-        if (problem.field === 'edit') choice.editing = true;
-        current.error = problem.message;
-        return onChange('choice', row.id + ':' + problem.field);
-      }
-      items.push({ id: row.id, ...approvalExtras(row, choice, now()) });
+    for (const row of chosen) choiceEntry(current, row, entries, items);
+    return previewParts(current, entries, items, null);
+  }
+  // One student of a bulk preview from the card's choices (the administrator's corrections, the
+  // class connection and the roster check made on this page).
+  function choiceEntry(current, row, entries, items) {
+    const choice = current.choices[row.id];
+    const entry = {
+      id: row.id,
+      name: choice.name || row.profile?.name || '',
+      label: studentChoiceLabel(choice, now()),
+      review: '',
+      plan: null,
+      code: '',
+      extras: null,
+    };
+    entries.set(row.id, entry);
+    const problem = choiceProblem(row, choice, current.classes, now());
+    if (problem) entry.code = heldCode(problem, choice);
+    else {
+      entry.extras = approvalExtras(row, choice, now());
+      items.push({ id: row.id, ...entry.extras });
     }
-    Object.assign(current, { preview: null, bulk: null, busy: true });
-    onChange();
+  }
+  // One student of a resumed run who is not on this page: the details the server listed for the
+  // run, the one class of this school year that fits them, and no roster check (a mismatch comes
+  // back from the preview and is approved one at a time). Nothing checked before a reload is
+  // taken over: the administrator confirms the preview again.
+  function runEntry(current, item, entries, items) {
+    const shown = item.display || {};
+    const choice = {
+      grade: Number.isInteger(shown.grade) ? String(shown.grade) : '',
+      section: Number.isInteger(shown.section) ? String(shown.section) : '',
+      number: Number.isInteger(shown.number) ? String(shown.number) : '',
+      name: typeof shown.name === 'string' ? shown.name : '',
+    };
+    const entry = {
+      id: item.id,
+      name: choice.name,
+      label: studentChoiceLabel(choice, now()),
+      review: '',
+      plan: null,
+      code: '',
+      extras: null,
+    };
+    entries.set(item.id, entry);
+    const profile = {
+      grade: Number(choice.grade),
+      section: Number(choice.section),
+      number: attendanceNumber(choice.number),
+      name: choice.name,
+    };
+    if (!studentProfile(profile, now(), { admin: true })) {
+      entry.code = 'EDIT_REQUIRED';
+      return;
+    }
+    const found = findClass(current.classes, profile, now());
+    if (found.status !== 'matched') {
+      entry.code = 'CLASS_REQUIRED';
+      return;
+    }
+    entry.extras = { profile, classId: found.classId };
+    items.push({ id: item.id, ...entry.extras });
+  }
+  // The preview of a set of students, sent in parts the server accepts and shown as one. A
+  // resumed run keeps its run: the approvals join it and no new run starts.
+  async function previewParts(current, entries, items, runId) {
+    const { chunks, oversize } = bulkChunks(items);
+    for (const item of oversize) entries.get(item.id).code = 'TOO_LONG';
+    const bulk = {
+      items: [],
+      running: false,
+      sent: 0,
+      chunks: chunks.length,
+      done: 0,
+      total: 0,
+      result: null,
+      runId,
+    };
+    Object.assign(current, { preview: null, retry: null, bulk, busy: true });
+    onChange('bulk-building');
     try {
-      const result = await call(current, { action: 'bulk-preview', items });
-      if (current !== state) return;
-      if (!Array.isArray(result?.items)) throw Error('INVALID_RESULT');
-      const sent = new Map(items.map(({ id, ...extras }) => [id, extras]));
-      for (const item of result.items) {
-        const match = sent.has(item?.id) ? rosterOf(item.roster) : null;
-        if (match && current.choices[item.id])
-          rosterRefused(current.choices[item.id], match, current, item.id);
+      for (const chunk of chunks) {
+        const result = await call(current, { action: 'bulk-preview', items: chunk });
+        if (current !== state) return;
+        if (!Array.isArray(result?.items)) throw Error('INVALID_RESULT');
+        const answers = new Map(result.items.filter(item => item?.id).map(item => [item.id, item]));
+        for (const sent of chunk) {
+          const item = answers.get(sent.id);
+          if (!item) throw Error('INVALID_RESULT');
+          const entry = entries.get(sent.id);
+          entry.review = typeof item.review === 'string' ? item.review : '';
+          entry.plan = item.plan || null;
+          entry.code = typeof item.code === 'string' ? item.code : '';
+          if (!entry.code && !entry.review) entry.code = 'NO_PREVIEW';
+          // A refused student carries the current roster match: the card shows it.
+          const match = rosterOf(item.roster);
+          if (match && current.choices[sent.id])
+            rosterRefused(current.choices[sent.id], match, current, sent.id);
+        }
+        bulk.sent++;
+        onChange();
       }
-      current.bulk = {
-        items: result.items
-          .filter(item => sent.has(item?.id))
-          .map(item => ({
-            id: item.id,
-            review: typeof item.review === 'string' ? item.review : '',
-            plan: item.plan || null,
-            code: typeof item.code === 'string' ? item.code : '',
-            extras: sent.get(item.id),
-          })),
-        running: false,
-        done: 0,
-        total: 0,
-      };
+      bulk.items = [...entries.values()];
     } catch (error) {
       if (current !== state) return;
+      current.bulk = null;
       if ([401, 403].includes(error.status)) return onDenied();
       current.error =
         errors[error.code] || '미리보기를 만들지 못했어요. 신청 목록을 새로고침해 주세요.';
@@ -868,106 +1556,395 @@ export function createClassRequestsController({
   // them to the class, which moves the class version that every review binds; so the review from the
   // preview the administrator accepted is stale for the next student of the same class. The server
   // recomputes the plan and its review; it is used only when what the administrator saw (student,
-  // name and number, class) is unchanged.
-  async function freshReview(current, item) {
+  // name and number, class, roster finding) is unchanged. A new roster stamp is followed once when
+  // the match was and still is exact (nothing the administrator checked by hand).
+  async function freshReview(current, item, extras, followed = false) {
     const result = await call(current, {
       action: 'bulk-preview',
-      items: [{ id: item.id, ...item.extras }],
+      items: [{ id: item.id, ...extras }],
     });
     if (current !== state) return null;
     const fresh = Array.isArray(result?.items)
       ? result.items.find(row => row?.id === item.id)
       : null;
     if (!fresh) throw Error('INVALID_RESULT');
-    // A new roster since the preview: what the administrator checked is no longer what is there.
-    if (fresh.code === 'ROSTER_CHANGED') return { changed: true };
+    if (fresh.code === 'ROSTER_CHANGED') {
+      const next = rosterOf(fresh.roster);
+      return !followed && exactUnchecked(item.plan?.roster) && exactMatch(next)
+        ? { roster: next.version }
+        : { code: 'ROSTER_CHANGED' };
+    }
     if (typeof fresh.code === 'string' && fresh.code) return { code: fresh.code };
     if (typeof fresh.review !== 'string' || !fresh.review) throw Error('INVALID_RESULT');
-    if (canonical(fresh.plan || null) !== canonical(item.plan || null)) return { changed: true };
-    return { review: fresh.review };
+    const same = followed
+      ? canonical(planCore(fresh.plan)) === canonical(planCore(item.plan))
+      : canonical(fresh.plan || null) === canonical(item.plan || null);
+    return same ? { review: fresh.review } : { code: 'PLAN_CHANGED' };
   }
-  // One approval at a time, each with its own reviewed preview. A business refusal (for example a
-  // request cancelled meanwhile) skips that student; a plan that changed since the preview or an
-  // unknown result stops the rest.
+  // One student of a bulk approval. Returns what happened, and whether the rest must stop: a result
+  // nobody can know (no answer, 5xx, UNCONFIRMED, VERIFY_REQUIRED) or the call limit.
+  async function approveOne(current, item, reason, runId) {
+    let extras = item.extras,
+      fresh;
+    try {
+      fresh = await freshReview(current, item, extras);
+      if (fresh?.roster) {
+        extras = { ...extras, rosterVersion: fresh.roster };
+        fresh = await freshReview(current, item, extras, true);
+      }
+      if (!fresh) return null;
+    } catch (error) {
+      if (current !== state) return null;
+      if ([401, 403].includes(error.status)) return { kind: 'denied' };
+      return { kind: 'notRun', stop: error.code === 'RATE_LIMITED' ? 'RATE_LIMITED' : 'PREVIEW' };
+    }
+    if (fresh.code) return { kind: 'skipped', code: fresh.code };
+    try {
+      const result = await call(current, {
+        action: 'approve',
+        id: item.id,
+        review: fresh.review,
+        reason,
+        ...extras,
+        ...(runId ? { runId } : {}),
+      });
+      if (current !== state) return null;
+      if (result?.ok !== true) return { kind: 'verify', stop: 'UNKNOWN' };
+      // The job (3B): 배정까지 완료, 계정만 승인됨 (steps left, done again from the approved tab), or
+      // approved with a step whose result is unknown. None of these stops the rest.
+      const job = jobOf(result.job);
+      if (job) {
+        if (job.state === 'complete') return { kind: 'complete' };
+        const failed = openSteps(job.steps)
+          .filter(step => step !== 'role')
+          .map(step => stepLabel(step));
+        return job.state === 'partial'
+          ? { kind: 'roleOnly', failed, job: true }
+          : { kind: 'verify', failed, approved: true };
+      }
+      const failed = failedSteps(result.followUps);
+      return failed.length ? { kind: 'roleOnly', failed } : { kind: 'complete' };
+    } catch (error) {
+      if (current !== state) return null;
+      if ([401, 403].includes(error.status)) return { kind: 'denied' };
+      // Netlify refused the call before it ran: this student was not approved.
+      if (error.code === 'RATE_LIMITED') return { kind: 'notRun', stop: 'RATE_LIMITED' };
+      if (!error.status || error.status >= 500 || error.code === 'VERIFY_REQUIRED')
+        return { kind: 'verify', stop: 'UNKNOWN' };
+      return { kind: 'skipped', code: error.code || 'REFUSED' };
+    }
+  }
+  const person = ({ id, name, label }) => ({ id, name, label });
+  // One approval at a time, each with its own fresh review. A refusal or a changed plan skips that
+  // student and the next one goes on; an unknown result or the call limit stops the rest. Every
+  // selected student ends in one group: 배정까지 완료, 역할만 승인됨, 건너뜀, 결과 확인 필요 or
+  // 처리 안 함. The summary stays until the administrator closes it.
   async function bulkApprove(current) {
     const bulk = current.bulk;
-    const ready = bulk?.items.filter(item => item.review && !item.code) || [];
+    if (!bulk || bulk.running || bulk.result) return;
+    const ready = bulk.items.filter(item => item.review && !item.code);
     if (!ready.length) return;
     const reason = current.bulkReason.trim() || DEFAULT_APPROVAL_REASON;
     if (reason.length > 160) {
       current.error = '처리 사유는 160자까지 적을 수 있어요.';
       return onChange('error');
     }
-    Object.assign(bulk, { running: true, done: 0, total: ready.length });
+    const result = {
+      total: bulk.items.length,
+      complete: [],
+      roleOnly: [],
+      skipped: bulk.items
+        .filter(item => !ready.includes(item))
+        .map(item => ({ ...person(item), code: item.code || 'NO_PREVIEW' })),
+      verify: [],
+      notRun: [],
+      stop: '',
+    };
+    Object.assign(bulk, {
+      running: true,
+      done: result.skipped.length,
+      total: bulk.items.length,
+      counts: result,
+    });
     current.busy = true;
-    onChange();
-    let approved = 0,
-      partial = 0,
-      stopped = false,
-      changed = false,
-      denied = false;
-    const failed = [];
+    onChange('bulk-running');
+    let denied = false;
+    let runId = bulk.runId || null;
     try {
-      for (const item of ready) {
-        try {
-          const fresh = await freshReview(current, item);
-          if (current !== state) return;
-          if (fresh.changed) {
-            failed.push(item.id);
-            changed = true;
-            break;
-          }
-          if (fresh.code) throw Object.assign(Error('REFUSED'), { code: fresh.code, status: 409 });
-          const result = await call(current, {
-            action: 'approve',
-            id: item.id,
-            review: fresh.review,
-            reason,
-            ...item.extras,
-          });
-          if (current !== state) return;
-          if (result?.ok !== true) throw Error('UNCONFIRMED');
-          approved++;
-          if (followUpMessage(result.followUps).includes('하지 못했어요')) partial++;
-        } catch (error) {
-          if (current !== state) return;
-          if ([401, 403].includes(error.status)) {
-            denied = true;
-            break;
-          }
-          failed.push(item.id);
-          if (!error.status || error.status >= 500) {
-            stopped = true;
-            break;
-          }
+      // A new bulk approval is recorded on the server before the first student, so the page finds
+      // it again after a reload or a new sign-in. A resumed one keeps the run it continues.
+      if (!runId) {
+        const started = await startRun(current, ready);
+        if (current !== state || !started) return;
+        if (started.denied) denied = true;
+        else if (started.stop) {
+          result.stop = started.stop;
+          result.notRun.push(...ready.map(person));
+          bulk.done = bulk.total;
+        } else runId = started.id;
+        bulk.runId = runId;
+      }
+      for (const [index, item] of ready.entries()) {
+        if (denied || result.stop) break;
+        const step = await approveOne(current, item, reason, runId);
+        if (current !== state || !step) return;
+        if (step.kind === 'denied') {
+          denied = true;
+          break;
         }
+        result[step.kind].push({
+          ...person(item),
+          ...(step.code ? { code: step.code } : {}),
+          ...(step.failed ? { failed: step.failed } : {}),
+          ...(step.job ? { job: true } : {}),
+          ...(step.approved ? { approved: true } : {}),
+        });
         bulk.done++;
+        if (step.stop) {
+          result.stop = step.stop;
+          result.notRun.push(...ready.slice(index + 1).map(person));
+          bulk.done = bulk.total;
+        }
         onChange();
+        if (step.stop) break;
       }
       if (denied) return onDenied();
-      if (approved) onApplied('student-role');
-      if (!(await reload(current, 'bulk'))) return;
-      current.message =
-        approved +
-        '명을 승인했어요.' +
-        (partial ? ' ' + partial + '명은 학급 배정 같은 후속 처리를 확인해 주세요.' : '') +
-        (failed.length
-          ? ' ' + failed.length + '명은 승인하지 못했어요. 목록에서 다시 확인해 주세요.'
-          : '') +
-        (changed
-          ? ' 미리보기 뒤에 학생 정보나 배정할 학급, 명렬이 바뀐 신청이 있어 남은 신청은 처리하지 않았어요. 다시 미리보기를 해 주세요.'
-          : '') +
-        (stopped ? ' 결과를 확인하지 못해 남은 신청은 처리하지 않았어요.' : '');
+      if (
+        result.complete.length ||
+        result.roleOnly.length ||
+        result.verify.some(item => item.approved)
+      )
+        onApplied('student-role');
+      const finished = { ...bulk, running: false, result };
+      // The list is read again once, after the last student (no reload while it runs), and the
+      // run's notice with it.
+      try {
+        if (!(await reload(current, 'bulk'))) return;
+        if (runId && !(await loadRun(current))) return;
+      } catch (error) {
+        if (current !== state) return;
+        if ([401, 403].includes(error.status)) return onDenied();
+        Object.assign(current, initial(current.role), cleared(current));
+        current.error =
+          '승인 결과는 아래에 있어요. 목록을 다시 불러오지 못했어요. 신청 새로고침을 눌러 주세요.';
+      }
+      current.bulk = finished;
+      current.selected = [];
+    } finally {
+      if (current === state) {
+        if (current.bulk?.running) current.bulk.running = false;
+        current.busy = false;
+        current.wait = 0;
+        onChange('bulk-approve');
+      }
+    }
+  }
+  // run-start with the students about to be approved. A server that keeps no runs refuses it:
+  // the approval goes on as before 3B, without a run. A lost answer or a 5xx stops before anyone
+  // is approved. Null when the page moved on meanwhile.
+  async function startRun(current, ready) {
+    try {
+      const answer = await call(current, { action: 'run-start', ids: ready.map(item => item.id) });
+      if (current !== state) return null;
+      const id = answer?.run?.id;
+      if (typeof id !== 'string' || !RUN_ID.test(id)) return { id: null };
+      // The new run replaces the last one; its notice comes back after the run.
+      current.run = null;
+      return { id };
+    } catch (error) {
+      if (current !== state) return null;
+      if ([401, 403].includes(error.status)) return { denied: true };
+      if (error.code === 'RATE_LIMITED') return { stop: 'RATE_LIMITED' };
+      if (error.status >= 400 && error.status < 500) return { id: null };
+      return { stop: 'RUN' };
+    }
+  }
+
+  // 가입·승인 개편 v2 3B: 결과 확인하기, 남은 처리 다시 하기, and the last bulk approval's notice.
+  // Each button is locked while its call runs (busy), so a second press sends nothing; the server
+  // refuses a second retry too (RETRY_BUSY).
+  const bulkOpen = current => Boolean(current.bulk) && !current.bulk.result;
+  function jobTool(current, action, id) {
+    if (current.role !== 'admin' || bulkOpen(current)) return;
+    if (action === 'retry-cancel') {
+      if (current.retry?.id !== id) return;
+      current.retry = null;
+      current.error = current.message = '';
+      return onChange('retry-cancel', id);
+    }
+    if (action === 'verify') return verifyRequest(current, id);
+    if (action === 'retry') return retryPreview(current, id);
+    if (action === 'retry-confirm') return retryConfirm(current, id);
+    if (action === 'run-resume') return runResume(current);
+    return runClose(current);
+  }
+  // Reads the list (and the run's notice when there is one) after a change, then says what
+  // happened. A list that does not load says the change was made all the same.
+  async function settle(current, action, text, { error = false } = {}) {
+    try {
+      if (!(await reload(current, action))) return false;
+      if (current.run && !(await loadRun(current))) return false;
+      if (error) current.error = text;
+      else current.message = text;
+    } catch (failure) {
+      if (current !== state) return false;
+      if ([401, 403].includes(failure.status)) {
+        onDenied();
+        return false;
+      }
+      Object.assign(current, initial(current.role), cleared(current));
+      current.error = text + ' 목록을 다시 불러오지 못했어요. 신청 새로고침을 눌러 주세요.';
+    }
+    return true;
+  }
+  // 결과 확인하기: the server reads the real account (or class operation, or roster) and closes the
+  // request as approved, sends it back to waiting, or says why it still cannot tell.
+  async function verifyRequest(current, id) {
+    if (typeof id !== 'string' || !id) return;
+    Object.assign(current, { busy: true, error: '', message: '', retry: null, preview: null });
+    onChange();
+    let failed = false;
+    try {
+      const result = await call(current, { action: 'verify', id });
+      if (current !== state) return;
+      const status = result?.status;
+      if (status === 'approved') {
+        onApplied('verify');
+        await settle(
+          current,
+          'verify',
+          '계정 승인이 확인됐어요. 남은 처리가 있으면 ‘남은 처리 다시 하기’를 눌러 주세요.',
+        );
+      } else if (status === 'pending')
+        await settle(current, 'verify', '승인되지 않은 것을 확인했어요. 다시 검토해 주세요.');
+      else if (status === 'needs-verification')
+        await settle(
+          current,
+          'verify',
+          verifyTexts[result.code] || '아직 결과를 확인하지 못했어요. 잠시 뒤 다시 확인해 주세요.',
+          { error: true },
+        );
+      else throw Error('INVALID_RESULT');
     } catch (error) {
       if (current !== state) return;
-      Object.assign(current, initial(current.role));
-      current.error = approved
-        ? '승인은 진행됐지만 목록을 불러오지 못했어요. 신청 상태를 새로고침해 주세요.'
-        : errors[error.code] || '승인 결과를 확인할 수 없어요. 신청 상태를 새로고침해 주세요.';
+      if ([401, 403].includes(error.status)) return onDenied();
+      failed = true;
+      current.error = errors[error.code] || '결과를 확인하지 못했어요. 잠시 뒤 다시 확인해 주세요.';
     } finally {
       if (current === state) {
         current.busy = false;
-        onChange(current.error ? 'error' : 'bulk-approve');
+        onChange(failed || current.error ? 'error' : 'verify', id);
+      }
+    }
+  }
+  // 남은 처리 다시 하기: what the server would do for each step left. Pressing it again looks again.
+  async function retryPreview(current, id) {
+    const row = current.requests.find(item => item.id === id);
+    if (!row || row.status !== 'approved') return;
+    Object.assign(current, { busy: true, error: '', message: '', retry: null, preview: null });
+    onChange();
+    try {
+      const result = await call(current, { action: 'retry-preview', id });
+      if (current !== state) return;
+      current.retry = retryOf(result, id);
+    } catch (error) {
+      if (current !== state) return;
+      if ([401, 403].includes(error.status)) return onDenied();
+      current.error =
+        errors[error.code] || '남은 처리를 확인하지 못했어요. 잠시 뒤 다시 해 주세요.';
+    } finally {
+      if (current === state) {
+        current.busy = false;
+        onChange(current.error ? 'error' : 'retry', id);
+      }
+    }
+  }
+  // 다시 하기 확정: the ready steps run, the steps found done are recorded. A result nobody knows
+  // is never sent again: the administrator looks at the list first.
+  async function retryConfirm(current, id) {
+    const retry = current.retry;
+    if (!retry || retry.id !== id || !retry.runnable) return;
+    const row = current.requests.find(item => item.id === id);
+    Object.assign(current, { busy: true, error: '', message: '' });
+    onChange();
+    let committed = false;
+    try {
+      const result = await call(current, { action: 'retry', id, review: retry.review });
+      if (current !== state) return;
+      if (result?.ok !== true) throw Error('UNCONFIRMED');
+      committed = true;
+      current.retry = null;
+      onApplied(row?.kind || 'retry');
+      const job = jobOf(result.job);
+      await settle(
+        current,
+        'retry',
+        !job || job.state === 'complete'
+          ? '남은 처리를 마쳤어요.'
+          : '다시 했지만 아직 끝나지 않은 처리가 있어요 · ' +
+              (job.state === 'partial'
+                ? partialText(job.steps, profileRoleOf(row))
+                : '결과 확인 필요'),
+      );
+    } catch (error) {
+      if (current !== state) return;
+      if ([401, 403].includes(error.status)) return onDenied();
+      if (committed) return;
+      current.retry = null;
+      current.error =
+        error.code === 'RETRY_BUSY' || error.code === 'STALE_REQUEST'
+          ? errors[error.code]
+          : unknownResult(error)
+            ? '다시 하기 결과를 받지 못했어요. 신청 새로고침을 누른 뒤 지금 상태를 확인해 주세요.'
+            : errors[error.code] || '남은 처리를 다시 하지 못했어요. 잠시 뒤 다시 해 주세요.';
+    } finally {
+      if (current === state) {
+        current.busy = false;
+        onChange(current.error ? 'error' : 'retry-confirm', id);
+      }
+    }
+  }
+  // 남은 학생 다시 확인하기: the students not run (or refused before anything was written) are
+  // previewed again with the 3A bulk preview; confirming it approves them in the same run.
+  async function runResume(current) {
+    const run = current.run;
+    const left = runLeft(run);
+    if (!left.length) return;
+    current.error = current.message = current.bulkNote = '';
+    current.selected = [];
+    const entries = new Map();
+    const items = [];
+    for (const item of left) {
+      const row = current.requests.find(
+        entry =>
+          entry.id === item.id &&
+          entry.status === 'pending' &&
+          entry.kind === 'student-role' &&
+          entry.profile &&
+          current.choices[entry.id],
+      );
+      if (row) choiceEntry(current, row, entries, items);
+      else runEntry(current, item, entries, items);
+    }
+    return previewParts(current, entries, items, run.id);
+  }
+  // 닫기: the notice goes away for good (the run is closed on the server).
+  async function runClose(current) {
+    if (!current.run) return;
+    Object.assign(current, { busy: true, error: '', message: '' });
+    onChange();
+    try {
+      await call(current, { action: 'run-close' });
+      if (current !== state) return;
+      current.run = null;
+    } catch (error) {
+      if (current !== state) return;
+      if ([401, 403].includes(error.status)) return onDenied();
+      current.error = errors[error.code] || '안내를 닫지 못했어요. 잠시 뒤 다시 해 주세요.';
+    } finally {
+      if (current === state) {
+        current.busy = false;
+        onChange(current.error ? 'error' : 'run-close');
       }
     }
   }
@@ -1150,6 +2127,20 @@ export function createClassRequestsController({
     const target = event.target;
     const { requestField: field, id } = target.dataset || {};
     if (!field) return false;
+    // The list search box keeps what is typed (a Korean syllable too) without a redraw; only
+    // 검색 sends it.
+    if (field === 'list-query') {
+      if (state.role === 'admin' && !state.busy) {
+        state.list.draft = target.value;
+        target.dataset.composing = String(event.isComposing === true);
+      }
+      // A redraw held back while a Korean syllable was being composed runs now.
+      if (event.type === 'compositionend' && target.dataset.renderDeferred === 'true') {
+        delete target.dataset.renderDeferred;
+        onChange();
+      }
+      return true;
+    }
     if (!textFields.includes(field) && !editFields.includes(field)) return false;
     if (state.busy || state.info.busy) return true;
     const composing = String(event.isComposing === true);
@@ -1188,10 +2179,42 @@ export function createClassRequestsController({
     if (redraw) onChange();
     return true;
   }
+  // A list filter, size or order: the first page of the new list. A value the list does not offer
+  // goes back to 전체.
+  function listChange(field, value) {
+    const list = state.list;
+    const before = { ...list, stack: [...list.stack] };
+    if (field === 'list-size') {
+      if (!LIST_SIZES.includes(Number(value))) return;
+      list.size = Number(value);
+    } else if (field === 'list-grade') {
+      list.grade = ['1', '2', '3'].includes(value) ? value : '';
+      // A class code means a different class in another grade.
+      list.section = '';
+    } else if (field === 'list-section') {
+      const grade = Number(list.grade);
+      list.section =
+        grade && schoolClassByCode(schoolYearOf(now()), grade, value) ? String(Number(value)) : '';
+    } else if (field === 'list-roster')
+      list.roster = LIST_ROSTER.includes(value) && list.tab !== 'closed' ? value : '';
+    else if (field === 'list-kind')
+      list.kind =
+        LIST_KINDS.includes(value) && (value !== 'account' || list.tab === 'approved') ? value : '';
+    else if (field === 'list-attention') list.attention = value === true && list.tab !== 'closed';
+    else list.sort = LIST_SORTS.includes(value) ? value : 'class';
+    list.after = null;
+    list.stack = [];
+    void loadPage(state, before, 'class-request-' + field.slice(5));
+  }
   const slotKey = /^[1-3]-\d{1,2}$/;
   function change(event) {
     const target = event.target;
     const { requestField: field, id } = target.dataset || {};
+    if (listFields.includes(field)) {
+      if (state.role === 'admin' && state.loaded && !state.busy)
+        listChange(field, field === 'list-attention' ? target.checked === true : target.value);
+      return true;
+    }
     if (![...classFields, ...profileFields, ...adminFields].includes(field)) return false;
     if (state.busy || state.info.busy) return true;
     // The class picker's 학년 filter and the first-login 학년 share a field name: a control inside
@@ -1235,10 +2258,18 @@ export function createClassRequestsController({
       if (state.role !== 'admin') return true;
       if (field === 'select') {
         const row = bulkRows(state).find(item => item.id === id);
-        state.selected =
-          target.checked && row
-            ? [...new Set([...state.selected, id])]
-            : state.selected.filter(item => item !== id);
+        state.bulkNote = '';
+        if (target.checked && row && !state.selected.includes(id)) {
+          if (state.selected.length >= BULK_LIMIT) {
+            state.bulk = null;
+            state.message = '';
+            state.error = '한 번에 ' + BULK_LIMIT + '명까지 고를 수 있어요.';
+            onChange();
+            return true;
+          }
+          state.selected = [...state.selected, id];
+        } else if (!target.checked || !row)
+          state.selected = state.selected.filter(item => item !== id);
       } else {
         const choice = state.choices[id];
         const row = state.requests.find(item => item.id === id);
@@ -1304,7 +2335,11 @@ export function focusRequestResult(action, id) {
     item => item.dataset.requestId === String(id).split(':')[0],
   );
   // Buttons with an id keep their focus through the redraw (renderPreservingFocus).
-  if (action === 'select-all') return;
+  if (['select-all', 'select-match', 'list-view', 'row-open'].includes(action)) return;
+  const enabled = (...selectors) =>
+    selectors.map(selector => panel.querySelector(selector)).find(item => item && !item.disabled);
+  const byId = value =>
+    panel.querySelector('#' + (globalThis.CSS?.escape ? CSS.escape(value) : value));
   const firstControl = box =>
     box?.matches?.('input,select,textarea,button')
       ? box
@@ -1330,9 +2365,22 @@ export function focusRequestResult(action, id) {
     'subject-add': () => panel.querySelector('#first-login-subjectName-' + id),
     'subject-remove': () => panel.querySelector('#first-login-subjectName-' + id),
     'bulk-preview': () => panel.querySelector('#class-request-bulk'),
+    'bulk-building': () => panel.querySelector('#class-request-bulk'),
+    'bulk-running': () => panel.querySelector('#class-request-bulk'),
+    'bulk-approve': () => panel.querySelector('#class-request-bulk'),
+    // The control that asked for the new page keeps the focus (it was disabled while loading).
+    list: () => enabled('#' + id, '#class-request-summary'),
+    // The administrator's list keeps the focus on its refresh button.
+    refresh: () =>
+      panel.querySelector('#class-request-list') ? enabled('#class-request-refresh') : null,
     'roster-ask': () => panel.querySelector('#first-login-roster'),
     'roster-recheck': () => panel.querySelector('#first-login-grade'),
-    'bulk-cancel': () => panel.querySelector('#class-request-bulk-start'),
+    'bulk-cancel': () =>
+      enabled('#class-request-bulk-start', '#class-request-select-all', '#class-request-summary'),
+    // 3B: the steps the server would do again; back to the button that opened them.
+    retry: () => byId('request-retry-box-' + id),
+    'retry-cancel': () => byId('request-retry-' + id),
+    'run-close': () => panel.querySelector('#class-request-summary'),
     'info-edit': () => firstControl(panel.querySelector('#school-info .first-login')),
     'info-edit-cancel': () => panel.querySelector('#school-info-edit'),
     'info-later': () => panel.querySelector('#school-info-open'),

@@ -151,6 +151,25 @@ async function refresh(page) {
   expect((await loaded).status()).toBe(200);
   await expect(control).toBeEnabled();
 }
+// The administrator's list shows one page of one tab (가입·승인 개편 v2, 3A): this test's
+// applicants are found by searching the test prefix (in their emails), in the full card view.
+async function adminList(page) {
+  const query = page.locator('#class-request-query');
+  await expect(query).toBeEnabled();
+  if ((await query.inputValue()) !== prefix) {
+    await query.fill(prefix);
+    const loaded = page.waitForResponse(
+      response =>
+        response.url() === origin + endpoint &&
+        response.request().postDataJSON()?.action === 'list',
+    );
+    await query.press('Enter');
+    expect((await loaded).status()).toBe(200);
+  }
+  const full = page.locator('#class-request-view-full');
+  if ((await full.getAttribute('aria-pressed')) !== 'true') await full.press('Enter');
+  await expect(full).toHaveAttribute('aria-pressed', 'true');
+}
 async function fits(page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
     true,
@@ -244,6 +263,14 @@ test('a student the roster does not confirm checks again or sends it as it is; t
   try {
     await login(manager, admin, 768);
     await refresh(manager);
+    // The one-line list shows the roster status and no selection box for the mismatch.
+    await adminList(manager);
+    await manager.locator('#class-request-view-compact').press('Enter');
+    const line = manager.locator('tr[data-row-id="' + id + '"]');
+    await expect(line.locator('.request-roster-tag')).toHaveText('번호 다름');
+    await expect(line.locator('#request-select-' + id)).toHaveCount(0);
+    await fits(manager);
+    await adminList(manager);
     for (const width of [360, 768, 1440]) {
       await manager.setViewportSize({ width, height: 850 });
       const row = card(manager, id);
@@ -375,6 +402,7 @@ test('parallel matches share the hourly limit, and two administrators cannot bot
     expect((await auth.getUser(x.ok ? second : first)).customClaims.role).toBeUndefined();
     // The loser now shows 이미 다른 계정이 사용 중 and offers no check.
     await refresh(one);
+    await adminList(one);
     const row = card(one, loser.id);
     await expect(row.locator('.request-roster').first()).toHaveText(
       '명렬 확인 · 이미 다른 계정이 사용 중',

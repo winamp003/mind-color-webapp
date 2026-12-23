@@ -1944,3 +1944,177 @@ body:has(.ui-preview) dialog .button.danger { border-color: #8f2d1c; background:
   .ui-preview .roster-actions > .button { flex: 1 1 auto; justify-content: center; }
 }
 /* ===== /signup-v2-stage2-roster ===== */
+/* ===== signup-v2-stage3a-list ===== (관리자 신청 목록, 가입·승인 개편 v2 3A)
+   The administrator's request list a page at a time: tabs, search and filters, a one-line list
+   like a mailbox (two lines on a phone), the card opened under its row, the pager and the bulk
+   approval of up to 100 students. Nothing is fixed to the bottom of the screen, and nothing
+   scrolls sideways at 360px. */
+.ui-preview .request-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0 14px; padding: 4px; border-radius: 12px; background: var(--paper-deep); width: fit-content; max-width: 100%; }
+.ui-preview .request-tab { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 6px 14px; border: 0; border-radius: 9px; background: transparent; color: var(--ink-soft); font-size: .9375rem; font-weight: 600; cursor: pointer; }
+.ui-preview .request-tab:not(:disabled):hover { color: var(--ink); background: #fff8; }
+.ui-preview .request-tab[aria-pressed="true"] { background: #fff; color: var(--ink); box-shadow: 0 1px 2px rgb(0 0 0 / 8%); }
+.ui-preview .request-tab-count { min-width: 1.6em; padding: 0 6px; border-radius: 999px; background: var(--sun-soft); color: var(--ink); font-size: .8125rem; font-variant-numeric: tabular-nums; text-align: center; }
+.ui-preview .request-toolbar { display: grid; gap: 12px; margin-bottom: 14px; padding: 14px; border: 1px solid var(--line-warm); border-radius: 14px; background: #fdfbf7; }
+.ui-preview .request-search { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+.ui-preview .request-search > .field { flex: 1 1 260px; min-width: 0; margin: 0; }
+.ui-preview .request-search > .button { flex: none; min-width: 72px; }
+.ui-preview .request-filters { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr)); gap: 10px; }
+.ui-preview .request-filter { min-width: 0; margin: 0; gap: 4px; }
+.ui-preview .request-filter > span { color: var(--ink-soft); font-size: .8125rem; }
+.ui-preview .request-filter select { width: 100%; }
+.ui-preview .request-view-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.ui-preview .request-view { display: inline-flex; padding: 3px; border: 1px solid var(--line-card); border-radius: 10px; background: #fff; }
+.ui-preview .request-view-button { min-height: 36px; padding: 4px 14px; border: 0; border-radius: 7px; background: transparent; color: var(--ink-soft); font-size: .875rem; font-weight: 600; cursor: pointer; }
+.ui-preview .request-view-button[aria-pressed="true"] { background: var(--ink); color: #fff; }
+.ui-preview .request-bulk-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin: 0 0 12px; padding: 10px 12px; border-radius: 12px; background: var(--sun-soft); }
+.ui-preview .request-bulk-status { flex: 1 1 240px; margin: 0; color: var(--ink-body); font-size: .9rem; overflow-wrap: anywhere; }
+.ui-preview .request-bulk-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.ui-preview .request-bulk-counts { margin: 0; font-size: 1rem; }
+.ui-preview .request-bulk-reasons,
+.ui-preview .request-bulk-outcome { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.ui-preview .request-bulk-reasons > li,
+.ui-preview .request-bulk-outcome > li { display: grid; gap: 4px; min-width: 0; padding: 10px 12px; border-radius: 10px; background: var(--paper-deep); overflow-wrap: anywhere; }
+.ui-preview .request-bulk-outcome > li[data-outcome="complete"] { background: #eef3ea; }
+.ui-preview .request-bulk-outcome > li[data-outcome="verify"] { background: #fbeee9; }
+.ui-preview .request-bulk-outcome .record-meta { margin: 0; }
+.ui-preview .request-bulk-people { display: grid; gap: 2px; margin: 0; padding-left: 1.2em; color: var(--ink-body); font-size: .9rem; overflow-wrap: anywhere; }
+.ui-preview .request-bulk details > summary,
+.ui-preview .request-bulk-outcome details > summary { min-height: 36px; display: flex; align-items: center; padding: 0; font-weight: 600; cursor: pointer; }
+.ui-preview .request-bulk:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+.ui-preview .request-progress { margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--sun-soft); color: var(--ink); font-weight: 700; font-variant-numeric: tabular-nums; }
+.ui-preview .request-wait { margin: 0 0 10px; color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.ui-preview .request-summary { margin: 0 0 6px; color: var(--ink-soft); font-size: .875rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.ui-preview .request-summary:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+.ui-preview .request-empty { margin: 12px 0; padding: 20px; border: 1px dashed var(--line-card); border-radius: 12px; text-align: center; }
+/* The one-line list */
+.ui-preview .request-table-wrap { min-width: 0; border: 1px solid var(--line-warm); border-radius: 14px; background: #fff; overflow: hidden; }
+.ui-preview .request-table { width: 100%; border-collapse: collapse; font-size: .9rem; font-variant-numeric: tabular-nums; }
+.ui-preview .request-table :is(th, td) { padding: 8px 8px; border-bottom: 1px solid var(--line-warm); text-align: left; vertical-align: middle; font-weight: 400; }
+.ui-preview .request-table thead th { padding-block: 9px; background: #faf7f2; color: var(--ink-soft); font-size: .8125rem; font-weight: 600; white-space: nowrap; }
+.ui-preview .request-table tbody tr:last-child > :is(th, td) { border-bottom: 0; }
+.ui-preview .request-table tbody tr[data-row-id]:hover { background: #fdfaf4; }
+.ui-preview .request-table tbody tr.is-open { background: var(--sun-soft); }
+.ui-preview .request-table tbody tr.is-open > :is(th, td) { border-bottom-color: transparent; }
+.ui-preview .request-table .request-cell-select { width: 40px; padding-inline: 10px 4px; text-align: center; }
+.ui-preview .request-cell-select > input { width: 20px; height: 20px; margin: 0; vertical-align: middle; accent-color: #6b6359; cursor: pointer; }
+.ui-preview .request-table .request-cell-grade,
+.ui-preview .request-table .request-cell-number { width: 3.2em; text-align: center; white-space: nowrap; }
+.ui-preview .request-cell-class { min-width: 7em; word-break: keep-all; overflow-wrap: anywhere; }
+.ui-preview .request-cell-name { min-width: 7em; overflow-wrap: anywhere; }
+.ui-preview .request-name { display: inline; min-height: 0; padding: 4px 0; border: 0; background: none; color: var(--ink); font: inherit; font-weight: 700; text-align: left; text-decoration: underline; text-decoration-color: var(--line-card); text-underline-offset: 3px; cursor: pointer; overflow-wrap: anywhere; }
+.ui-preview .request-name:not(:disabled):hover { text-decoration-color: currentColor; }
+.ui-preview .request-name[aria-expanded="true"] { text-decoration-color: var(--sun-line); }
+.ui-preview .request-name-text { font-weight: 700; color: var(--ink); }
+.ui-preview .request-kind { display: inline-block; margin-left: 4px; padding: 0 6px; border-radius: 5px; background: var(--paper-deep); color: var(--ink-soft); font-size: .75rem; font-weight: 600; white-space: nowrap; vertical-align: 1px; }
+.ui-preview .request-row-place { display: none; }
+.ui-preview .request-cell-email { max-width: 16em; color: var(--ink-soft); overflow-wrap: anywhere; }
+.ui-preview .request-cell-roster,
+.ui-preview .request-cell-status,
+.ui-preview .request-cell-date { white-space: nowrap; }
+.ui-preview .request-roster-tag { color: var(--ink-soft); font-size: .875rem; }
+.ui-preview .request-roster-tag:not([data-roster="match"]):not([data-roster="no-roster"]) { color: var(--ink); font-weight: 700; }
+.ui-preview .request-roster-tag[data-roster="taken"] { color: #8f2d1c; }
+.ui-preview .request-status { display: inline-block; padding: 1px 8px; border-radius: 999px; background: var(--paper-deep); color: var(--ink-body); font-size: .8125rem; font-weight: 600; }
+.ui-preview .request-status[data-status="approved"] { background: #eaf1e6; color: #35502f; }
+.ui-preview .request-status:is([data-status="rejected"], [data-status="cancelled"]) { background: #f3f1ee; color: var(--ink-soft); }
+.ui-preview .request-status[data-status="needs-verification"] { background: #fbe6df; color: #8f2d1c; }
+.ui-preview .request-row-hint { display: block; margin-top: 2px; color: var(--ink-soft); font-size: .75rem; }
+.ui-preview .request-cell-date { color: var(--ink-soft); font-size: .875rem; }
+/* The card opened under its row */
+.ui-preview .request-table tr.request-detail > td { padding: 0 10px 12px; background: var(--sun-soft); }
+.ui-preview .request-table tr.request-detail article { margin: 0; background: #fff; }
+.ui-preview .request-cards > article:first-child { margin-top: 0; }
+.ui-preview .request-pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px 14px; margin: 14px 0 4px; }
+.ui-preview .request-pager-range { color: var(--ink-soft); font-size: .9rem; font-variant-numeric: tabular-nums; }
+.ui-preview .request-pager > .button { min-width: 72px; }
+@media (max-width: 1000px) {
+  .ui-preview .request-table .request-cell-email { max-width: 11em; }
+  .ui-preview .request-table :is(th, td) { padding-inline: 6px; }
+}
+/* Phones: two lines per row. Line one: select, name with its place, status. Line two: email,
+   roster finding and date. The 학년·반·번호 cells give way to the place under the name. */
+@media (max-width: 760px) {
+  .ui-preview .request-toolbar { padding: 12px; }
+  .ui-preview .request-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ui-preview .request-tabs { width: 100%; }
+  .ui-preview .request-tab { flex: 1 1 auto; justify-content: center; padding-inline: 8px; }
+  .ui-preview .request-bulk-actions { width: 100%; }
+  .ui-preview .request-bulk-actions > .button { flex: 1 1 auto; }
+  .ui-preview .request-table,
+  .ui-preview .request-table tbody { display: block; }
+  .ui-preview .request-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .ui-preview .request-table tr[data-row-id] {
+    display: grid;
+    grid-template-columns: 36px minmax(0, 1fr) auto auto;
+    grid-template-areas:
+      "select name name status"
+      "select email roster date";
+    align-items: center;
+    gap: 2px 8px;
+    padding: 10px 10px 10px 4px;
+    border-bottom: 1px solid var(--line-warm);
+  }
+  .ui-preview .request-table tbody tr[data-row-id]:last-child:not(.is-open) { border-bottom: 0; }
+  .ui-preview .request-table tr[data-row-id] > :is(th, td) { padding: 0; border: 0; }
+  .ui-preview .request-table tr[data-row-id] > :is(.request-cell-grade, .request-cell-class, .request-cell-number) { display: none; }
+  .ui-preview .request-table .request-cell-select { grid-area: select; width: auto; align-self: start; padding-top: 2px; }
+  .ui-preview .request-table .request-cell-name { grid-area: name; min-width: 0; }
+  .ui-preview .request-table .request-cell-status { grid-area: status; justify-self: end; text-align: right; }
+  .ui-preview .request-table .request-cell-email { grid-area: email; max-width: none; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .8125rem; }
+  .ui-preview .request-table .request-cell-roster { grid-area: roster; font-size: .8125rem; }
+  .ui-preview .request-table .request-cell-date { grid-area: date; font-size: .8125rem; }
+  .ui-preview .request-roster-tag { font-size: .8125rem; }
+  .ui-preview .request-row-place { display: block; color: var(--ink-soft); font-size: .8125rem; font-weight: 400; word-break: keep-all; overflow-wrap: anywhere; }
+  .ui-preview .request-table tr.request-detail { display: block; border-bottom: 1px solid var(--line-warm); }
+  .ui-preview .request-table tr.request-detail > td { display: block; padding: 0 8px 10px; }
+  .ui-preview .request-table tr.request-detail article { padding: 12px; }
+  .ui-preview .request-pager > .button { flex: 1 1 0; }
+  .ui-preview .request-pager-range { order: -1; flex-basis: 100%; text-align: center; }
+}
+@media (forced-colors: active) {
+  .ui-preview .request-tab[aria-pressed="true"],
+  .ui-preview .request-view-button[aria-pressed="true"] { outline: 2px solid CanvasText; }
+}
+/* ===== /signup-v2-stage3a-list ===== */
+/* ===== signup-v2-stage3b ===== (승인 결과 기록과 남은 처리, 가입·승인 개편 v2 3B)
+   The notice of the last bulk approval above the list, the steps of an approval with steps left,
+   the 다시 하기 box and the 처리할 것이 남은 것만 filter. Everything wraps at 360px; nothing is
+   fixed to the bottom of the screen. */
+.ui-preview .request-attention { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; margin: 0 auto 0 4px; color: var(--ink-body); font-size: .9rem; font-weight: 600; cursor: pointer; }
+.ui-preview .request-attention > input { width: 20px; height: 20px; margin: 0; accent-color: #6b6359; cursor: pointer; }
+.ui-preview .request-attention:has(input:disabled) { color: var(--ink-soft); cursor: default; }
+.ui-preview .request-run { display: grid; gap: 10px; margin: 0 0 14px; padding: 14px; border: 1px solid #e7c9bd; border-radius: 14px; background: #fdf3ee; min-width: 0; overflow-wrap: anywhere; }
+.ui-preview .request-run-counts { margin: 0; color: var(--ink-body); font-variant-numeric: tabular-nums; }
+.ui-preview .request-run-counts > strong { color: var(--ink); }
+.ui-preview .request-run-group { display: grid; gap: 6px; min-width: 0; }
+.ui-preview .request-run-group > p { margin: 0; }
+.ui-preview .request-run-people { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.ui-preview .request-run-people > li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; min-width: 0; padding: 8px 10px; border-radius: 10px; background: #fff; }
+.ui-preview .request-run-people > li > span { flex: 1 1 12em; min-width: 0; }
+.ui-preview .request-run .record-meta { margin: 0; }
+.ui-preview .request-status[data-job] { white-space: normal; }
+.ui-preview .request-status:is([data-job="partial"], [data-job="verify"]) { background: #fbe6df; color: #8f2d1c; }
+.ui-preview .request-status[data-job="legacy"] { background: #f6efd9; color: var(--ink); }
+.ui-preview .request-table .request-cell-status:has([data-job]) { max-width: 14em; white-space: normal; }
+.ui-preview .request-job { display: grid; gap: 8px; margin: 10px 0 4px; padding: 12px; border-radius: 12px; background: #fdf3ee; min-width: 0; overflow-wrap: anywhere; }
+.ui-preview .request-job[data-job="legacy"] { background: #faf6ea; }
+.ui-preview .request-job-state { margin: 0; }
+.ui-preview .request-job-steps,
+.ui-preview .request-retry-steps { display: grid; gap: 4px; margin: 0; padding-left: 1.2em; color: var(--ink-body); font-size: .9rem; }
+.ui-preview .request-job-steps > li:is([data-state="failed"], [data-state="unknown"], [data-state="pending"]),
+.ui-preview .request-retry-steps > li[data-state="failed"] { color: #8f2d1c; font-weight: 600; }
+.ui-preview .request-retry-steps > li[data-state="ready"] { color: var(--ink); font-weight: 700; }
+.ui-preview .request-retry { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line-card); border-radius: 10px; background: #fff; min-width: 0; }
+.ui-preview .request-retry:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+.ui-preview .request-retry-title,
+.ui-preview .request-retry .record-meta { margin: 0; }
+@media (max-width: 760px) {
+  .ui-preview .request-attention { margin-left: 0; }
+  .ui-preview .request-run { padding: 12px; }
+  .ui-preview .request-run .class-editor-actions > .button,
+  .ui-preview .request-job .class-editor-actions > .button,
+  .ui-preview .request-retry .class-editor-actions > .button { flex: 1 1 auto; justify-content: center; }
+  .ui-preview .request-run-people > li > .button { flex: 1 1 auto; justify-content: center; }
+  .ui-preview .request-table .request-cell-status:has([data-job]) { max-width: 11em; }
+}
+/* ===== /signup-v2-stage3b ===== */

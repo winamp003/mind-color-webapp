@@ -117,6 +117,35 @@ async function refresh(page) {
   expect((await loaded).status()).toBe(200);
   await expect(control).toBeEnabled();
 }
+// The administrator's list shows one page of one tab (가입·승인 개편 v2, 3A). The applicant's rows
+// are found by searching their email, in the full card view; a decided request leaves the
+// 승인 대기 tab for 승인됨 or 취소·반려.
+const listed = page =>
+  page.waitForResponse(
+    response =>
+      response.url() === origin + endpoint && response.request().postDataJSON()?.action === 'list',
+  );
+async function adminList(page, tab = 'pending') {
+  const query = page.locator('#class-request-query');
+  await expect(query).toBeEnabled();
+  if ((await query.inputValue()) !== email(applicant)) {
+    await query.fill(email(applicant));
+    const loaded = listed(page);
+    await query.press('Enter');
+    expect((await loaded).status()).toBe(200);
+  }
+  const tabButton = page.locator('#class-request-tab-' + tab);
+  await expect(tabButton).toBeEnabled();
+  if ((await tabButton.getAttribute('aria-pressed')) !== 'true') {
+    const loaded = listed(page);
+    await tabButton.press('Enter');
+    expect((await loaded).status()).toBe(200);
+    await expect(tabButton).toHaveAttribute('aria-pressed', 'true');
+  }
+  const full = page.locator('#class-request-view-full');
+  if ((await full.getAttribute('aria-pressed')) !== 'true') await full.press('Enter');
+  await expect(full).toHaveAttribute('aria-pressed', 'true');
+}
 // A signup goes with the first-login self-report (src/views/first-login.js). A student picks
 // 학년 → 학과·반 → 출석번호 and is matched to the first class; the teacher applies as 비담임교사
 // without subject classes, so no class is suggested or assigned for the teacher.
@@ -182,6 +211,7 @@ async function fits(page) {
 }
 async function decide(page, id, reason, approve = true) {
   await refresh(page);
+  await adminList(page);
   const article = request(page, id);
   await expect(article).toHaveAttribute('data-status', 'pending');
   await expect(article).toContainText(email(applicant));
@@ -202,6 +232,9 @@ async function decide(page, id, reason, approve = true) {
   const confirm = button(article, approve ? 'approve' : 'reject');
   await expect(confirm).toBeEnabled();
   await confirm.press('Enter');
+  await expect(page.locator('#class-request-message')).toBeVisible();
+  await expect(article).toHaveCount(0);
+  await adminList(page, approve ? 'approved' : 'closed');
   await expect(article).toHaveAttribute('data-status', approve ? 'approved' : 'rejected');
   await expect(article).toContainText(reason);
 }
@@ -289,6 +322,10 @@ for (const role of ['student', 'teacher']) {
           await button(request(page, cancelled), 'cancel').press('Enter');
           await expect(request(page, cancelled)).toHaveAttribute('data-status', 'cancelled');
           await refresh(manager);
+          await adminList(manager);
+          await expect(request(manager, cancelled)).toHaveCount(0);
+          await adminList(manager, 'closed');
+          await expect(request(manager, cancelled)).toHaveAttribute('data-status', 'cancelled');
           await expect(button(request(manager, cancelled), 'preview')).toHaveCount(0);
           const rejected = await submit(page, 'student-move', second);
           await decide(manager, rejected, '신청 학급 재확인 필요', false);
@@ -443,6 +480,7 @@ test('a share after preview blocks a move, and an active submission still blocks
     const id = await submit(page, 'student-move', second);
     await login(manager, admin, 1440);
     await refresh(manager);
+    await adminList(manager);
     const article = request(manager, id);
     await button(article, 'preview').press('Enter');
     await expect(button(article, 'approve')).toBeEnabled();
@@ -536,6 +574,7 @@ test('simultaneous applications reserve one slot and a cancellation invalidates 
     const id = rows.docs[0].id;
     await login(manager, admin, 1440);
     await refresh(manager);
+    await adminList(manager);
     const card = request(manager, id);
     await button(card, 'preview').click();
     await expect(card).toHaveAttribute('id', 'class-request-preview');

@@ -5,6 +5,7 @@ import {
   isPendingUser,
   userReview,
   approvePendingUser,
+  verifyPendingApproval,
 } from './user-approval-core.mjs';
 import {
   ClassManagementError,
@@ -16,6 +17,8 @@ import { randomUUID } from 'node:crypto';
 import {
   MAX_SUBJECT_CLASSES,
   MAX_SUBJECTS,
+  NAME_MAX,
+  SCHOOL_GRADES,
   classFits,
   findClass,
   normalizeSubject,
@@ -130,6 +133,115 @@ const extrasOf = source =>
   EXTRA_KEYS.some(key => Object.hasOwn(source, key))
     ? Object.fromEntries(EXTRA_KEYS.map(key => [key, source[key]]))
     : null;
+
+// ── The administrator's paged request list (가입·승인 개편 v2, 3A) ──────────────────────────────
+// A list with a tab reads every request of that tab, then adds what the screen shows, filters,
+// sorts and only then cuts a page: a student after the 250th is never lost. {action:'list'}
+// without a tab stays exactly as before for administrator tabs opened before this change.
+export const LIST_TABS = Object.freeze({
+  pending: Object.freeze(['pending', 'processing', 'needs-verification']),
+  approved: Object.freeze(['approved']),
+  closed: Object.freeze(['cancelled', 'rejected']),
+});
+export const LIST_SIZES = Object.freeze([10, 30, 50, 70, 100]);
+// Requests of one tab and accounts read for one list; more is refused, never cut short.
+export const LIST_MAX = 5000;
+export const ACCOUNT_MAX = 10000;
+const LIST_SORTS = ['class', 'newest', 'oldest'];
+const LIST_KINDS = {
+  student: ['student-role'],
+  teacher: ['teacher-role'],
+  class: ['student-assign', 'student-move', 'teacher-assign', 'teacher-move'],
+  profile: ['profile-update'],
+  account: ['account'],
+};
+const ROSTER_FILTERS = {
+  match: match => match.status === 'match' && !match.ambiguous,
+  'needs-check': match => needsCheck(match) && !blocked(match),
+  'no-roster': match => match.status === 'no-roster',
+  taken: match => blocked(match),
+};
+const QUERY_MAX = 60;
+const SECTION_MAX = 20;
+// A cursor is only ever one this server wrote; the bound leaves room for long ids and names.
+const CURSOR_MAX = 2048;
+const CURSOR_PART_MAX = 400;
+// The sort key after its sort name: [grade, section, number, name, createdAt, id] or [time, id].
+const KEY_TYPES = {
+  class: ['number', 'number', 'number', 'string', 'number', 'string'],
+  newest: ['number', 'string'],
+  oldest: ['number', 'string'],
+};
+const control = /[\u0000-\u001f\u007f]/;
+function readCursor(value, sort) {
+  if (
+    typeof value !== 'string' ||
+    !value ||
+    value.length > CURSOR_MAX ||
+    !/^[A-Za-z0-9_-]+$/.test(value)
+  )
+    return null;
+  let key;
+  try {
+    key = JSON.parse(Buffer.from(value, 'base64url').toString('utf8'));
+  } catch {
+    return null;
+  }
+  const types = Object.hasOwn(KEY_TYPES, sort) ? KEY_TYPES[sort] : null;
+  if (!types || !Array.isArray(key) || key.length !== types.length + 1 || key[0] !== sort)
+    return null;
+  const rest = key.slice(1);
+  return rest.every((part, index) =>
+    types[index] === 'number'
+      ? Number.isFinite(part)
+      : typeof part === 'string' && part.length <= CURSOR_PART_MAX,
+  )
+    ? rest
+    : null;
+}
+const writeCursor = (sort, key) =>
+  Buffer.from(JSON.stringify([sort, ...key]), 'utf8').toString('base64url');
+function listFields(body) {
+  if (!Object.hasOwn(LIST_TABS, body.tab) || !LIST_SIZES.includes(body.size)) invalid();
+  const keys = ['tab', 'size'];
+  const optional = (key, valid) => {
+    if (!Object.hasOwn(body, key)) return;
+    if (!valid(body[key])) invalid();
+    keys.push(key);
+  };
+  optional('sort', value => LIST_SORTS.includes(value));
+  optional('grade', value => SCHOOL_GRADES.includes(value));
+  // A class code means nothing without its grade.
+  optional(
+    'section',
+    value =>
+      Number.isInteger(value) && value >= 1 && value <= SECTION_MAX && Object.hasOwn(body, 'grade'),
+  );
+  optional('roster', value => Object.hasOwn(ROSTER_FILTERS, value));
+  optional('kind', value => Object.hasOwn(LIST_KINDS, value));
+  optional(
+    'query',
+    value =>
+      typeof value === 'string' &&
+      !control.test(value) &&
+      value.trim().length >= 1 &&
+      value.trim().length <= QUERY_MAX,
+  );
+  optional('after', value => readCursor(value, body.sort ?? 'class') !== null);
+  // 처리할 것이 남은 것만 (3B): read from the request documents (jobState, status) only.
+  optional('state', value => value === 'attention');
+  return keys;
+}
+// What still needs an administrator: on the waiting tab an approval without a known result, on
+// the approved tab a job with unfinished, unclear or still running steps. Nothing on the closed tab.
+function needsAttention(tab, row) {
+  if (tab === 'pending') return ['needs-verification', 'processing'].includes(row.status);
+  if (tab === 'approved') return ['partial', 'verify', 'running'].includes(row.jobState);
+  return false;
+}
+// One administrator's current bulk approval holds at most this many requests (approvalRuns).
+export const RUN_MAX = 100;
+const runIdPattern = /^[0-9a-f-]{36}$/i;
 export function requestInput(body, ms = Date.now()) {
   if (!body || typeof body !== 'object' || Array.isArray(body) || typeof body.action !== 'string')
     invalid();
@@ -165,6 +277,11 @@ export function requestInput(body, ms = Date.now()) {
     if (action === 'approve') {
       if (typeof review !== 'string' || !/^[a-f0-9]{64}$/.test(review)) invalid();
       fields.push('review');
+      // The bulk approval this approval belongs to (3B). An older tab sends none.
+      if (Object.hasOwn(body, 'runId')) {
+        if (typeof body.runId !== 'string' || !runIdPattern.test(body.runId)) invalid();
+        fields.push('runId');
+      }
     }
     if (['approve', 'reject'].includes(action)) {
       if (
@@ -186,11 +303,48 @@ export function requestInput(body, ms = Date.now()) {
     }
     if (new Set(body.items.map(item => item.id)).size !== body.items.length) invalid();
     fields.push('items');
-  } else if (!['mine', 'list', 'profile-status', 'profile-confirm'].includes(action)) invalid();
+  } else if (action === 'list') {
+    // Without a tab: the old list, which takes no other key.
+    if (Object.hasOwn(body, 'tab')) fields.push(...listFields(body));
+  } else if (['verify', 'retry-preview', 'retry'].includes(action)) {
+    // The result check and the redo of what an approval left unfinished (3B).
+    if (typeof id !== 'string' || !uuidPattern.test(id)) invalid();
+    fields.push('id');
+    if (action === 'retry') {
+      if (typeof review !== 'string' || !/^[a-f0-9]{64}$/.test(review)) invalid();
+      fields.push('review');
+    }
+  } else if (action === 'run-start') {
+    // The requests of a new bulk approval; ones that no longer exist are reported by run-status.
+    const list = body.ids;
+    if (
+      !Array.isArray(list) ||
+      !list.length ||
+      list.length > RUN_MAX ||
+      list.some(value => typeof value !== 'string' || !uuidPattern.test(value)) ||
+      new Set(list).size !== list.length
+    )
+      invalid();
+    fields.push('ids');
+  } else if (
+    !['mine', 'profile-status', 'profile-confirm', 'run-status', 'run-close'].includes(action)
+  )
+    invalid();
   if (Object.keys(body).some(key => !fields.includes(key))) invalid();
   return body;
 }
 export const ownerKey = user => classHash([user.uid, user.metadata.creationTime]);
+// What the paged list reads of an Auth account (listUsers): never claims, tokens or providers.
+export const listAccount = user => ({
+  uid: user.uid,
+  email: String(user.email || ''),
+  displayName: String(user.displayName || ''),
+  disabled: user.disabled === true,
+  role: ['student', 'teacher', 'admin'].includes(user.customClaims?.role)
+    ? user.customClaims.role
+    : '',
+  ownerKey: ownerKey(user),
+});
 export function currentRole(user) {
   if (isPendingUser(user)) return 'pending';
   if (!user.disabled && ['student', 'teacher', 'admin'].includes(user.customClaims?.role))
@@ -573,57 +727,725 @@ const planView = plan => {
     ...(plan.roster ? { roster: plan.roster } : {}),
   };
 };
-const outcome = async work => {
+// ── Approval jobs (가입·승인 개편 v2, 3B) ─────────────────────────────────────────────────────────
+// Every approval attempt has a job (server-only approvalJobs/{operationId}), created in the same
+// transaction that reserves the request. It names the steps this approval needs and the outcome of
+// each, so a student whose role was granted but whose class assignment failed is shown as such and
+// only that step is done again. The request's approval history (staffChanges, followUps) stays.
+// A step is 'pending' (not run yet), 'done', 'skip' (not needed), 'failed:CODE' (refused before
+// anything was written: may simply run again) or 'unknown:CODE' (no answer: the real state is read
+// before anything runs again). Only the steps an approval needs are keys of `steps`.
+export const JOB_STEPS = Object.freeze(['role', 'roster', 'classroom', 'subjects']);
+const FOLLOW_STEPS = ['roster', 'classroom', 'subjects'];
+// A job still running after this long has lost its process: it is shown as needing a check.
+export const JOB_STALE_MS = 60000;
+const STEP_CODE = /^[A-Z_]{2,40}$/;
+const codeOf = value => (STEP_CODE.test(value?.code || '') ? value.code : '');
+const timeOf = value => (Number.isFinite(value) ? value : 0);
+const settled = value => value === 'done' || value === 'skip';
+export function jobState(steps = {}) {
+  const values = Object.values(steps).map(String);
+  if (values.some(value => value.startsWith('unknown:'))) return 'verify';
+  if (values.some(value => value === 'pending' || value.startsWith('failed:'))) return 'partial';
+  return 'complete';
+}
+// A running job whose last write is older than JOB_STALE_MS counts as needing a check.
+export function effectiveState(job, ms = Date.now()) {
+  if (job?.state === 'running' && ms - timeOf(job.updatedAt ?? job.createdAt) > JOB_STALE_MS)
+    return 'verify';
+  return job?.state || 'verify';
+}
+// What a redo checked the job against: steps and step ids, never the timestamps.
+export const jobStamp = job => classHash({ steps: job?.steps || {}, stepIds: job?.stepIds || {} });
+// Only a role approval has steps after its main step; a redo needs the request approved too.
+export const retryableJob = (job, ms = Date.now()) =>
+  job?.main === 'role' && ['partial', 'verify'].includes(effectiveState(job, ms));
+// The mark of a redo in progress; one older than JOB_STALE_MS lost its process.
+export const retryHeld = (job, ms = Date.now()) =>
+  Boolean(job?.attempt) && Number.isFinite(job.attemptAt) && ms - job.attemptAt < JOB_STALE_MS;
+// What the administrator's screens see of a job: never the uid, the profile or the plan.
+export const jobView = (job, ms = Date.now()) => ({
+  id: job.id,
+  state: effectiveState(job, ms),
+  main: job.main,
+  steps: { ...(job.steps || {}) },
+  ...(job.code ? { code: job.code } : {}),
+});
+// The followUps field older administrator tabs read: 'done' or 'failed:CODE' per step.
+function legacyFollowUps(steps) {
+  const result = {};
+  for (const name of FOLLOW_STEPS) {
+    const value = steps?.[name];
+    if (!value) continue;
+    result[name] = settled(value)
+      ? 'done'
+      : value.startsWith('failed:')
+        ? value
+        : value.startsWith('unknown:')
+          ? 'failed:' + value.slice('unknown:'.length)
+          : 'failed:NOT_RUN';
+  }
+  return result;
+}
+const mainStep = kind =>
+  kind === 'profile-update' ? 'roster' : String(kind).endsWith('-role') ? 'role' : 'classroom';
+// A refusal raised before anything was written (the approval rule since 2026-12-23).
+const refusedBeforeWrite = error =>
+  (error instanceof ClassManagementError && error.status < 500) ||
+  (error instanceof ApprovalError && error.status < 500 && error.reserved === false);
+// A step's outcome. A 4xx with a code is a refusal that wrote nothing (every step runs in one
+// transaction or a class operation that records its refusal); anything else may have been applied.
+async function stepOutcome(work) {
   try {
     await work();
     return 'done';
   } catch (error) {
-    return 'failed:' + (/^[A-Z_]{2,40}$/.test(error?.code || '') ? error.code : 'UNAVAILABLE');
+    const code = codeOf(error);
+    if (code && Number.isInteger(error?.status) && error.status >= 400 && error.status < 500)
+      return 'failed:' + code;
+    return 'unknown:' + (code || 'UNAVAILABLE');
   }
-};
-// Runs after the role grant was confirmed. A failure here never undoes the grant; it is reported
-// per step so the administrator can finish it on the class or duty page.
-async function followUps(deps, actor, row, plan, token) {
-  const result = {};
-  if (plan.profile)
-    result.roster = await outcome(() =>
+}
+// One step's record. A write that fails leaves the stored step as it was; the next check finds the
+// real state through the class operation, history or roster check ids.
+async function recordStep(deps, jobId, patch) {
+  if (!deps.recordJob) return true;
+  try {
+    await deps.recordJob(jobId, patch);
+    return true;
+  } catch {
+    return false;
+  }
+}
+const subjectAdditions = plan =>
+  (plan.subjects || []).map(item => ({ subject: item.name, classIds: [...item.classIds] }));
+// What an approval will do and with which ids, written before anything runs.
+function newJob({ actor, row, prepared, runId, ms }) {
+  const main = mainStep(row.kind);
+  const plan = prepared.plan;
+  const role = row.kind === 'profile-update' ? row.currentRole : row.kind.split('-')[0];
+  const steps = { [main]: 'pending' };
+  const stepIds = { classroom: null, subjects: null };
+  let saved = { role, classroom: null, subjects: null, profile: null };
+  if (main === 'role') {
+    saved = {
+      role,
+      classroom: plan?.classroom ? withVersion(plan.classroom) : null,
+      subjects: plan?.subjects
+        ? plan.subjects.map(item => ({
+            name: item.name,
+            classIds: item.classes.map(room => room.id),
+          }))
+        : null,
+      profile: plan?.profile ?? null,
+    };
+    if (saved.profile) steps.roster = 'pending';
+    if (saved.classroom) {
+      steps.classroom = 'pending';
+      stepIds.classroom = randomUUID();
+    }
+    if (saved.subjects) {
+      steps.subjects = 'pending';
+      stepIds.subjects = randomUUID();
+    }
+  } else if (main === 'classroom')
+    saved.classroom = row.toClass ? { ...roomView(row.toClass), version: null } : null;
+  else saved.profile = plan.profile;
+  return {
+    requestId: row.id,
+    uid: row.uid,
+    ownerKey: row.ownerKey,
+    kind: row.kind,
+    actorUid: actor.identity.uid,
+    runId: runId ?? null,
+    review: prepared.review,
+    main,
+    plan: saved,
+    rosterBefore: main === 'roster' ? plan.roster : null,
+    steps,
+    stepIds,
+    state: 'running',
+    code: null,
+    attempt: null,
+    attemptAt: null,
+    createdAt: ms,
+    updatedAt: ms,
+  };
+}
+// The answer of a class operation this server asked for.
+function classResult(operation, requestId) {
+  if (operation?.id === requestId && operation.status === 'completed') return;
+  if (operation?.id === requestId && operation.status === 'rejected')
+    classFail(409, codeOf(operation) || 'CLASS_CHANGED');
+  classFail(503, 'VERIFY_REQUIRED');
+}
+// Assigns the approved account to its class through the class server, under a class operation id
+// the job holds (so a second run finds the first one instead of assigning twice).
+async function assignClass(deps, actor, uid, plan, { requestId, version, review }, token) {
+  const change = validateClassChange({
+    kind: 'membership',
+    mode: 'assign',
+    role: plan.role,
+    uids: [uid],
+    classId: plan.classroom.id,
+    version,
+  });
+  const reviewed =
+    review ??
+    (await deps.classes.preview({ change, reason: 'class-setup' }, actor.identity)).review;
+  const applied = await deps.classes.apply(
+    { change, reason: 'class-setup', review: reviewed, requestId },
+    actor.identity,
+    token,
+  );
+  classResult(applied?.operation, requestId);
+}
+// Finishes a class operation the original administrator left processing, then reads what it is.
+async function recoverClass(deps, actor, operationId, token) {
+  let failure = null;
+  try {
+    await deps.classes.recover({ operationId }, actor.identity, token);
+  } catch (error) {
+    failure = error;
+  }
+  const stored = await deps.classOperation(operationId);
+  if (stored?.status === 'completed') return 'done';
+  if (stored?.status === 'rejected')
+    return 'failed:' + (codeOf(stored) || codeOf(failure) || 'CLASS_CHANGED');
+  return 'unknown:' + (codeOf(failure) || 'VERIFY_REQUIRED');
+}
+// The steps after a confirmed role grant: the roster entry, the class and the subject duties. A
+// failure never undoes the grant; each step's outcome is recorded on the job as it happens.
+async function runFollowUps(deps, actor, row, job, token) {
+  const plan = job.plan,
+    results = {},
+    stored = {};
+  const work = {
+    roster: () =>
       deps.saveRoster(row.uid, plan.role, plan.profile, actor.identity, { requestId: row.id }),
-    );
-  if (plan.classroom)
-    result.classroom = await outcome(async () => {
-      const change = validateClassChange({
-        kind: 'membership',
-        mode: 'assign',
-        role: plan.role,
-        uids: [row.uid],
-        classId: plan.classroom.id,
-        version: plan.classroom.version,
+    classroom: () =>
+      assignClass(
+        deps,
+        actor,
+        row.uid,
+        plan,
+        { requestId: job.stepIds.classroom, version: plan.classroom.version },
+        token,
+      ),
+    subjects: () =>
+      deps.addSubjects(row.uid, subjectAdditions(plan), actor.identity, {
+        stepId: job.stepIds.subjects,
+      }),
+  };
+  for (const name of FOLLOW_STEPS) {
+    if (!job.steps[name]) continue;
+    results[name] = await stepOutcome(work[name]);
+    stored[name] = (await recordStep(deps, job.id, { steps: { [name]: results[name] } }))
+      ? results[name]
+      : job.steps[name];
+  }
+  return { results, stored };
+}
+// The approval itself: reserve the request with its job, apply the main step, record the result,
+// then the follow-up steps of a role approval.
+async function approveRequest(deps, actor, row, prepared, body, token, ms) {
+  const reason = body.reason.trim();
+  const job = newJob({ actor, row, prepared, runId: body.runId, ms });
+  // A cancellation, rejection or second approval must lose the same transactional reservation;
+  // the job is created in that transaction, so a lost reservation leaves no job behind.
+  job.id = await deps.transition(actor, row, 'processing', reason, undefined, { job });
+  let confirmed = false;
+  try {
+    confirmed = await prepared.apply(token, job.id);
+  } catch (error) {
+    // A refusal that wrote nothing returns the request to pending, so it can be retried,
+    // rejected or cancelled. A role refusal counts only before its reservation existed.
+    if (refusedBeforeWrite(error)) {
+      await deps.transition(actor, row, 'pending', '', job.id, {
+        jobPatch: { state: 'returned', code: codeOf(error) || 'REFUSED' },
       });
-      const { review } = await deps.classes.preview(
-        { change, reason: 'class-setup' },
-        actor.identity,
-      );
+      throw error;
+    }
+    // An Auth write or a Firestore commit may already have succeeded. Never replay it.
+  }
+  const follow = Object.keys(job.steps).filter(name => name !== job.main);
+  job.steps[job.main] = confirmed ? 'done' : 'unknown:VERIFY_REQUIRED';
+  job.state = !confirmed ? 'verify' : follow.length ? 'running' : 'complete';
+  job.code = confirmed ? null : 'VERIFY_REQUIRED';
+  await deps.transition(actor, row, confirmed ? 'approved' : 'needs-verification', reason, job.id, {
+    jobPatch: { steps: { [job.main]: job.steps[job.main] }, state: job.state, code: job.code },
+  });
+  if (!confirmed) classFail(503, 'VERIFY_REQUIRED');
+  let done = null;
+  if (job.main === 'role' && prepared.plan) {
+    const { results, stored } = await runFollowUps(deps, actor, row, job, token);
+    done = legacyFollowUps(results);
+    if (follow.length) {
+      // The state counts only what was recorded: a step whose record failed stays 'pending' on
+      // the job, and the next check finds its real state by its ids (never doing it twice).
+      const steps = { ...job.steps, ...stored };
+      const state = jobState(steps);
+      let saved = true;
+      try {
+        if (deps.saveJob)
+          await deps.saveJob(row, job.id, { state, code: null }, { followUps: done });
+      } catch {
+        saved = false;
+      }
+      Object.assign(job, { steps, state: saved ? state : 'verify' });
+    }
+  }
+  try {
+    await deps.afterApproval?.(row, done, actor.identity);
+  } catch {
+    // The decision is already stored on the request; the history entry is best effort.
+  }
+  return { ok: true, ...(done ? { followUps: done } : {}), job: jobView(job, ms) };
+}
+
+// ── 결과 확인하기: the real state of an approval whose answer was lost ─────────────────────────────
+async function roleOutcome(deps, actor, row) {
+  const role = row.kind.split('-')[0];
+  let result;
+  try {
+    result = await verifyPendingApproval(deps.approval, actor.identity, row.uid);
+  } catch (error) {
+    // No role reservation: the role was never granted.
+    if (error instanceof ApprovalError && error.code === 'APPROVAL_NOT_FOUND')
+      return { status: 'pending', code: 'NOT_APPLIED' };
+    throw error;
+  }
+  return result.verified && result.approved && result.uid === row.uid && result.role === role
+    ? { status: 'approved' }
+    : { status: 'needs-verification', code: 'ROLE_UNCONFIRMED' };
+}
+async function classOutcome(deps, actor, row, token) {
+  const stored = await deps.classOperation(row.operationId);
+  if (stored?.status === 'processing') {
+    if (stored.actorUid !== actor.identity.uid)
+      return { status: 'needs-verification', code: 'ORIGINAL_ACTOR_REQUIRED' };
+    const found = await recoverClass(deps, actor, row.operationId, token);
+    if (found === 'done') return { status: 'approved' };
+    if (found.startsWith('failed:')) return { status: 'pending', code: found.slice(7) };
+    return { status: 'needs-verification', code: 'VERIFY_REQUIRED' };
+  }
+  if (stored?.status === 'completed') return { status: 'approved' };
+  return { status: 'pending', code: codeOf(stored) || 'NOT_APPLIED' };
+}
+async function rosterOutcome(deps, row, job) {
+  const { roster, check } = await deps.profileState(row.uid);
+  if (check?.requestId === row.id) return { status: 'approved' };
+  if (typeof job?.rosterBefore === 'string' && classHash(roster ?? null) === job.rosterBefore)
+    return { status: 'pending', code: 'NOT_APPLIED' };
+  return { status: 'needs-verification', code: 'ROSTER_UNCONFIRMED' };
+}
+// A follow-up step without a known outcome, read from what it would have written.
+async function followUpState(deps, actor, row, job, name, token) {
+  const plan = job.plan || {};
+  if (name === 'classroom') {
+    const id = job.stepIds?.classroom;
+    const stored = id ? await deps.classOperation(id) : null;
+    if (stored?.status === 'completed') return 'done';
+    if (stored?.status === 'rejected') return 'failed:' + (codeOf(stored) || 'CLASS_CHANGED');
+    if (stored?.status === 'processing')
+      return stored.actorUid === actor.identity.uid
+        ? recoverClass(deps, actor, id, token)
+        : 'unknown:ORIGINAL_ACTOR_REQUIRED';
+    const member = plan.classroom ? await deps.classMember(plan.classroom.id, row.uid) : null;
+    return member?.status === 'active' && member.role === plan.role ? 'done' : 'pending';
+  }
+  if (name === 'subjects') {
+    const id = job.stepIds?.subjects;
+    return id && (await deps.subjectsLogged(id)) ? 'done' : 'pending';
+  }
+  const { check } = await deps.profileState(row.uid);
+  return check?.requestId === row.id ? 'done' : 'pending';
+}
+// An approved role request whose follow-up steps have no known outcome.
+async function settleFollowUps(deps, actor, row, job, token, ms) {
+  const patch = {};
+  for (const name of FOLLOW_STEPS) {
+    const value = job.steps?.[name];
+    if (value && (value === 'pending' || value.startsWith('unknown:')))
+      patch[name] = await followUpState(deps, actor, row, job, name, token);
+  }
+  const steps = { ...job.steps, ...patch };
+  const state = jobState(steps);
+  const unknown = Object.values(steps).find(value => String(value).startsWith('unknown:'));
+  const code = unknown ? unknown.slice('unknown:'.length) : null;
+  await deps.saveJob(
+    row,
+    job.id,
+    { steps: patch, state, code },
+    { followUps: legacyFollowUps(steps), expect: jobStamp(job), idle: true },
+  );
+  return {
+    status: 'approved',
+    job: jobView({ ...job, steps, state, code }, ms),
+    ...(code ? { code } : {}),
+  };
+}
+async function verifyRequest(deps, actor, row, token, ms) {
+  const read = row.operationId ? await deps.readJob(row.operationId) : null;
+  const job = read && read.requestId === row.id ? read : null;
+  if (row.status === 'approved') {
+    if (job?.main === 'role' && effectiveState(job, ms) === 'verify')
+      return settleFollowUps(deps, actor, row, job, token, ms);
+    classFail(409, 'NOTHING_TO_VERIFY');
+  }
+  if (row.status === 'processing') {
+    if (job && ms - timeOf(job.createdAt) <= JOB_STALE_MS) classFail(409, 'STILL_PROCESSING');
+  } else if (row.status !== 'needs-verification') classFail(409, 'NOTHING_TO_VERIFY');
+  if (!row.operationId) classFail(409, 'NOTHING_TO_VERIFY');
+  const main = job?.main ?? mainStep(row.kind);
+  const found =
+    main === 'role'
+      ? await roleOutcome(deps, actor, row)
+      : main === 'classroom'
+        ? await classOutcome(deps, actor, row, token)
+        : await rosterOutcome(deps, row, job);
+  let jobPatch = null;
+  if (job) {
+    if (found.status === 'approved')
+      jobPatch = {
+        steps: { [main]: 'done' },
+        state: jobState({ ...job.steps, [main]: 'done' }),
+        code: null,
+      };
+    else if (found.status === 'pending') jobPatch = { state: 'returned', code: found.code };
+    else
+      jobPatch = { steps: { [main]: 'unknown:' + found.code }, state: 'verify', code: found.code };
+  }
+  // Any administrator may check; the request must still be the one that was checked.
+  await deps.transition(actor, row, found.status, row.reason || '', row.operationId, {
+    settle: true,
+    ...(jobPatch ? { jobPatch } : {}),
+  });
+  if (found.status === 'pending' && row.kind === 'student-role' && deps.releaseClaim) {
+    // The student number this request held for a role that was never granted.
+    const profile = job?.plan?.profile ?? row.profile;
+    if (profile?.studentNumber)
+      await deps
+        .releaseClaim({ uid: row.uid, requestId: row.id, profile: { ...profile } })
+        .catch(() => {});
+  }
+  if (found.status === 'approved')
+    try {
+      await deps.afterApproval?.(row, null, actor.identity, { source: 'verify' });
+    } catch {
+      // History is best effort, as after an approval.
+    }
+  return {
+    status: found.status,
+    ...(jobPatch
+      ? {
+          job: jobView(
+            {
+              ...job,
+              steps: { ...job.steps, ...(jobPatch.steps || {}) },
+              state: jobPatch.state,
+              code: jobPatch.code,
+            },
+            ms,
+          ),
+        }
+      : {}),
+    ...(found.code ? { code: found.code } : {}),
+  };
+}
+
+// ── 남은 처리 다시 하기: the steps a role approval left unfinished ─────────────────────────────────
+// Reads the latest account, roster, classes and what each unfinished step may already have
+// written. The review binds every decision and what it rests on.
+async function retryPlan(deps, actor, row, ms) {
+  const read =
+    row.status === 'approved' && row.operationId && deps.readJob
+      ? await deps.readJob(row.operationId)
+      : null;
+  const job = read && read.requestId === row.id ? read : null;
+  // An approval made before 3B has no job and is never run again from here.
+  if (!job || !retryableJob(job, ms)) classFail(409, 'NOTHING_TO_RETRY');
+  const plan = job.plan || {};
+  let user;
+  try {
+    user = await deps.approval.getUser(row.uid);
+  } catch (error) {
+    if (error?.code === 'auth/user-not-found') classFail(409, 'STALE_REQUEST');
+    throw error;
+  }
+  if (
+    !user ||
+    user.uid !== row.uid ||
+    user.disabled ||
+    ownerKey(user) !== job.ownerKey ||
+    user.customClaims?.role !== plan.role
+  )
+    classFail(409, 'STALE_REQUEST');
+  const steps = {},
+    basis = {},
+    targets = {};
+  let classes = null;
+  const classList = async () => (classes ??= (await deps.classList()) || []);
+  const year = schoolYearOf(ms);
+  for (const name of FOLLOW_STEPS) {
+    const value = job.steps?.[name];
+    if (!value || settled(value)) continue;
+    if (name === 'roster') {
+      const profile = plan.profile;
+      const state = deps.profileState ? await deps.profileState(row.uid) : null;
+      basis.roster = classHash(profile ?? null);
+      if (!profile) steps.roster = 'failed:PROFILE_MISSING';
+      else if (state?.check?.requestId === row.id) steps.roster = 'done';
+      // Details written after this approval began (a later correction) are never overwritten.
+      else if (
+        state?.roster?.role === plan.role &&
+        timeOf(state.roster.updatedAt) > timeOf(job.createdAt)
+      )
+        steps.roster = 'done';
+      else if (plan.role === 'student' && deps.rosterHolders) {
+        const holders = await deps.rosterHolders(profile.schoolYear, [profile.studentNumber]);
+        steps.roster = (holders.get(profile.studentNumber) || []).some(uid => uid !== row.uid)
+          ? 'failed:ROSTER_TAKEN'
+          : 'ready';
+      } else steps.roster = 'ready';
+    } else if (name === 'classroom') {
+      const room = plan.classroom;
+      if (!room) {
+        steps.classroom = 'failed:CLASS_NOT_FOUND';
+        continue;
+      }
+      const current = (await classList()).find(item => item.id === room.id);
+      targets.classroom = roomView(current || room);
+      const id = job.stepIds?.classroom;
+      const stored = id ? await deps.classOperation(id) : null;
+      if (stored?.status === 'completed') steps.classroom = 'done';
+      else if (stored?.status === 'processing') {
+        steps.classroom =
+          stored.actorUid === actor.identity.uid ? 'ready' : 'failed:ORIGINAL_ACTOR_REQUIRED';
+        basis.classroom = { recover: id };
+      } else {
+        const member = await deps.classMember(room.id, row.uid);
+        if (member?.status === 'active' && member.role === plan.role) steps.classroom = 'done';
+        else if (!current) steps.classroom = 'failed:CLASS_NOT_FOUND';
+        else
+          try {
+            const version = current.version ?? 0;
+            const change = validateClassChange({
+              kind: 'membership',
+              mode: 'assign',
+              role: plan.role,
+              uids: [row.uid],
+              classId: room.id,
+              version,
+            });
+            const { review } = await deps.classes.preview(
+              { change, reason: 'class-setup' },
+              actor.identity,
+            );
+            steps.classroom = 'ready';
+            basis.classroom = { version, review };
+          } catch (error) {
+            const code = codeOf(error);
+            if (!code || !(error?.status >= 400 && error.status < 500)) throw error;
+            steps.classroom = 'failed:' + code;
+          }
+      }
+    } else {
+      targets.subjects = plan.subjects || [];
+      const id = job.stepIds?.subjects;
+      basis.subjects = (plan.subjects || []).map(item => item.classIds);
+      if (id && (await deps.subjectsLogged(id))) steps.subjects = 'done';
+      else {
+        const rooms = await classList();
+        const usable = classId => {
+          const room = rooms.find(item => item.id === classId);
+          return (
+            Boolean(room) &&
+            (room.status ?? 'active') === 'active' &&
+            (!room.year || room.year === year)
+          );
+        };
+        steps.subjects =
+          plan.subjects?.length && plan.subjects.every(item => item.classIds.every(usable))
+            ? 'ready'
+            : 'failed:CLASS_MISMATCH';
+      }
+    }
+  }
+  return {
+    job,
+    steps,
+    basis,
+    targets,
+    review: classHash([actor.identity.uid, row.id, job.id, steps, basis]),
+  };
+}
+async function retryPreview(deps, actor, row, ms) {
+  const { job, steps, targets, review } = await retryPlan(deps, actor, row, ms);
+  return { review, steps, job: jobView(job, ms), targets };
+}
+async function retryRun(deps, actor, row, body, token, ms) {
+  const prepared = await retryPlan(deps, actor, row, ms);
+  // A redo already running (a second press): refused before its half-done steps read as a change.
+  if (retryHeld(prepared.job, ms)) classFail(409, 'RETRY_BUSY');
+  if (body.review !== prepared.review) classFail(409, 'STALE_REQUEST');
+  const decisions = Object.values(prepared.steps);
+  // Only refusals left: nothing would run or be recorded differently.
+  if (decisions.length && decisions.every(value => value.startsWith('failed:')))
+    classFail(409, 'NOTHING_TO_RETRY');
+  const { job, basis } = prepared;
+  const plan = job.plan;
+  // One redo at a time: a second press loses this transactional mark (RETRY_BUSY).
+  const attempt = await deps.startRetry(job.id, {
+    requestId: row.id,
+    expect: jobStamp(job),
+    ms,
+  });
+  const stepIds = { ...(job.stepIds || {}) };
+  const redo = {
+    roster: () =>
+      deps.saveRoster(row.uid, plan.role, plan.profile, actor.identity, { requestId: row.id }),
+    classroom: async () => {
+      if (basis.classroom.recover) {
+        const found = await recoverClass(deps, actor, basis.classroom.recover, token);
+        if (found === 'done') return;
+        if (found.startsWith('failed:')) classFail(409, found.slice(7));
+        classFail(503, found.slice('unknown:'.length));
+      }
+      // A new class operation id, recorded before it is used: the earlier one was refused or
+      // never created, and a refused operation id is never reused.
       const requestId = randomUUID();
-      const applied = await deps.classes.apply(
-        { change, reason: 'class-setup', review, requestId },
-        actor.identity,
+      if (!(await recordStep(deps, job.id, { stepIds: { classroom: requestId } })))
+        classFail(409, 'JOB_RECORD_FAILED');
+      stepIds.classroom = requestId;
+      await assignClass(
+        deps,
+        actor,
+        row.uid,
+        plan,
+        { requestId, version: basis.classroom.version, review: basis.classroom.review },
         token,
       );
-      if (applied?.operation?.status !== 'completed' || applied.operation.id !== requestId)
-        classFail(503, 'VERIFY_REQUIRED');
-    });
-  if (plan.subjects)
-    result.subjects = await outcome(() =>
-      deps.addSubjects(
-        row.uid,
-        plan.subjects.map(item => ({
-          subject: item.name,
-          classIds: item.classes.map(room => room.id),
-        })),
-        actor.identity,
-      ),
+    },
+    subjects: async () => {
+      let stepId = stepIds.subjects;
+      if (!stepId) {
+        stepId = randomUUID();
+        if (!(await recordStep(deps, job.id, { stepIds: { subjects: stepId } })))
+          classFail(409, 'JOB_RECORD_FAILED');
+        stepIds.subjects = stepId;
+      }
+      await deps.addSubjects(row.uid, subjectAdditions(plan), actor.identity, { stepId });
+    },
+  };
+  const stored = {};
+  for (const name of FOLLOW_STEPS) {
+    const decision = prepared.steps[name];
+    if (!decision) continue;
+    const result = decision === 'ready' ? await stepOutcome(redo[name]) : decision;
+    stored[name] = (await recordStep(deps, job.id, { steps: { [name]: result } }))
+      ? result
+      : job.steps[name];
+  }
+  const steps = { ...job.steps, ...stored };
+  const state = jobState(steps);
+  let saved = true;
+  try {
+    await deps.saveJob(
+      row,
+      job.id,
+      { state, code: null, attempt: null, attemptAt: null },
+      { followUps: legacyFollowUps(steps), attempt },
     );
-  return result;
+  } catch {
+    saved = false;
+  }
+  return {
+    ok: true,
+    job: jobView({ ...job, stepIds, steps, state: saved ? state : 'verify', code: null }, ms),
+  };
+}
+
+// ── 한꺼번에 승인 runs: what a bulk approval got through, after a reload or a new sign-in ─────────
+function runOutcome(row, job, ms) {
+  if (job && job.state !== 'returned') {
+    if (row?.status === 'needs-verification' && row.operationId === job.id)
+      return { outcome: 'verify', ...(job.code ? { code: job.code } : {}) };
+    const state = effectiveState(job, ms);
+    if (['complete', 'partial', 'running'].includes(state)) return { outcome: state };
+    return { outcome: 'verify', ...(job.code ? { code: job.code } : {}) };
+  }
+  // Refused before anything was written; the request waits again.
+  if (job && row?.status === 'pending') return { outcome: 'failed', code: job.code || 'REFUSED' };
+  if (!row) return { outcome: 'skipped', code: 'REQUEST_NOT_FOUND' };
+  if (row.status === 'pending') return { outcome: 'notRun' };
+  if (row.status === 'approved') return { outcome: 'skipped', code: 'ALREADY_DONE' };
+  // Held by another approval: its result check is on the waiting list.
+  if (row.status === 'processing' || row.status === 'needs-verification')
+    return { outcome: 'verify' };
+  return { outcome: 'skipped', code: 'REQUEST_CLOSED' };
+}
+const runDisplay = row => {
+  if (!row) return displayView('', null, 'account');
+  const role = rowRole(row);
+  return plainObject(row.profile)
+    ? displayView(role, row.profile, 'request')
+    : displayView(role, { name: row.displayName }, 'account');
+};
+export const RUN_OUTCOMES = Object.freeze([
+  'complete',
+  'partial',
+  'verify',
+  'skipped',
+  'failed',
+  'notRun',
+  'running',
+]);
+async function runAction(deps, actor, body, ms) {
+  const uid = actor.identity.uid;
+  if (body.action === 'run-start') {
+    const run = {
+      id: randomUUID(),
+      actorUid: uid,
+      ids: [...body.ids],
+      total: body.ids.length,
+      createdAt: ms,
+      closed: false,
+    };
+    await deps.startRun(uid, run);
+    return { run: { id: run.id, total: run.total, createdAt: run.createdAt } };
+  }
+  if (body.action === 'run-close') {
+    await deps.closeRun(uid);
+    return { ok: true };
+  }
+  const run = await deps.readRun(uid);
+  if (!run || run.closed === true || run.actorUid !== uid || !Array.isArray(run.ids))
+    return { run: null };
+  const ids = run.ids;
+  const [jobs, rows] = await Promise.all([
+    ids.length ? deps.runJobs(run.id) : [],
+    ids.length ? deps.requestsByIds(ids) : new Map(),
+  ]);
+  const byRequest = new Map();
+  for (const job of jobs)
+    if (job?.runId === run.id && ids.includes(job.requestId))
+      byRequest.set(job.requestId, [...(byRequest.get(job.requestId) || []), job]);
+  // The latest job of this run for a request: the request's current one, else the newest.
+  const latest = (row, list = []) =>
+    list.find(job => row?.operationId && job.id === row.operationId) ??
+    list.reduce(
+      (newest, job) => (!newest || timeOf(job.createdAt) > timeOf(newest.createdAt) ? job : newest),
+      null,
+    );
+  const counts = Object.fromEntries(RUN_OUTCOMES.map(name => [name, 0]));
+  const items = ids.map(id => {
+    const row = rows.get(id) || null;
+    const { outcome, code } = runOutcome(row, latest(row, byRequest.get(id)), ms);
+    counts[outcome]++;
+    return { id, outcome, ...(code ? { code } : {}), display: runDisplay(row) };
+  });
+  return { run: { id: run.id, total: ids.length, createdAt: run.createdAt, counts, items } };
 }
 const paperSummary = (entry, ms) =>
   entry
@@ -635,9 +1457,17 @@ const paperSummary = (entry, ms) =>
     : null;
 async function prepare(deps, actor, row, extras, ms) {
   const user = await deps.approval.getUser(row.uid);
-  if (user.disabled || userReview(user) !== row.accountReview || ownerKey(user) !== row.ownerKey)
-    classFail(409, 'STALE_REQUEST');
+  if (user.disabled || ownerKey(user) !== row.ownerKey) classFail(409, 'STALE_REQUEST');
   const [role, mode] = row.kind.split('-');
+  // The same account approved meanwhile in another menu (the account list, 3B): never approved a
+  // second time from its signup. Its class is set on the class page and the signup rejected.
+  if (
+    mode === 'role' &&
+    !isPendingUser(user) &&
+    ['student', 'teacher'].includes(user.customClaims?.role)
+  )
+    classFail(409, 'ALREADY_APPROVED');
+  if (userReview(user) !== row.accountReview) classFail(409, 'STALE_REQUEST');
   let underlying, apply, plan;
   if (row.kind === 'profile-update') {
     if ((isPendingUser(user) ? 'pending' : user.customClaims?.role) !== row.currentRole)
@@ -795,8 +1625,12 @@ async function listMatches(deps, rows, open, ms) {
   if (!students.length) return result;
   const grades = new Map();
   for (const { profile } of students)
-    if (!grades.has(profile.grade))
-      grades.set(profile.grade, deps.rosterLookup(year, profile.grade));
+    if (!grades.has(profile.grade)) {
+      const read = Promise.resolve(deps.rosterLookup(year, profile.grade));
+      // Awaited below; a failure meanwhile is never an unhandled rejection.
+      read.catch(() => {});
+      grades.set(profile.grade, read);
+    }
   const holders = deps.rosterHolders
     ? await deps.rosterHolders(year, [...new Set(students.map(item => item.profile.studentNumber))])
     : new Map();
@@ -820,11 +1654,309 @@ async function listMatches(deps, rows, open, ms) {
   }
   return result;
 }
+
+// The role a list row is about: the request's kind, a profile-update's current role, or the
+// account's role for an approved account without a role request.
+function rowRole(row) {
+  const role =
+    row.kind === 'profile-update' ? row.currentRole : String(row.kind || '').split('-')[0];
+  return ['student', 'teacher'].includes(role) ? role : '';
+}
+// Names as the list shows and sorts them: no control characters, at most NAME_MAX characters.
+const listName = value =>
+  typeof value === 'string'
+    ? [...value.replace(/[\u0000-\u001f\u007f]/g, '')].slice(0, NAME_MAX).join('')
+    : '';
+function displayView(role, profile, source) {
+  const student = role === 'student' && plainObject(profile) && 'studentNumber' in profile;
+  const whole = key => (student && Number.isInteger(profile[key]) ? profile[key] : null);
+  return {
+    role,
+    grade: whole('grade'),
+    section: whole('section'),
+    number: whole('number'),
+    name: listName(profile?.name),
+    studentNumber: student ? String(profile.studentNumber || '') : '',
+    source,
+  };
+}
+// The approved tab trusts this school year's roster entry first (what approval wrote); the other
+// tabs show what was asked for first. A roster entry is used only for the account that made the
+// request, like its email (a recreated account never lends its details to an old request).
+function displayFor(item, tab, rosters, ms) {
+  const roster = item.owned ? currentRoster(rosters.get(item.row.uid), item.role, ms) : null;
+  const request = plainObject(item.row.profile) ? item.row.profile : null;
+  if (roster && (tab === 'approved' || !request)) {
+    item.roster = roster;
+    return displayView(item.role, roster, 'roster');
+  }
+  if (request) return displayView(item.role, request, 'request');
+  return displayView(item.role, { name: item.row.displayName }, 'account');
+}
+// Approved students with this school year's roster entry, matched for display and filtering only
+// (their own account holds their number, so never 'taken').
+async function approvedMatches(deps, items, ms) {
+  const result = new Map();
+  if (!deps.rosterLookup) return result;
+  const year = schoolYearOf(ms),
+    grades = new Map();
+  for (const item of items) {
+    const profile = item.roster;
+    if (item.display.role !== 'student' || !profile?.studentNumber) continue;
+    if (!grades.has(profile.grade))
+      grades.set(profile.grade, deps.rosterLookup(year, profile.grade));
+    const { set, entries } = await grades.get(profile.grade);
+    const match = matchRoster({
+      profile: { ...profile, schoolYear: year },
+      set,
+      entries,
+      holders: [item.row.uid],
+      rivals: 0,
+      uid: item.row.uid,
+    });
+    result.set(item.id, rosterView({ ...match, version: rosterStamp(set) }));
+  }
+  return result;
+}
+const listTime = value => (Number.isFinite(value) ? value : 0);
+function sortKey(item, sort) {
+  const { display, row } = item;
+  if (sort === 'class')
+    return [
+      display.grade ?? 9,
+      display.section ?? 99,
+      display.number ?? 99,
+      display.name,
+      listTime(row.createdAt),
+      item.id,
+    ];
+  const at = listTime(row.decidedAt) || listTime(row.createdAt);
+  return [sort === 'newest' ? -at : at, item.id];
+}
+const collator = new Intl.Collator('ko', { numeric: true });
+// Names by Korean collation; the id last, by code unit, so every key is unique and the order total.
+function compareKeys(a, b) {
+  for (let index = 0; index < a.length; index++) {
+    const x = a[index],
+      y = b[index];
+    const order =
+      typeof x === 'number'
+        ? x - y
+        : index === a.length - 1
+          ? x < y
+            ? -1
+            : x > y
+              ? 1
+              : 0
+          : collator.compare(x, y);
+    if (order) return order;
+  }
+  return 0;
+}
+const searchText = value =>
+  typeof value === 'string' ? value.normalize('NFC').toLowerCase().replace(/\s+/g, '') : '';
+// Approved student and teacher accounts with no approved request for their current role (made
+// before signups, or by account management): shown so they can be managed (3C), read-only in 3A.
+function accountItems(items, accounts) {
+  const covered = new Set(
+    items.filter(item => item.owned).map(item => String(item.row.kind) + ':' + item.row.uid),
+  );
+  return accounts
+    .filter(
+      account =>
+        !account.disabled &&
+        ['student', 'teacher'].includes(account.role) &&
+        !covered.has(account.role + '-role:' + account.uid),
+    )
+    .map(account => ({
+      id: 'account-' + account.uid,
+      synthetic: true,
+      owned: true,
+      role: account.role,
+      row: {
+        uid: account.uid,
+        kind: 'account',
+        status: 'approved',
+        createdAt: 0,
+        decidedAt: 0,
+        email: account.email,
+        displayName: account.displayName,
+      },
+    }));
+}
+const accountView = item => ({
+  id: item.id,
+  kind: 'account',
+  status: 'approved',
+  currentRole: item.role,
+  currentClasses: [],
+  fromClass: null,
+  toClass: null,
+  createdAt: null,
+  decidedAt: null,
+  reason: '',
+  requester: { uid: item.row.uid, displayName: item.row.displayName, email: item.row.email },
+  actorUid: '',
+});
+async function listPage(deps, body, ms) {
+  const { tab, size } = body;
+  const sort = body.sort ?? 'class';
+  const cursor = body.after === undefined ? null : readCursor(body.after, sort);
+  if (body.after !== undefined && !cursor) invalid();
+  const [read, accounts, classes] = await Promise.all([
+    deps.tabRows(tab),
+    deps.allAccounts(),
+    deps.classList ? deps.classList() : [],
+  ]);
+  if (read.length > LIST_MAX || accounts.length > ACCOUNT_MAX) classFail(409, 'LIST_LIMIT');
+  const byUid = new Map(accounts.map(account => [account.uid, account]));
+  // One row per id (a request read under two statuses while it changed counts once).
+  const rows = [
+    ...new Map(
+      read
+        .filter(row => typeof row?.id === 'string' && LIST_TABS[tab].includes(row.status))
+        .map(row => [row.id, row]),
+    ).values(),
+  ];
+  const items = rows.map(row => {
+    const account = byUid.get(row.uid);
+    // Contact details only for the account that made the request (withApplicants).
+    const owned = Boolean(account) && account.ownerKey === row.ownerKey;
+    return {
+      id: row.id,
+      owned,
+      role: rowRole(row),
+      row: {
+        ...row,
+        email: owned ? account.email : '',
+        displayName: owned ? account.displayName : '',
+      },
+    };
+  });
+  if (tab === 'approved') items.push(...accountItems(items, accounts));
+  const wanted = items
+    .filter(item => item.owned && (tab === 'approved' || !plainObject(item.row.profile)))
+    .map(item => item.row.uid);
+  const rosters =
+    wanted.length && deps.rosterEntries
+      ? await deps.rosterEntries([...new Set(wanted)])
+      : new Map();
+  for (const item of items) item.display = displayFor(item, tab, rosters, ms);
+  // A roster that cannot be read leaves the list usable without matches (as the old list).
+  const matches = await (
+    tab === 'pending'
+      ? listMatches(
+          deps,
+          rows,
+          rows.filter(row => row.profile && row.status === 'pending'),
+          ms,
+        )
+      : tab === 'approved'
+        ? approvedMatches(deps, items, ms)
+        : Promise.resolve(new Map())
+  ).catch(() => new Map());
+  const needle = body.query === undefined ? '' : searchText(body.query);
+  const kinds = body.kind ? LIST_KINDS[body.kind] : null;
+  const shown = items.filter(item => {
+    const { display, row } = item;
+    if (body.grade !== undefined && display.grade !== body.grade) return false;
+    if (body.section !== undefined && display.section !== body.section) return false;
+    if (kinds && !kinds.includes(row.kind)) return false;
+    if (body.state === 'attention' && (item.synthetic || !needsAttention(tab, row))) return false;
+    if (body.roster) {
+      const match = matches.get(item.id);
+      if (!match || !ROSTER_FILTERS[body.roster](match)) return false;
+    }
+    return (
+      !needle ||
+      [display.name, row.displayName, row.email, display.studentNumber].some(value =>
+        searchText(value).includes(needle),
+      )
+    );
+  });
+  for (const item of shown) item.key = sortKey(item, sort);
+  shown.sort((a, b) => compareKeys(a.key, b.key));
+  // The first row after the cursor: a row removed since the last page never stops the walk.
+  let start = 0;
+  if (cursor) {
+    start = shown.findIndex(item => compareKeys(item.key, cursor) > 0);
+    if (start < 0) start = shown.length;
+  }
+  const page = shown.slice(start, start + size);
+  const fresh = page.filter(
+    item => !item.synthetic && item.row.status === 'pending' && plainObject(item.row.profile),
+  );
+  const paper =
+    fresh.length && deps.paperStatus
+      ? await deps.paperStatus([...new Set(fresh.map(item => item.row.uid))])
+      : new Map();
+  // The jobs of this page's rows only (3B). A job that cannot be read leaves the row without it.
+  const linked = page.filter(
+    item =>
+      !item.synthetic &&
+      item.row.jobState &&
+      typeof item.row.operationId === 'string' &&
+      item.row.operationId,
+  );
+  const jobs =
+    linked.length && deps.jobsByIds
+      ? await deps
+          .jobsByIds([...new Set(linked.map(item => item.row.operationId))])
+          .catch(() => new Map())
+      : new Map();
+  return {
+    role: 'admin',
+    classes: (classes || []).filter(item => (item.status ?? 'active') === 'active').map(roomView),
+    assigned: [],
+    list: {
+      tab,
+      size,
+      sort,
+      total: shown.length,
+      start,
+      after: body.after ?? null,
+      next: start + size < shown.length ? writeCursor(sort, page[page.length - 1].key) : null,
+    },
+    requests: page.map(item => {
+      const view = item.synthetic ? accountView(item) : requestView(item.row, true);
+      view.display = item.display;
+      if (!item.synthetic && typeof item.row.jobState === 'string')
+        view.jobState = item.row.jobState;
+      const job = item.synthetic ? null : jobs.get(item.row.operationId);
+      if (job && job.requestId === item.id)
+        view.job = jobView({ ...job, id: item.row.operationId }, ms);
+      if (matches.has(item.id)) view.rosterMatch = matches.get(item.id);
+      if (fresh.includes(item)) {
+        view.suggestion = suggestPlacement(
+          profileKindOf(item.row),
+          item.row.profile,
+          classes || [],
+          ms,
+        );
+        view.paperConsent = paperSummary(paper.get(item.row.uid), ms);
+      }
+      return view;
+    }),
+  };
+}
+const ADMIN_ACTIONS = [
+  'list',
+  'preview',
+  'approve',
+  'reject',
+  'bulk-preview',
+  'run-start',
+  'run-status',
+  'run-close',
+  'verify',
+  'retry-preview',
+  'retry',
+];
 export async function handleRequest(deps, actor, body, token) {
   const ms = deps.now ? deps.now() : Date.now();
   const admin = actor.role === 'admin';
-  if (['list', 'preview', 'approve', 'reject', 'bulk-preview'].includes(body.action) !== admin)
-    classFail(403, 'NOT_ALLOWED');
+  if (ADMIN_ACTIONS.includes(body.action) !== admin) classFail(403, 'NOT_ALLOWED');
+  if (body.action === 'list' && Object.hasOwn(body, 'tab')) return listPage(deps, body, ms);
   if (body.action === 'profile-status' || body.action === 'profile-confirm')
     return profileAction(deps, actor, body.action, ms);
   if (body.action === 'mine' || body.action === 'list') {
@@ -861,6 +1993,8 @@ export async function handleRequest(deps, actor, body, token) {
     };
   }
   if (body.action === 'bulk-preview') return bulkPreview(deps, actor, body.items, ms);
+  if (['run-start', 'run-status', 'run-close'].includes(body.action))
+    return runAction(deps, actor, body, ms);
   if (body.action === 'submit') {
     const proposal = proposedRequest(actor.user, body, await deps.context(actor.user), ms);
     if (proposal.kind === 'profile-update') {
@@ -875,6 +2009,9 @@ export async function handleRequest(deps, actor, body, token) {
   }
   const row = await deps.find(actor, body.id);
   if (admin && row.uid === actor.identity.uid) classFail(403, 'NOT_ALLOWED');
+  if (body.action === 'verify') return verifyRequest(deps, actor, row, token, ms);
+  if (body.action === 'retry-preview') return retryPreview(deps, actor, row, ms);
+  if (body.action === 'retry') return retryRun(deps, actor, row, body, token, ms);
   if (row.status !== 'pending') classFail(409, 'REQUEST_CLOSED');
   if (body.action === 'cancel' || body.action === 'reject') {
     await deps.transition(
@@ -893,41 +2030,7 @@ export async function handleRequest(deps, actor, body, token) {
       ...(plan.plan ? { plan: planView(plan.plan) } : {}),
     };
   if (body.review !== plan.review) classFail(409, 'STALE_REQUEST');
-  // A cancellation, rejection or second approval must lose the same transactional reservation.
-  const operationId = await deps.transition(actor, row, 'processing', body.reason.trim());
-  let confirmed = false;
-  try {
-    confirmed = await plan.apply(token, operationId);
-  } catch (error) {
-    // A refusal that wrote nothing returns the request to pending, so it can be retried,
-    // rejected or cancelled. A role refusal counts only before its reservation existed.
-    if (
-      (error instanceof ClassManagementError && error.status < 500) ||
-      (error instanceof ApprovalError && error.status < 500 && error.reserved === false)
-    ) {
-      await deps.transition(actor, row, 'pending', '', operationId);
-      throw error;
-    }
-    // An Auth write or a Firestore commit may already have succeeded. Never replay it.
-  }
-  await deps.transition(
-    actor,
-    row,
-    confirmed ? 'approved' : 'needs-verification',
-    body.reason.trim(),
-    operationId,
-  );
-  if (!confirmed) classFail(503, 'VERIFY_REQUIRED');
-  const done =
-    plan.plan && row.kind !== 'profile-update'
-      ? await followUps(deps, actor, row, plan.plan, token)
-      : null;
-  try {
-    await deps.afterApproval?.(row, done, actor.identity);
-  } catch {
-    // The decision is already stored on the request; the history entry is best effort.
-  }
-  return { ok: true, ...(done ? { followUps: done } : {}) };
+  return approveRequest(deps, actor, row, plan, body, token, ms);
 }
 export function createClassRequestsHandler(deps) {
   return async request => {

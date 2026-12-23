@@ -41,6 +41,8 @@ test('request refresh and a Korean reason are kept separate from the decision an
   const c = controller(async (url, opts) => {
     assert.ok(url.endsWith('/class-requests'));
     const body = JSON.parse(opts.body);
+    // A 3B server with no unfinished bulk approval (read once with the first list).
+    if (body.action === 'run-status') return Response.json({ run: null });
     calls.push(body);
     if (body.action === 'list') return Response.json({ role: 'admin', requests: [row] });
     if (body.action === 'preview') return Response.json({ request: row, review: 'review' });

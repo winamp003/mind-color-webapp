@@ -497,14 +497,14 @@ export function renderPreservingFocus({ keepResearchForm = true, keepControl = f
   // A delayed student snapshot must not replace the search box mid-syllable.
   // The compositionend handler redraws with the latest state. Access changes win.
   const focused = document.activeElement;
-  // The reason, the bulk reason and a corrected name or number of a pending request; the redraw
-  // runs on compositionend (src/class-requests.js).
+  // The reason, the bulk reason, the list search box and a corrected name or number of a pending
+  // request; the redraw runs on compositionend (src/class-requests.js).
   if (
     focused?.matches('#class-requests [data-request-field][data-composing="true"]') &&
     appState.session.role === 'admin' &&
     !appState.adminDirectoryDenied &&
     !classRequests.state.busy &&
-    (focused.dataset.requestField === 'bulkReason' ||
+    (['bulkReason', 'list-query'].includes(focused.dataset.requestField) ||
       classRequests.state.requests.some(
         row => row.id === focused.dataset.id && row.status === 'pending',
       ))

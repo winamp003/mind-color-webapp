@@ -273,9 +273,11 @@ test('prior authorization or an existing role reservation invalidates a signup r
   f.deps.approval.readApproval = async () => ({ state: 'processing' });
   await assert.rejects(f.approve(review), stale);
   f.deps.approval.readApproval = async () => null;
+  // Approved meanwhile in another menu (3B): refused with its own code, never granted again.
   f.applicant.user.customClaims.role = 'student';
-  await assert.rejects(f.approve(review), stale);
+  await assert.rejects(f.approve(review), { status: 409, code: 'ALREADY_APPROVED' });
   assert.deepEqual(f.calls.grants, []);
+  assert.equal(f.row.status, 'pending');
 });
 
 test('an unconfirmed Auth write is held for verification even when the SDK call resolved', async () => {

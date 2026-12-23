@@ -1767,6 +1767,10 @@ test('staff duty, roster, paper consent and access log documents stay server-onl
     'rosterOperations/op-1',
     'rosterChecks/student-a',
     'rosterClaims/2026_10101',
+    // 승인 결과 기록 (가입·승인 개편 v2 3B): each approval's step results and an administrator's
+    // current bulk approval. Server-only like the rest.
+    'approvalJobs/job-1',
+    'approvalRuns/run-1',
   ];
   await env.withSecurityRulesDisabled(async context => {
     const db = context.firestore();

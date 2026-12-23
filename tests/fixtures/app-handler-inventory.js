@@ -485,6 +485,11 @@ export default {
     },
     {
       'kind': 'id',
+      'name': 'class-request-search',
+      'count': 1,
+    },
+    {
+      'kind': 'id',
       'name': 'class-selector',
       'count': 1,
     },

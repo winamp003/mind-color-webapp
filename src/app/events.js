@@ -486,6 +486,17 @@ export function bindAppEvents() {
         await adminDirectory.load({ page: 1 });
       return;
     }
+    // 가입·학급 신청 관리 search (stage 3A): the controller applies the typed words to the list.
+    if (form.id === 'class-request-search') {
+      if (
+        appState.session.role === 'admin' &&
+        !appState.mutationBusy &&
+        !appState.adminDirectoryDenied &&
+        appState.session.user
+      )
+        await classRequests.act('list-search');
+      return;
+    }
     if (form.id === 'research-search-form') {
       event.preventDefault();
       if (appState.session.role === 'student' && isStudentActivity(currentActivityPage())) {

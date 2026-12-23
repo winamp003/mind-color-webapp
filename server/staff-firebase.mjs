@@ -1,9 +1,12 @@
 // Firestore and Auth access for the staff administration server (server/staff-core.mjs) and the
 // shared reads used by the staff access server. Collections written here are server-only:
 // staffAssignments, staffIndex, staffChanges, paperConsents, schoolRoster (default-deny Rules).
+import { FieldPath } from 'firebase-admin/firestore';
 import { getFirebaseAdminServices, verifyFirebaseToken } from './firebase-admin.mjs';
 import { verifyAccountAccess } from './account-access.mjs';
+import { accountManagementLock } from './user-approval-firebase.mjs';
 import { classFail } from './class-management-core.mjs';
+import { LIST_MAX } from './class-requests-core.mjs';
 import { firebaseClassManagementDependencies } from './class-management-firebase.mjs';
 import { PENDING_GROUP, tempAdminMax } from './staff-core.mjs';
 import {
@@ -111,9 +114,29 @@ export async function readClasses(db) {
   if (snapshot.size > LIMIT) classFail(409, 'CLASS_LIMIT');
   return snapshot.docs.map(doc => publicRoom(doc.id, doc.data()));
 }
-export async function readMap(db, collection, uids) {
+// Every document of a collection with one status, 500 at a time in document id order (the
+// single-field index on status is enough; no composite index). More than `max` is refused with
+// LIST_LIMIT instead of being cut short, so nothing after a limit is ever silently dropped.
+export const STATUS_PAGE = 500;
+export async function readByStatus(db, collection, status, max = LIST_MAX) {
+  const rows = [];
+  let last = null;
+  for (;;) {
+    let query = db
+      .collection(collection)
+      .where('status', '==', status)
+      .orderBy(FieldPath.documentId());
+    if (last) query = query.startAfter(last);
+    const page = await query.limit(STATUS_PAGE).get();
+    for (const doc of page.docs) rows.push(doc.data());
+    if (rows.length > max) classFail(409, 'LIST_LIMIT');
+    if (page.size < STATUS_PAGE) return rows;
+    last = page.docs[page.docs.length - 1];
+  }
+}
+export async function readMap(db, collection, uids, size = 100) {
   const map = new Map();
-  for (const part of chunks([...new Set(uids)])) {
+  for (const part of chunks([...new Set(uids)], size)) {
     if (!part.length) continue;
     const docs = await db.getAll(...part.map(uid => db.collection(collection).doc(uid)));
     for (const doc of docs) if (doc.exists) map.set(doc.id, doc.data());
@@ -321,8 +344,15 @@ export function firebaseStaffAdminDependencies({
       change = store.collection('staffChanges').doc(requestId);
     await store.runTransaction(async tx => {
       await verifyAccountAccess(store, identity, tx);
-      const [current, list, stored] = await tx.getAll(ref, index, change);
+      const [current, list, stored, busy] = await tx.getAll(
+        ref,
+        index,
+        change,
+        accountManagementLock(store),
+      );
       if (stored.exists) return;
+      // The same global lock as account and class changes (AGENTS §10): refused, never waited for.
+      if (busy.exists) classFail(409, 'ACCOUNT_CHANGE_BUSY');
       const now = assignmentView(current.data());
       if (now.version !== version) classFail(409, 'STALE_REQUEST');
       const next = { ...now, ...after };
@@ -359,14 +389,19 @@ export function firebaseStaffAdminDependencies({
   }
   async function consentRoster(classId) {
     if (classId === PENDING_GROUP) {
-      const open = await db()
-        .collection('classRequests')
-        .where('status', '==', 'pending')
-        .limit(LIMIT)
-        .get();
-      const rows = open.docs
-        .map(doc => doc.data())
+      // Every waiting student signup (가입·승인 개편 v2, 3A): never the first 250 only.
+      const open = await readByStatus(db(), 'classRequests', 'pending');
+      const whole = value => (Number.isInteger(value) ? value : 999);
+      const rows = open
         .filter(row => row.kind === 'student-role' && row.profile)
+        .sort(
+          (a, b) =>
+            whole(a.profile.grade) - whole(b.profile.grade) ||
+            whole(a.profile.section) - whole(b.profile.section) ||
+            whole(a.profile.number) - whole(b.profile.number) ||
+            String(a.profile.name || '').localeCompare(String(b.profile.name || ''), 'ko') ||
+            String(a.uid).localeCompare(String(b.uid)),
+        )
         .map(row => ({
           uid: row.uid,
           name: row.profile.name,
@@ -398,7 +433,8 @@ export function firebaseStaffAdminDependencies({
     await store.runTransaction(async tx => {
       await verifyAccountAccess(store, identity, tx);
       const refs = entries.map(entry => store.collection('paperConsents').doc(entry.uid));
-      const current = await tx.getAll(...refs);
+      const [busy, ...current] = await tx.getAll(accountManagementLock(store), ...refs);
+      if (busy.exists) classFail(409, 'ACCOUNT_CHANGE_BUSY');
       const cleanup = await cohortWithdrawals(
         store,
         tx,

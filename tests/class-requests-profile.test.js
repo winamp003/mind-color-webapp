@@ -252,7 +252,18 @@ test('a student is approved only into the matched class, with the reviewed v2 pr
     reason,
     ...choice,
   });
-  assert.deepEqual(result, { ok: true, followUps: { roster: 'done', classroom: 'done' } });
+  // The followUps older tabs read, and the approval's job (3B): every step done.
+  assert.deepEqual(
+    { ok: result.ok, followUps: result.followUps },
+    { ok: true, followUps: { roster: 'done', classroom: 'done' } },
+  );
+  assert.deepEqual(Object.keys(result).sort(), ['followUps', 'job', 'ok']);
+  assert.deepEqual(result.job, {
+    id: ids(9),
+    state: 'complete',
+    main: 'role',
+    steps: { role: 'done', roster: 'done', classroom: 'done' },
+  });
   assert.deepEqual(f.calls.grants, [{ role: 'student' }]);
   assert.equal(f.calls.roster[0].saved.name, '가상 학생');
   // The roster follow-up also records this year's school details check for the new account.
@@ -829,7 +840,13 @@ test('a student correction keeps the role and class, waits for approval and chan
     reason,
     profile: sent,
   });
-  assert.deepEqual(result, { ok: true });
+  // No followUps for a correction; its job has the roster step only (3B).
+  assert.deepEqual(Object.keys(result).sort(), ['job', 'ok']);
+  assert.equal(result.ok, true);
+  assert.deepEqual(
+    { state: result.job.state, main: result.job.main, steps: result.job.steps },
+    { state: 'complete', main: 'roster', steps: { roster: 'done' } },
+  );
   assert.equal(s.store.rows[0].status, 'approved');
   assert.equal(s.store.applied.length, 1);
   assert.equal(s.store.applied[0].plan.roster, classHash(studentRoster()));

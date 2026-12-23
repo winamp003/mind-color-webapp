@@ -199,16 +199,144 @@ function seed(now = Date.now()) {
         now,
       ),
     },
+    // 가입·승인 개편 v2 3A: enough waiting students for two pages and a bulk approval of many,
+    // in the three demo class slots, with roster findings (most exact, some to check).
+    ...Array.from({ length: 54 }, (_, index) => {
+      const [grade, section] = [
+        [1, 2],
+        [2, 3],
+        [3, 1],
+      ][index % 3];
+      const n = String(index + 1).padStart(2, '0');
+      // Names take letters only, so a two-syllable synthetic given name tells them apart.
+      const given = '가나다라마바사아자'[Math.floor(index / 6)] + '리미비소연진'[index % 6];
+      return {
+        id: 'aaaaaaaa-0000-4000-8000-' + String(index + 1).padStart(12, '0'),
+        kind: 'student-role',
+        uid: 'demo-wait-' + n,
+        email: 'wait-' + n + '@example.test',
+        profile: requestProfile(
+          'student-role',
+          { grade, section, number: 12 + Math.floor(index / 3), name: '가상 신청 학생 ' + given },
+          now,
+        ),
+        rosterMatch: {
+          status: index % 9 === 4 ? 'number' : 'match',
+          ambiguous: false,
+          version: year + '.0123456789abcdef',
+          candidates: [],
+        },
+        createdAt: now - day - index * 3600000,
+      };
+    }),
+    // Two closed requests for the 취소·반려 tab.
+    {
+      id: '77777777-7777-4777-8777-777777777777',
+      kind: 'student-role',
+      uid: 'demo-closed-1',
+      email: 'closed-1@example.test',
+      profile: requestProfile(
+        'student-role',
+        { grade: 2, section: 3, number: 30, name: '가상 취소 학생' },
+        now,
+      ),
+      status: 'cancelled',
+      decidedAt: now - 2 * day,
+    },
+    {
+      id: '88888888-8888-4888-8888-888888888888',
+      kind: 'teacher-role',
+      uid: 'demo-closed-2',
+      email: 'closed-2@example.test',
+      profile: requestProfile(
+        'teacher-role',
+        { name: '가상 반려 선생님', homeroom: null, subjects: [] },
+        now,
+      ),
+      status: 'rejected',
+      reason: '가상 반려 사유',
+      decidedAt: now - 3 * day,
+      actorUid: 'demo-admin',
+    },
+    // 가입·승인 개편 v2 3B: an approval whose class assignment failed after the role grant (계정
+    // 승인 완료 · 학급 배정 실패), one from before 3B whose follow-up did not finish, and one whose
+    // result is unknown. The last two of them and a waiting student belong to an unfinished bulk
+    // approval, so the notice above the list shows too.
+    {
+      id: '99999999-9999-4999-8999-000000000001',
+      kind: 'student-role',
+      uid: 'demo-partial-1',
+      email: 'partial-1@example.test',
+      profile: requestProfile(
+        'student-role',
+        { grade: 2, section: 3, number: 31, name: '가상 일부 완료 학생' },
+        now,
+      ),
+      status: 'approved',
+      reason: '입력한 학교 정보 확인',
+      decidedAt: now - day,
+      actorUid: 'demo-admin',
+      jobState: 'partial',
+      followUps: { roster: 'done', classroom: 'failed:CLASS_CHANGED' },
+      approvalJob: {
+        id: 'bbbbbbbb-0000-4000-8000-000000000001',
+        runId: 'cccccccc-0000-4000-8000-000000000001',
+        main: 'role',
+        state: 'partial',
+        steps: { role: 'done', roster: 'done', classroom: 'failed:CLASS_CHANGED' },
+        classId: classes[1].id,
+        createdAt: now - day,
+      },
+    },
+    {
+      id: '99999999-9999-4999-8999-000000000002',
+      kind: 'student-role',
+      uid: 'demo-legacy-1',
+      email: 'legacy-1@example.test',
+      profile: requestProfile(
+        'student-role',
+        { grade: 2, section: 3, number: 32, name: '가상 예전 승인 학생' },
+        now,
+      ),
+      status: 'approved',
+      reason: '입력한 학교 정보 확인',
+      decidedAt: now - 5 * day,
+      actorUid: 'demo-admin',
+      followUps: { roster: 'done', classroom: 'failed:CLASS_CHANGED' },
+    },
+    {
+      id: '99999999-9999-4999-8999-000000000003',
+      kind: 'student-role',
+      uid: 'demo-verify-1',
+      email: 'verify-1@example.test',
+      profile: requestProfile(
+        'student-role',
+        { grade: 1, section: 2, number: 33, name: '가상 확인 필요 학생' },
+        now,
+      ),
+      status: 'needs-verification',
+      actorUid: 'demo-admin',
+      jobState: 'verify',
+      approvalJob: {
+        id: 'bbbbbbbb-0000-4000-8000-000000000003',
+        runId: 'cccccccc-0000-4000-8000-000000000001',
+        main: 'role',
+        state: 'verify',
+        steps: { role: 'unknown:VERIFY_REQUIRED', roster: 'pending', classroom: 'pending' },
+        classId: classes[0].id,
+        createdAt: now - day,
+      },
+    },
   ].map(row => ({
     currentRole: 'pending',
     currentClasses: [],
-    ...row,
     status: 'pending',
-    fromClass: null,
-    toClass: null,
     createdAt: now - day,
     decidedAt: null,
     reason: '',
+    ...row,
+    fromClass: null,
+    toClass: null,
   }));
   consents['demo-new-1'] = {
     schoolYear: year,
@@ -220,7 +348,18 @@ function seed(now = Date.now()) {
       emotionWorksheet: true,
     },
   };
-  return { classes, students, consents, records, teachers, requests, history: [] };
+  // The unfinished bulk approval (3B): one partial, one to check and one waiting student left.
+  const run = {
+    id: 'cccccccc-0000-4000-8000-000000000001',
+    ids: [
+      '99999999-9999-4999-8999-000000000001',
+      '99999999-9999-4999-8999-000000000003',
+      'aaaaaaaa-0000-4000-8000-000000000054',
+    ],
+    createdAt: now - day,
+    closed: false,
+  };
+  return { classes, students, consents, records, teachers, requests, history: [], run };
 }
 
 export function createStaffDemo({ role, onChange = () => {}, notify = () => {}, now = Date.now }) {
@@ -523,9 +662,208 @@ export function createStaffDemo({ role, onChange = () => {}, notify = () => {}, 
     };
   }
 
+  // The administrator's list a page at a time (가입·승인 개편 v2 3A), like the server: every
+  // request of the tab is filtered and sorted first, then the page after the cursor is cut. The
+  // approved tab also lists approved accounts that have no approved signup.
+  function listPage(body, view) {
+    const tab = body.tab;
+    const tabs = {
+      pending: ['pending', 'processing', 'needs-verification'],
+      approved: ['approved'],
+      closed: ['cancelled', 'rejected'],
+    };
+    const size = [10, 30, 50, 70, 100].includes(body.size) ? body.size : 0;
+    const sort = body.sort ?? 'class';
+    if (
+      !tabs[tab] ||
+      !size ||
+      !['class', 'newest', 'oldest'].includes(sort) ||
+      (body.state !== undefined && body.state !== 'attention')
+    )
+      return reply({ code: 'INVALID_REQUEST' }, 400);
+    const year = schoolYearOf(now());
+    const roleOf = row =>
+      row.kind === 'profile-update' ? row.currentRole : row.kind.split('-')[0];
+    const shown = row => {
+      const profile = row.profile;
+      if (!profile)
+        return { role: roleOf(row), grade: null, section: null, number: null, name: '' };
+      return roleOf(row) === 'student'
+        ? {
+            role: 'student',
+            grade: profile.grade,
+            section: profile.section,
+            number: profile.number,
+            name: profile.name,
+            studentNumber: profile.studentNumber || '',
+            source: 'request',
+          }
+        : { role: 'teacher', grade: null, section: null, number: null, name: profile.name };
+    };
+    let rows = data.requests
+      .filter(row => tabs[tab].includes(row.status))
+      .map(row => ({ ...view(row), display: shown(row) }));
+    if (tab === 'approved') {
+      const approved = new Set(
+        data.requests
+          .filter(row => row.status === 'approved' && row.kind.endsWith('-role'))
+          .map(row => row.uid),
+      );
+      const account = (uid, role, display) => ({
+        id: 'account-' + uid,
+        kind: 'account',
+        status: 'approved',
+        currentRole: role,
+        currentClasses: [],
+        fromClass: null,
+        toClass: null,
+        createdAt: null,
+        decidedAt: null,
+        reason: '',
+        requester: { uid, displayName: display.name, email: uid + '@example.test' },
+        actorUid: '',
+        display: { role, source: 'account', studentNumber: '', ...display },
+      });
+      for (const roomItem of data.classes)
+        for (const student of data.students[roomItem.id] || [])
+          if (!approved.has(student.uid))
+            rows.push(
+              account(student.uid, 'student', {
+                grade: roomItem.grade - 9,
+                section: Number(roomItem.section),
+                number: student.number,
+                name: student.name,
+              }),
+            );
+      for (const item of data.teachers)
+        if (!approved.has(item.uid))
+          rows.push(
+            account(item.uid, 'teacher', {
+              grade: null,
+              section: null,
+              number: null,
+              name: item.name,
+            }),
+          );
+    }
+    const kinds = {
+      student: ['student-role'],
+      teacher: ['teacher-role'],
+      class: ['student-assign', 'student-move', 'teacher-assign', 'teacher-move'],
+      profile: ['profile-update'],
+      account: ['account'],
+    };
+    const fold = value =>
+      String(value ?? '')
+        .normalize('NFC')
+        .toLocaleLowerCase('ko-KR')
+        .replace(/\s+/g, '');
+    const query = fold(body.query);
+    rows = rows.filter(row => {
+      const d = row.display;
+      if (body.grade && d.grade !== body.grade) return false;
+      if (body.section && d.section !== body.section) return false;
+      if (body.kind && !kinds[body.kind]?.includes(row.kind)) return false;
+      // 처리할 것이 남은 것만 (3B): unclear results and old processing waiting, approvals with
+      // steps left among the approved.
+      if (body.state === 'attention') {
+        if (tab === 'pending' && !['needs-verification', 'processing'].includes(row.status))
+          return false;
+        if (tab === 'approved' && !['partial', 'verify'].includes(row.jobState)) return false;
+      }
+      if (body.roster) {
+        const match = row.rosterMatch;
+        if (!match) return false;
+        const exact = match.status === 'match' && !match.ambiguous;
+        const wanted = {
+          match: exact,
+          'needs-check':
+            (!['match', 'no-roster'].includes(match.status) || match.ambiguous) &&
+            match.status !== 'taken',
+          'no-roster': match.status === 'no-roster',
+          taken: match.status === 'taken',
+        }[body.roster];
+        if (!wanted) return false;
+      }
+      if (
+        query &&
+        ![d.name, row.requester?.displayName, row.requester?.email, d.studentNumber].some(value =>
+          fold(value).includes(query),
+        )
+      )
+        return false;
+      return true;
+    });
+    const keyOf = row => {
+      const d = row.display;
+      const at = row.decidedAt || row.createdAt || 0;
+      return sort === 'class'
+        ? [d.grade ?? 9, d.section ?? 99, d.number ?? 99, d.name, row.createdAt ?? 0, row.id]
+        : [sort === 'newest' ? -at : at, row.id];
+    };
+    const compare = (a, b) => {
+      for (let index = 0; index < a.length; index++) {
+        const x = a[index],
+          y = b[index];
+        const order =
+          typeof x === 'number' && typeof y === 'number'
+            ? x - y
+            : String(x).localeCompare(String(y), 'ko', { numeric: true });
+        if (order) return order;
+      }
+      return 0;
+    };
+    rows.sort((a, b) => compare(keyOf(a), keyOf(b)));
+    // The cursor is base64url of [sort, ...the last row's key].
+    const encode = value =>
+      btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(value))))
+        .replace(/\+/g, '-')
+        .replace(/\//g, '_')
+        .replace(/=+$/, '');
+    let start = 0;
+    if (body.after) {
+      let cursor;
+      try {
+        const text = atob(body.after.replace(/-/g, '+').replace(/_/g, '/'));
+        cursor = JSON.parse(new TextDecoder().decode(Uint8Array.from(text, c => c.charCodeAt(0))));
+      } catch {
+        return reply({ code: 'INVALID_REQUEST' }, 400);
+      }
+      if (!Array.isArray(cursor) || cursor[0] !== sort)
+        return reply({ code: 'INVALID_REQUEST' }, 400);
+      const key = cursor.slice(1);
+      start = rows.findIndex(row => compare(keyOf(row), key) > 0);
+      if (start < 0) start = rows.length;
+    }
+    const page = rows.slice(start, start + size);
+    const next =
+      page.length && start + size < rows.length ? encode([sort, ...keyOf(page.at(-1))]) : null;
+    return {
+      role: 'admin',
+      classes: data.classes.map(publicRoom),
+      assigned: [],
+      list: { tab, size, sort, total: rows.length, start, after: body.after ?? null, next },
+      requests: page.map(row =>
+        row.status === 'pending' && row.profile
+          ? {
+              ...row,
+              suggestion: suggestPlacement(row.kind, row.profile, data.classes, now()),
+              paperConsent: data.consents[row.uid]
+                ? {
+                    current: true,
+                    receivedOn: data.consents[row.uid].receivedOn,
+                    items: data.consents[row.uid].items,
+                  }
+                : null,
+            }
+          : row,
+      ),
+    };
+  }
   // The class-requests server for the administrator, in memory.
   async function requests(body) {
-    const view = row => ({
+    // The job stays on the server: the list carries the request's jobState and followUps only.
+    const view = ({ approvalJob: _job, ...row }) => ({
       ...row,
       requester: { uid: row.uid, displayName: '', email: row.email },
       actorUid: row.actorUid || '',
@@ -625,6 +963,7 @@ export function createStaffDemo({ role, onChange = () => {}, notify = () => {}, 
         profile,
       };
     };
+    if (body.action === 'list' && body.tab) return listPage(body, view);
     if (body.action === 'list')
       return {
         role: 'admin',
@@ -646,7 +985,12 @@ export function createStaffDemo({ role, onChange = () => {}, notify = () => {}, 
             : {}),
         })),
       };
+    const jobAnswer = jobActions(body);
+    if (jobAnswer) return jobAnswer;
     const row = data.requests.find(item => item.id === body.id);
+    // The server's limit: at most 25 students in one preview.
+    if (body.action === 'bulk-preview' && (!Array.isArray(body.items) || body.items.length > 25))
+      return reply({ code: 'INVALID_REQUEST' }, 400);
     if (body.action === 'bulk-preview')
       return {
         items: body.items.map(item => {
@@ -701,7 +1045,7 @@ export function createStaffDemo({ role, onChange = () => {}, notify = () => {}, 
           targetUid: row.uid,
           summary: { kind: row.kind, followUps },
         });
-        return { ok: true, followUps };
+        return { ok: true, followUps, job: jobView(record(row, body, { roster: 'done' }, null)) };
       }
       if (extras.classroom) {
         followUps.classroom = 'done';
@@ -721,15 +1065,180 @@ export function createStaffDemo({ role, onChange = () => {}, notify = () => {}, 
         targetUid: row.uid,
         summary: { kind: row.kind, followUps },
       });
-      return { ok: true, followUps };
+      const steps = { role: 'done', ...(row.profile ? followUps : {}) };
+      return {
+        ok: true,
+        followUps,
+        job: jobView(record(row, body, steps, extras.classroom?.id || null)),
+      };
     }
     return reply({ code: 'INVALID_REQUEST' }, 400);
   }
-
-  const fake = handler => async (url, options) => {
-    const result = await handler(JSON.parse(options.body));
-    return result instanceof Response ? result : reply(result);
+  // 가입·승인 개편 v2 3B, in short (server/class-requests-core.mjs): every approval keeps a job
+  // with its steps; a bulk approval keeps a run; 결과 확인하기 and 남은 처리 다시 하기 read them.
+  // In the demo every check finds the role granted and every step it runs succeeds.
+  const jobView = job => ({
+    id: job.id,
+    state: job.state,
+    main: job.main,
+    steps: { ...job.steps },
+    ...(job.code ? { code: job.code } : {}),
+  });
+  const jobState = steps => {
+    const values = Object.values(steps);
+    if (values.some(value => value.startsWith('unknown:'))) return 'verify';
+    return values.some(value => value !== 'done' && value !== 'skip') ? 'partial' : 'complete';
   };
+  const followOf = steps =>
+    Object.fromEntries(Object.entries(steps).filter(([key]) => key !== 'role'));
+  // The job of an approval, kept on the request (never listed).
+  function record(row, body, steps, classId) {
+    const job = {
+      id: uuid(),
+      runId: body.runId || null,
+      main: row.kind === 'profile-update' ? 'roster' : 'role',
+      state: jobState(steps),
+      steps,
+      classId,
+      createdAt: now(),
+    };
+    Object.assign(row, { approvalJob: job, jobState: job.state, followUps: followOf(steps) });
+    return job;
+  }
+  const RUN_OUTCOMES = ['complete', 'partial', 'verify', 'skipped', 'failed', 'notRun', 'running'];
+  const shownOf = row => ({
+    name: row?.profile?.name || '',
+    grade: row?.profile?.grade ?? null,
+    section: row?.profile?.section ?? null,
+    number: row?.profile?.number ?? null,
+  });
+  // The steps 남은 처리 다시 하기 would run: the class step is done when the student is already in
+  // the class.
+  function retryPlan(target) {
+    const job = target?.approvalJob;
+    if (!target || target.status !== 'approved' || job?.state !== 'partial')
+      return { code: 'NOTHING_TO_RETRY' };
+    const steps = {};
+    for (const [step, value] of Object.entries(job.steps)) {
+      if (value === 'done' || value === 'skip') continue;
+      if (step !== 'classroom') steps[step] = 'ready';
+      else if (findStudent(job.classId, target.uid)) steps.classroom = 'done';
+      else
+        steps.classroom =
+          room(job.classId)?.status === 'active' ? 'ready' : 'failed:CLASS_NOT_FOUND';
+    }
+    return {
+      steps,
+      job,
+      review:
+        'retry-' +
+        Object.entries(steps)
+          .map(entry => entry.join(':'))
+          .join(','),
+    };
+  }
+  function jobActions(body) {
+    if (body.action === 'run-start') {
+      const ids = body.ids;
+      if (
+        !Array.isArray(ids) ||
+        !ids.length ||
+        ids.length > 100 ||
+        new Set(ids).size !== ids.length
+      )
+        return reply({ code: 'INVALID_REQUEST' }, 400);
+      data.run = { id: uuid(), ids: [...ids], createdAt: now(), closed: false };
+      return { run: { id: data.run.id, total: ids.length, createdAt: data.run.createdAt } };
+    }
+    if (body.action === 'run-status') {
+      const run = data.run;
+      if (!run || run.closed) return { run: null };
+      const counts = Object.fromEntries(RUN_OUTCOMES.map(key => [key, 0]));
+      const items = run.ids.map(id => {
+        const target = data.requests.find(entry => entry.id === id);
+        const job = target?.approvalJob?.runId === run.id ? target.approvalJob : null;
+        let outcome, code;
+        if (job && target.status === 'needs-verification') outcome = 'verify';
+        else if (job?.state === 'returned') [outcome, code] = ['failed', job.code];
+        else if (job && ['complete', 'partial', 'verify'].includes(job.state)) outcome = job.state;
+        else if (target?.status === 'pending') outcome = 'notRun';
+        else
+          [outcome, code] = [
+            'skipped',
+            !target
+              ? 'REQUEST_NOT_FOUND'
+              : target.status === 'approved'
+                ? 'ALREADY_DONE'
+                : 'REQUEST_CLOSED',
+          ];
+        counts[outcome]++;
+        return { id, outcome, ...(code ? { code } : {}), display: shownOf(target) };
+      });
+      return {
+        run: { id: run.id, total: run.ids.length, createdAt: run.createdAt, counts, items },
+      };
+    }
+    if (body.action === 'run-close') {
+      if (data.run) data.run.closed = true;
+      return { ok: true };
+    }
+    if (!['verify', 'retry-preview', 'retry'].includes(body.action)) return null;
+    const target = data.requests.find(entry => entry.id === body.id);
+    if (!target) return reply({ code: 'REQUEST_NOT_FOUND' }, 404);
+    if (body.action === 'verify') {
+      if (!['needs-verification', 'processing'].includes(target.status))
+        return reply({ code: 'NOTHING_TO_VERIFY' }, 409);
+      // The role was granted: approved, and the steps after it wait for 남은 처리 다시 하기.
+      Object.assign(target, {
+        status: 'approved',
+        decidedAt: now(),
+        reason: target.reason || '입력한 학교 정보 확인',
+      });
+      const job = target.approvalJob;
+      if (!job) return { status: 'approved' };
+      job.steps.role = 'done';
+      job.state = jobState(job.steps);
+      Object.assign(target, { jobState: job.state, followUps: followOf(job.steps) });
+      return { status: 'approved', job: jobView(job) };
+    }
+    const planned = retryPlan(target);
+    if (planned.code) return reply({ code: planned.code }, 409);
+    if (body.action === 'retry-preview')
+      return { review: planned.review, steps: planned.steps, job: jobView(planned.job) };
+    if (body.review !== planned.review) return reply({ code: 'STALE_REQUEST' }, 409);
+    const job = planned.job;
+    for (const [step, value] of Object.entries(planned.steps)) {
+      if (value.startsWith('failed:')) continue;
+      if (value === 'ready' && step === 'classroom' && target.kind === 'student-role')
+        data.students[job.classId].push({
+          uid: target.uid,
+          name: target.profile.name,
+          number: target.profile.number,
+          label: studentNumberLabel(target.profile),
+        });
+      job.steps[step] = 'done';
+    }
+    job.state = jobState(job.steps);
+    Object.assign(target, { jobState: job.state, followUps: followOf(job.steps) });
+    data.records[target.uid] ||= [];
+    log({
+      type: 'approval',
+      actorUid: 'demo-admin',
+      targetUid: target.uid,
+      summary: { kind: target.kind, followUps: target.followUps },
+    });
+    return { ok: true, job: jobView(job) };
+  }
+
+  // limit: the body size the server reads (the class-requests server reads 8,192 bytes).
+  const fake =
+    (handler, limit = Infinity) =>
+    async (url, options) => {
+      if (new TextEncoder().encode(options.body).length > limit)
+        return reply({ code: 'BODY_TOO_LARGE' }, 413);
+      const result = await handler(JSON.parse(options.body));
+      return result instanceof Response ? result : reply(result);
+    };
   const changed = () => onChange();
   const staffAccess = createStaffAccessController({
     getToken: async () => 'demo',
@@ -750,10 +1259,18 @@ export function createStaffDemo({ role, onChange = () => {}, notify = () => {}, 
     onDenied: changed,
     send: fake(admin),
   });
+  // The call limit runs as in the real app, on a fast clock: a minute's wait passes in about a
+  // second, so a large bulk approval still shows the countdown without holding the demo up.
+  let skipped = 0;
   const classRequests = createClassRequestsController({
     getToken: async () => 'demo',
-    send: fake(requests),
+    send: fake(requests, 8192),
     now,
+    clock: () => Date.now() + skipped,
+    wait: async ms => {
+      skipped += ms;
+      await new Promise(resolve => setTimeout(resolve, Math.ceil(ms / 50)));
+    },
     onChange: (action, id) => {
       onChange();
       focusRequestResult(action, id);
@@ -838,8 +1355,13 @@ export function createStaffDemo({ role, onChange = () => {}, notify = () => {}, 
       if (role !== 'admin') return false;
       return classRequests.input(event) || staffAdmin.input(event);
     },
-    // The 담임 소통 form; synchronous like the real app's submit listener.
+    // The 담임 소통 form and the request list search; synchronous like the real app's submit
+    // listener.
     submit(event) {
+      if (role === 'admin' && event.target.id === 'class-request-search') {
+        void classRequests.act('list-search');
+        return true;
+      }
       return role === 'teacher' && staffAccess.submit(event);
     },
     holdRender: focused => role === 'teacher' && staffAccess.holdRender(focused),

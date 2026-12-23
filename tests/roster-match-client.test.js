@@ -167,6 +167,16 @@ test('the administrator sees the roster status and checks a mismatch before appr
     ),
   ]);
   await c.act('refresh');
+  // 간단히 (the default): the roster finding in its own column, a check box only for a student
+  // who can join a bulk approval without a check.
+  const rows = renderClassRequests(c.state, ms);
+  assert.match(rows, /<span class="request-roster-tag" data-roster="match">일치<\/span>/);
+  assert.match(rows, /<span class="request-roster-tag" data-roster="number">번호 다름<\/span>/);
+  assert.match(rows, /id="request-select-a"/);
+  assert.match(rows, /id="request-select-d"/);
+  assert.doesNotMatch(rows, /id="request-select-b"|id="request-select-c"/);
+  // 자세히: every card in full.
+  await c.act('list-view', 'full');
   const html = renderClassRequests(c.state, ms);
   assert.match(html, /명렬 확인 · <strong>일치<\/strong>/);
   assert.match(html, /명렬 확인 · <strong>번호 다름<\/strong>/);
@@ -218,6 +228,7 @@ test('a new roster or an edit drops the earlier match, the check and the bulk se
     studentRow('b', 11, '김가상', numberOff),
   ]);
   await c.act('refresh');
+  await c.act('list-view', 'full');
   change(c, 'choice-roster', true, { id: 'b' });
   change(c, 'select', true, { id: 'a' });
   change(c, 'select', true, { id: 'b' });

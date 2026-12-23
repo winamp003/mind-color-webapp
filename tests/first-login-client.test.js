@@ -318,6 +318,8 @@ test('one click approves a self-reported student with the matched class and a de
   };
   const c = controller(async (url, opts) => {
     const body = JSON.parse(opts.body);
+    // A 3B server with no unfinished bulk approval (read once with the first list).
+    if (body.action === 'run-status') return Response.json({ run: null });
     calls.push(body);
     if (body.action === 'list')
       return Response.json({ role: 'admin', requests: [row], classes: [room] });
@@ -326,6 +328,9 @@ test('one click approves a self-reported student with the matched class and a de
   });
   c.reset('admin');
   await c.act('refresh');
+  // 간단히 (the default): the name in the row opens the same card under it.
+  await c.act('row-open', 'a');
+  assert.equal(c.state.list.expanded, 'a');
   const html = renderClassRequests(c.state, ms);
   assert.doesNotMatch(html, /<img src=x/);
   assert.doesNotMatch(html, /O'하늘/);
@@ -383,6 +388,8 @@ test('an administrator correction is checked like the server and undoes the matc
   );
   c.reset('admin');
   await c.act('refresh');
+  // 자세히: every card in full, as the list showed them before the stage 3A table.
+  await c.act('list-view', 'full');
   const choice = c.state.choices.a;
   assert.equal(approvalExtras({ ...row, profile: null }, choice, ms), null);
   change(c, 'select', true, { id: 'a' });
@@ -430,6 +437,8 @@ test('a class that is not the one exact match needs the administrator to confirm
   const calls = [];
   const c = controller(async (url, opts) => {
     const body = JSON.parse(opts.body);
+    // A 3B server with no unfinished bulk approval (read once with the first list).
+    if (body.action === 'run-status') return Response.json({ run: null });
     calls.push(body);
     if (body.action === 'list')
       return Response.json({ role: 'admin', requests: [row], classes: [yearless] });
@@ -437,6 +446,8 @@ test('a class that is not the one exact match needs the administrator to confirm
   });
   c.reset('admin');
   await c.act('refresh');
+  // 자세히: every card in full, as the list showed them before the stage 3A table.
+  await c.act('list-view', 'full');
   let html = renderClassRequests(c.state, ms);
   assert.match(html, /학년도가 적히지 않은 학급만 맞아요/);
   assert.match(html, /학급 확인 필요 · 한 명씩 확인하고 승인해 주세요/);
@@ -517,6 +528,8 @@ test('a teacher request keeps each subject with its own classes and warns about 
   );
   c.reset('admin');
   await c.act('refresh');
+  // 자세히: every card in full, as the list showed them before the stage 3A table.
+  await c.act('list-view', 'full');
   const html = renderClassRequests(c.state, ms);
   assert.match(html, /이미 담임 선생님이 있어요/);
   assert.match(html, /id="request-subject-t-0-c1-8"[^>]* checked/);
@@ -646,9 +659,25 @@ test('bulk approval previews first, approves one at a time and stops on an unkno
       ['c', 'r-c', DEFAULT_APPROVAL_REASON],
     ],
   );
-  assert.match(c.state.message, /1명을 승인했어요/);
-  assert.match(c.state.message, /1명은 승인하지 못했어요/);
-  assert.match(c.state.message, /남은 신청은 처리하지 않았어요/);
+  // a is approved, b had closed (skipped), c got no clear answer (결과 확인 필요) and stops the rest.
+  const result = c.state.bulk.result;
+  assert.deepEqual(
+    result.complete.map(item => item.id),
+    ['a'],
+  );
+  assert.deepEqual(
+    result.skipped.map(item => [item.id, item.code]),
+    [['b', 'REQUEST_NOT_PENDING']],
+  );
+  assert.deepEqual(
+    result.verify.map(item => item.id),
+    ['c'],
+  );
+  assert.deepEqual([result.notRun, result.stop], [[], 'UNKNOWN']);
+  assert.match(renderClassRequests(c.state, ms), /선택한 3명 중 1명을 승인했어요/);
+  assert.deepEqual(c.state.selected, []);
+  // The summary stays until the administrator closes it.
+  await c.act('bulk-cancel');
   assert.equal(c.state.bulk, null);
 });
 
@@ -685,7 +714,10 @@ test('only self-reported students with a confirmed class can be put into a bulk 
   // No class document at all: even the server's match is not on the list, so nothing is bulkable.
   await d.act('select-all');
   assert.deepEqual(d.state.selected, []);
-  assert.match(renderClassRequests(d.state, ms), /학급 확인이 필요한 학생은 한 명씩 승인해요/);
+  assert.match(
+    renderClassRequests(d.state, ms),
+    /학급이나 명렬을 확인할 학생 2명은 한 명씩 승인해요/,
+  );
   change(d, 'select', true, { id: 'm' });
   assert.deepEqual(d.state.selected, []);
 });
@@ -714,6 +746,8 @@ test('a 학교 정보 변경 요청 shows both versions, the changes and what th
   const calls = [];
   const c = controller(async (url, opts) => {
     const body = JSON.parse(opts.body);
+    // A 3B server with no unfinished bulk approval (read once with the first list).
+    if (body.action === 'run-status') return Response.json({ run: null });
     calls.push(body);
     if (body.action === 'list')
       return Response.json({ role: 'admin', requests: [row], classes: [room] });
@@ -732,11 +766,13 @@ test('a 학교 정보 변경 요청 shows both versions, the changes and what th
   });
   c.reset('admin');
   await c.act('refresh');
+  // 자세히: every card in full, as the list showed them before the stage 3A table.
+  await c.act('list-view', 'full');
   // The administrator may correct the sent details, but there is no class to pick.
   assert.equal(c.state.choices.u.classId, '');
   assert.equal(choiceProblem(row, c.state.choices.u, [room], ms), null);
   let html = renderClassRequests(c.state, ms);
-  assert.match(html, /<h3>학교 정보 변경 요청<\/h3>/);
+  assert.match(html, /<strong>학교 정보 변경 요청<\/strong>/);
   assert.match(html, /<h4>지금 정보<\/h4><p>가상 하늘 · 학번 20312/);
   assert.match(html, /<h4>고친 정보<\/h4><p>가상 고친 하늘 · 학번 20312/);
   assert.match(html, /id="request-edit-u"/);
@@ -793,6 +829,8 @@ test('a 학교 정보 변경 요청 shows both versions, the changes and what th
   });
   t.reset('admin');
   await t.act('refresh');
+  // 자세히: every card in full, as the list showed them before the stage 3A table.
+  await t.act('list-view', 'full');
   assert.deepEqual(approvalExtras(teacherRow, t.state.choices.v, ms), {
     profile: { name: '가상 고친 선생님', homeroom: { grade: 2, section: 3 }, subjects: [] },
   });
