@@ -1,4 +1,24 @@
 {
+  "signupV2Stage3CDeploy_20261224": {
+    "date": "2026-12-24",
+    "status": "deployed",
+    "request": "사용자 \"이젠 승인 가능해 보내줘\" 뒤 승인 선택 \"푸시+점검+기록 커밋\"",
+    "commit": "18b9a9d",
+    "netlifyDeploy": "6b2c57fe1f58a31176502c3f",
+    "publishedAt": "2026-12-24T08:24:31+09:00",
+    "rollbackNetlify": "6b2bccdb9e4aeb4c50665299",
+    "rules": "변경 없음 (01a07e53…6756)",
+    "env": "변경 없음. 계정 관리 스위치 미등록이라 운영의 승인 취소·다시 승인은 ACCOUNT_MANAGEMENT_OFF",
+    "prePush": "완료 백업 해시와 대조해 코드 변경 없음 확인(문서 2개만), 서식 통과, 단위 1321/1321",
+    "postDeploy": "/ 200, 새 문구 8개 번들에 있음, 함수 6개 403/401 그대로, Chrome 360·1440 로그인 화면만(오류 0, 넘침 0, localStorage 0)",
+    "notChecked": [
+      "로그인한 관리자·학생 화면",
+      "운영 승인 취소·다시 승인(스위치 없음)",
+      "실제 계정 학급 이동"
+    ],
+    "doc": "docs/PRODUCTION_DEPLOY_20261223.md \"가입·승인 개편 v2 3C\"",
+    "next": "4단계(교사 수업 학급 더하기·빼기) 로컬 구현"
+  },
   "signupV2Stage3C_20261223": {
     "date": "2026-12-23",
     "status": "completed-local",

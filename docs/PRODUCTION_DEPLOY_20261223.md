@@ -187,3 +187,50 @@ Netlify `6b2ba55e645d786e0b76246b`(바로 전 게시 배포, 2단계·감정 카
 
 - Rules는 그대로 둡니다.
 - 새로 생긴 `approvalJobs`·`approvalRuns` 문서와 신청 문서의 `jobState`는 옛 코드가 읽지 않으므로 남아 있어도 됩니다.
+
+## 가입·승인 개편 v2 3C (2026-12-24 아침)
+
+사용자 승인(2026-12-24): "푸시+점검+기록 커밋". 내용은 `docs/SIGNUP_V2_STAGE3C_20261223.md`에 있습니다(승인된 계정의 정보 고치기, 학생 학급 이동, 승인 취소, 재신청과 다시 승인, 학생 알림).
+
+### 배포 내용
+
+- 코드: 커밋 `18b9a9d` "feat: signup v2 stage 3C - edit approved accounts, move students, cancel approval, reapply and notices".
+  - `7c65cc6` 대비 23개 파일이 바뀌었습니다(새 파일 4, 바꾼 파일 19).
+  - 메시지 본문까지 건너뛰기 표시가 없습니다.
+  - 커밋 전 비밀·키·이메일 검사는 깨끗했습니다(가상 `@example.test` 주소만).
+- 커밋 전 검증(로컬):
+  - 단위 1321/1321, Rules 65/65, DEV 체험 59/59, Emulator 통합 267/267(새 3C 통합 5개 포함), 운영 빌드 검사 1/1, 서식, 빌드
+  - 실제 앱 화면 HTML 19곳 같음
+  - 그 뒤 바뀐 파일은 문서 2개(`docs/HUMAN_REVIEW_20261219.md`, `docs/WORK_STATUS.json`)뿐임을 완료 백업의 해시와 대조했습니다. 푸시 직전 서식과 단위 1321/1321을 다시 통과했습니다.
+  - 완료 백업 `mind-color-signup-v2-stage3c-review-record-completed-20261224-081636-360-KST-dbd5c9`(576개, `--verify` 통과)
+- Rules·인덱스: 바뀐 것이 없어 배포하지 않았습니다(`01a07e53…6756` 그대로). 새 서버 전용 모음 `accountChanges`·`accountChangeHeads`·`accountNotices`·`reapplyAccounts`는 기본 거부로 막힙니다.
+- 환경변수: 바꾸지 않았습니다. 계정 관리 스위치(`ACCOUNT_MANAGEMENT_ENABLED`, `VITE_ACCOUNT_MANAGEMENT_ENABLED`)는 미등록 그대로라, 운영에서 승인 취소와 다시 승인은 `ACCOUNT_MANAGEMENT_OFF`입니다. 정보 고치기와 학생 학급 이동은 학급 관리 스위치만으로 됩니다.
+- Netlify: `6b2c57fe1f58a31176502c3f`(커밋 `18b9a9d`). 만들어진 시각 08:23:42, 게시 08:24:31, 오류 없음.
+
+### 배포 뒤 확인 (로그인 없이)
+
+- `/` 200, 번들 `index-CPa6jA2B.js`.
+- 번들에 새 문구가 들어 있습니다: "정보 고치기", "바뀌는 점 보기", "승인 취소 확정", "관리 작업 미완료", "이어서 하기", "알려 드려요", "확인했어요", "정보를 고쳤어요.".
+- 번들에 "demo=student" 글자는 있습니다. 로그인 화면의 체험 링크가 실행 중 조건(`demoAvailable`)으로만 숨겨지기 때문이며, 이번에 바뀐 파일이 아닙니다. 아래 화면 확인에서 체험 안내는 보이지 않았습니다.
+- `class-requests`·`account-management`·`admin-users`·`class-management`·`staff-admin`·`student-start`: 출처 없음 403, 같은 출처·토큰 없음 401 그대로.
+- Chrome 360·1440px, `/`와 `/?demo=student`:
+  - 로그인 화면만 보이고 체험 안내가 없습니다.
+  - 메뉴 0, 페이지·콘솔 오류 0, 가로 넘침 0, localStorage 0.
+
+### 확인하지 않은 것
+
+- 로그인한 화면: 승인됨 탭의 "정보 고치기", 학생 학급 이동, "이어서 하기", 학생 알림. 사용자 로그인 확인이 필요합니다.
+- 운영의 승인 취소·다시 승인: 계정 관리 스위치가 없어 쓸 수 없습니다. 켜려면 사용자가 Netlify에 두 변수를 등록하고 새 배포를 합니다(매번 승인 대상).
+- 실제 학생 계정의 학급 이동과 공유 닫기. 운영 데이터는 읽지도 바꾸지도 않았습니다.
+
+### 안내
+
+- 관리자: 배포 전에 열어 둔 관리자 탭은 새로고침합니다. 예전 탭에는 "정보 고치기" 버튼이 없습니다.
+- 학생: 따로 할 일이 없습니다. 알림은 관리자가 학급을 옮기거나 승인을 취소한 뒤 다음 로그인 때 한 번 보입니다.
+
+### 되돌리기
+
+Netlify `6b2bccdb9e4aeb4c50665299`(바로 전 게시 배포, 3A·3B, 교사 업무 스위치 켜짐)를 다시 게시합니다. 되돌리기는 운영 변경이라 따로 승인을 받습니다.
+
+- Rules는 그대로 둡니다.
+- 새로 생긴 `accountChanges`·`accountChangeHeads`·`accountNotices`·`reapplyAccounts` 문서와 `users/{uid}.noticePending`은 옛 코드가 읽지 않으므로 남아 있어도 됩니다. 다만 옛 코드에서는 승인 취소된 계정이 재신청할 수 없습니다.

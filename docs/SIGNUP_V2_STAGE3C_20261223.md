@@ -2,7 +2,7 @@
 
 지시서 `SIGNUP_ROSTER_PLAN_20261223_v2.md`의 3C단계입니다. 사용자가 "3C단계 이어서 진행해 줘"라고 해서 진행했습니다.
 
-- 운영에는 반영하지 않았습니다. 커밋, 푸시, 배포, 환경변수, 운영 Firebase는 건드리지 않았습니다.
+- 2026-12-24 사용자 승인으로 커밋 `18b9a9d`를 운영에 반영했습니다(Netlify `6b2c57fe1f58a31176502c3f`, [PRODUCTION_DEPLOY_20261223.md](PRODUCTION_DEPLOY_20261223.md) "가입·승인 개편 v2 3C"). 환경변수와 운영 Firebase는 건드리지 않았습니다.
 - 테스트에는 합성 자료(가상 이름)와 Emulator만 썼습니다.
 - Rules와 인덱스 파일은 바꾸지 않았습니다.
   - 새 모음 네 개(`accountChanges`, `accountChangeHeads`, `accountNotices`, `reapplyAccounts`)는 기본 거부로 막히고, Rules 테스트의 브라우저 거부 목록에 넣었습니다.
