@@ -1,7 +1,16 @@
 {
   "signupV2Stage3B_20261223": {
     "date": "2026-12-23",
-    "status": "completed-local",
+    "deploy": {
+      "approval": "사용자 \"응, 한 커밋으로 묶어서 푸시해 줘\" (3A·3B 한 커밋)",
+      "commit": "bb469fe",
+      "netlify": "6b2bccdb9e4aeb4c50665299 (게시 2026-12-23 22:30:56 KST, 오류 없음)",
+      "rulesIndexes": "배포 안 함(변경 없음)",
+      "afterChecks": "/ 200, 번들에 새 문구, 함수 403·401 그대로, Chrome 360·1440 로그인 화면만·오류 0·넘침 0",
+      "rollback": "Netlify 6b2ba55e645d786e0b76246b",
+      "record": "docs/PRODUCTION_DEPLOY_20261223.md 가입·승인 개편 v2 3A·3B"
+    },
+    "status": "deployed",
     "request": "사용자 \"승인 필요 없는 것 먼저 다 하고 있어\" → 3A에 이어 지시서 3B(승인 결과 기록과 실패한 작업 복구)",
     "docs": [
       "docs/SIGNUP_V2_STAGE3B_20261223.md"
@@ -32,7 +41,16 @@
   },
   "signupV2Stage3A_20261223": {
     "date": "2026-12-23",
-    "status": "completed-local",
+    "deploy": {
+      "approval": "사용자 \"응, 한 커밋으로 묶어서 푸시해 줘\" (3A·3B 한 커밋)",
+      "commit": "bb469fe",
+      "netlify": "6b2bccdb9e4aeb4c50665299 (게시 2026-12-23 22:30:56 KST, 오류 없음)",
+      "rulesIndexes": "배포 안 함(변경 없음)",
+      "afterChecks": "/ 200, 번들에 새 문구, 함수 403·401 그대로, Chrome 360·1440 로그인 화면만·오류 0·넘침 0",
+      "rollback": "Netlify 6b2ba55e645d786e0b76246b",
+      "record": "docs/PRODUCTION_DEPLOY_20261223.md 가입·승인 개편 v2 3A·3B"
+    },
+    "status": "deployed",
     "request": "사용자 \"3A단계 이어서 진행해 줘\" → 지시서 3A(관리자 신청 목록과 학생 100명 일괄 승인)",
     "docs": [
       "docs/SIGNUP_V2_STAGE3A_20261223.md"
