@@ -1,7 +1,7 @@
 {
   "signupV2Stage2And5_20261223": {
     "date": "2026-12-23",
-    "status": "completed-local",
+    "status": "deployed",
     "request": "사용자 \"승인 필요 없는 것부터 계속 진행해 줘\"(운동 가는 동안, 병렬로) → 지시서 2단계·5단계를 로컬에서",
     "docs": [
       "docs/SIGNUP_V2_STAGE2_20261223.md",
@@ -40,7 +40,17 @@
       "before": "mind-color-signup-v2-stage2-5-before-20261223-171011-563-KST-25fcba (544개)",
       "inProgress": "mind-color-signup-v2-stage2-5-in-progress-20261223-173808-082-KST-bb56b0 (563개)"
     },
-    "next": "사용자 화면 확인 → 운영 반영 승인 여부. 다음 단계(3A·3B·3C·4)는 사용자 요청 때"
+    "next": "사용자 화면 확인 → 운영 반영 승인 여부. 다음 단계(3A·3B·3C·4)는 사용자 요청 때",
+    "deploy": {
+      "approval": "사용자 2026-12-23 \"응, 한 커밋으로 묶어서 푸시해 줘\"",
+      "commit": "b72c68e (1단계 배포 기록 포함, 53개 파일: 새 21·바꿈 32, 메시지에 건너뛰기 표시 없음, 비밀 패턴 검사 깨끗함, 견본 명렬 이름 가상 확인)",
+      "netlify": "6b2ba55e645d786e0b76246b (게시 2026-12-23 19:42:21 KST)",
+      "rules": "변경 없음 (01a07e53…6756 그대로), 인덱스 변경 없음",
+      "publicCheck": "/ 200, 번들 index-DKXErNsj.js·main-XdahEnD_.js에 명렬·대조 문구와 새 감정 카드 있음, VITE_STAFF_DUTIES_ENABLED true 그대로, roster-admin 출처 없음 403 ADMIN_REQUIRED·토큰 없음 401 AUTH_REQUIRED, class-requests·admin-users·class-management·staff-admin·student-start 403·401, Chrome 360·1440px / 와 /?demo=student 로그인 화면·체험 없음·메뉴 0·오류 0·넘침 0·localStorage 0",
+      "notChecked": "로그인한 화면(학생 명렬, 명렬 불일치 안내, 관리자 명렬 확인 줄, 감정 카드 12개, 수업 분위기 막대), 실제 명렬 업로드와 실제 가입·승인",
+      "rollback": "Netlify 6b2b80adce88854c85f607f0 다시 게시, Rules 그대로 (운영 변경이라 따로 승인)",
+      "recordCommit": "배포 기록(PRODUCTION_DEPLOY_20261223.md, AGENTS.md, WORK_STATUS.json, 2단계·감정 카드 문서)은 사용자 승인 \"응, 기록 커밋 올려 줘\"로 [skip netlify] 기록 커밋에 올림"
+    }
   },
   "signupV2Stage1_20261223": {
     "date": "2026-12-23",

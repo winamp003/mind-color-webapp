@@ -103,4 +103,38 @@ Netlify `6b2b1f23379750448c8255d2`(바로 전 게시 배포, 교사 업무 스�
 
 ### 기록 커밋
 
-이 절과 AGENTS.md·`docs/WORK_STATUS.json`·`docs/SIGNUP_V2_STAGE1_20261223.md`의 배포 기록은 아직 커밋하지 않았습니다(`[skip netlify]` 기록 커밋은 승인 대상).
+이 절과 AGENTS.md·`docs/WORK_STATUS.json`·`docs/SIGNUP_V2_STAGE1_20261223.md`의 배포 기록은 따로 커밋하지 않고 아래 2단계 커밋 `b72c68e`에 함께 들어갔습니다.
+
+## 가입·승인 개편 v2 2단계·감정 카드 12개 (같은 날)
+
+사용자 승인(2026-12-23): "응, 한 커밋으로 묶어서 푸시해 줘". 내용은 `docs/SIGNUP_V2_STAGE2_20261223.md`(학생 명렬 업로드와 신청·승인 때 대조), `docs/EMOTION_CARDS_12_20261223.md`(감정 카드 12개, 수업 분위기 가로 막대)입니다.
+
+- 코드: 커밋 `b72c68e` "feat: signup v2 stage 2 roster upload and matching, stage 5 twelve emotion cards". `71c1032` 대비 53개 파일(새 파일 21, 바꾼 파일 32). 위 1단계 배포 기록도 같은 커밋에 들어갔습니다. 메시지 본문까지 건너뛰기 표시 없음, 커밋 전 비밀·키·이메일 검사 깨끗함, 견본 명렬 파일(`tests/fixtures/roster-sample.xlsx`)의 이름은 모두 가상 이름임을 확인했습니다.
+- 커밋 전 검증(로컬): 단위 1218/1218(두 번), Rules 65/65, DEV 체험 59/59, Emulator 통합 252/252, 운영 빌드 검사 1/1, 서식, 빌드. 실제 앱 화면 HTML은 의도한 1곳(`#/admin/users`의 학생 명렬)만 바뀌고 18곳 같음. 완료 백업 `mind-color-signup-v2-stage2-5-completed-20261223-184358-210-KST-bf25f2`(564개, `--verify` 통과).
+- Rules·인덱스: 바뀐 것이 없어 배포하지 않았습니다(`01a07e53…6756` 그대로). 새 서버 전용 모음(`schoolRosterEntries`, `schoolRosterSets`, `rosterOperations`, `rosterChecks`, `rosterClaims`)은 기본 거부로 막힙니다.
+- Netlify: `6b2ba55e645d786e0b76246b`(커밋 `b72c68e`, 만들어짐 19:41:34, 게시 19:42:21, 오류 없음).
+
+### 배포 뒤 확인 (로그인 없이)
+
+- `/` 200, 번들 `index-DKXErNsj.js`·`main-XdahEnD_.js`. 명렬 업로드·대조 문구("고른 반의 명단에서 확인되지 않아요" 등)와 새 감정 카드 이름이 들어 있음.
+- 교사 업무 스위치: `VITE_STAFF_DUTIES_ENABLED` `true` 그대로.
+- 새 함수 `roster-admin`: 출처 없음 403 `ADMIN_REQUIRED`, 같은 출처·토큰 없음 401 `AUTH_REQUIRED`. `class-requests`·`admin-users`·`class-management`·`staff-admin`·`student-start`도 403·401 그대로.
+- Chrome 360·1440px, `/`와 `/?demo=student`: 로그인 화면만, 체험 안내 없음, 메뉴 0, 페이지·콘솔 오류 0, 가로 넘침 0, localStorage 0.
+
+### 확인하지 않은 것
+
+- 로그인한 화면: 관리자 사용자 화면의 "학생 명렬", 학생 승인 요청 때 명렬 불일치 안내, 관리자 신청 카드의 "명렬 확인" 줄, 감정 카드 12개, 교과담임 "수업 분위기" 가로 막대. 사용자 로그인 확인이 필요합니다.
+- 실제 명렬 업로드와 실제 학생의 가입·승인. 운영 데이터는 읽지도 바꾸지도 않았습니다.
+
+### 안내
+
+- 관리자: 배포 전에 열어 둔 관리자 탭은 새로고침합니다.
+- 명렬을 올리기 전에는 모든 학년이 "명렬 없음"이라 학생 신청은 예전처럼 경고 없이 들어옵니다. 실제 명렬 업로드는 운영 데이터 변경이라 사용자가 직접 합니다.
+
+### 되돌리기
+
+Netlify `6b2b80adce88854c85f607f0`(바로 전 게시 배포, 1단계, 교사 업무 스위치 켜짐)를 다시 게시합니다. Rules는 그대로 둡니다. 새로 생긴 명렬 자료는 옛 코드가 읽지 않아 남아도 됩니다. 감정 카드 6개 화면으로 돌아가도 이미 새 카드로 저장된 기록의 감정 이름은 그대로 보입니다. 되돌리기는 운영 변경이라 따로 승인을 받습니다.
+
+### 기록 커밋
+
+이 절과 AGENTS.md·`docs/WORK_STATUS.json`·2단계·감정 카드 문서의 배포 기록은 사용자 승인("응, 기록 커밋 올려 줘")으로 운영 배포 없는 기록 커밋(`[skip netlify]`)에 올렸습니다.
