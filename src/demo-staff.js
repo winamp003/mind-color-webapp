@@ -327,6 +327,44 @@ function seed(now = Date.now()) {
         createdAt: now - day,
       },
     },
+    // 가입·승인 개편 v2 3C: an approval an administrator cancelled (승인 취소, in the 취소·반려
+    // tab) and the same account's new signup (다시 신청) waiting in the list.
+    {
+      id: '99999999-9999-4999-8999-000000000004',
+      kind: 'student-role',
+      uid: 'demo-reapply-1',
+      email: 'reapply-1@example.test',
+      profile: requestProfile(
+        'student-role',
+        { grade: 1, section: 2, number: 34, name: '가상 다시 신청 학생' },
+        now,
+      ),
+      status: 'revoked',
+      reason: '입력한 학교 정보 확인',
+      createdAt: now - 6 * day,
+      decidedAt: now - 5 * day,
+      revokedAt: now - 2 * day,
+      actorUid: 'demo-admin',
+    },
+    {
+      id: '99999999-9999-4999-8999-000000000005',
+      kind: 'student-role',
+      uid: 'demo-reapply-1',
+      email: 'reapply-1@example.test',
+      profile: requestProfile(
+        'student-role',
+        { grade: 1, section: 2, number: 34, name: '가상 다시 신청 학생' },
+        now,
+      ),
+      reapply: true,
+      rosterMatch: {
+        status: 'match',
+        ambiguous: false,
+        version: year + '.0123456789abcdef',
+        candidates: [],
+      },
+      createdAt: now - day / 2,
+    },
   ].map(row => ({
     currentRole: 'pending',
     currentClasses: [],
@@ -359,7 +397,43 @@ function seed(now = Date.now()) {
     createdAt: now - day,
     closed: false,
   };
-  return { classes, students, consents, records, teachers, requests, history: [], run };
+  // 3C: a name fix of 가상 학생 F2 whose roster step failed (관리 작업 미완료 in the 승인됨 tab);
+  // 이어서 하기 finishes it with the same request ID.
+  const pendingFix = {
+    kind: 'profile',
+    profile: { grade: 2, section: 3, number: 6, name: '가상 학생 에프' },
+  };
+  const changes = {
+    'dddddddd-0000-4000-8000-000000000001': {
+      id: 'dddddddd-0000-4000-8000-000000000001',
+      uid: 'demo-class-2-s6',
+      kind: 'profile',
+      role: 'student',
+      state: 'partial',
+      steps: { roster: 'failed:ACCOUNT_CHANGE_BUSY' },
+      closed: { shares: 0, submissions: 0, auto: 0 },
+      change: pendingFix,
+      review: 'e'.repeat(64),
+      fingerprint: JSON.stringify(['demo-class-2-s6', pendingFix, 'e'.repeat(64)]),
+      code: 'ACCOUNT_CHANGE_BUSY',
+      plan: null,
+      createdAt: now - day,
+    },
+  };
+  const heads = { 'demo-class-2-s6': 'dddddddd-0000-4000-8000-000000000001' };
+  return {
+    classes,
+    students,
+    consents,
+    records,
+    teachers,
+    requests,
+    history: [],
+    run,
+    changes,
+    heads,
+    revoked: new Set(),
+  };
 }
 
 export function createStaffDemo({ role, onChange = () => {}, notify = () => {}, now = Date.now }) {
@@ -670,7 +744,7 @@ export function createStaffDemo({ role, onChange = () => {}, notify = () => {}, 
     const tabs = {
       pending: ['pending', 'processing', 'needs-verification'],
       approved: ['approved'],
-      closed: ['cancelled', 'rejected'],
+      closed: ['cancelled', 'rejected', 'revoked'],
     };
     const size = [10, 30, 50, 70, 100].includes(body.size) ? body.size : 0;
     const sort = body.sort ?? 'class';
@@ -726,7 +800,7 @@ export function createStaffDemo({ role, onChange = () => {}, notify = () => {}, 
       });
       for (const roomItem of data.classes)
         for (const student of data.students[roomItem.id] || [])
-          if (!approved.has(student.uid))
+          if (!approved.has(student.uid) && !data.revoked.has(student.uid))
             rows.push(
               account(student.uid, 'student', {
                 grade: roomItem.grade - 9,
@@ -736,7 +810,7 @@ export function createStaffDemo({ role, onChange = () => {}, notify = () => {}, 
               }),
             );
       for (const item of data.teachers)
-        if (!approved.has(item.uid))
+        if (!approved.has(item.uid) && !data.revoked.has(item.uid))
           rows.push(
             account(item.uid, 'teacher', {
               grade: null,
@@ -835,7 +909,11 @@ export function createStaffDemo({ role, onChange = () => {}, notify = () => {}, 
       start = rows.findIndex(row => compare(keyOf(row), key) > 0);
       if (start < 0) start = rows.length;
     }
-    const page = rows.slice(start, start + size);
+    // 3C: the account's last management work (accountChangeHeads), like the server.
+    const page = rows.slice(start, start + size).map(row => {
+      const op = data.changes[data.heads[row.requester?.uid]];
+      return op ? { ...row, manage: { requestId: op.id, kind: op.kind, state: op.state } } : row;
+    });
     const next =
       page.length && start + size < rows.length ? encode([sort, ...keyOf(page.at(-1))]) : null;
     return {
@@ -987,6 +1065,8 @@ export function createStaffDemo({ role, onChange = () => {}, notify = () => {}, 
       };
     const jobAnswer = jobActions(body);
     if (jobAnswer) return jobAnswer;
+    if (['manage-preview', 'manage-apply', 'manage-status'].includes(body.action))
+      return manageActions(body);
     const row = data.requests.find(item => item.id === body.id);
     // The server's limit: at most 25 students in one preview.
     if (body.action === 'bulk-preview' && (!Array.isArray(body.items) || body.items.length > 25))
@@ -1230,6 +1310,345 @@ export function createStaffDemo({ role, onChange = () => {}, notify = () => {}, 
     return { ok: true, job: jobView(job) };
   }
 
+  // 가입·승인 개편 v2 3C, in short (server/class-requests-core.mjs): 정보 고치기, 학급 이동 and
+  // 승인 취소 of an approved account. The work keeps its steps under the request ID; the same
+  // request ID and body continue only what is unfinished, another body is REQUEST_CONFLICT. In
+  // the demo every step succeeds; the closed share counts are synthetic.
+  const CHANGE_ORDER = [
+    'close',
+    'move',
+    'homeroom',
+    'subjects',
+    'roster',
+    'memberships',
+    'duties',
+    'role',
+    'reapply',
+    'notice',
+  ];
+  const digest = value => {
+    let hash = 2166136261;
+    for (const char of JSON.stringify(value)) {
+      hash ^= char.charCodeAt(0);
+      hash = Math.imul(hash, 16777619) >>> 0;
+    }
+    return hash.toString(16).padStart(8, '0').repeat(8);
+  };
+  const changeView = op => ({
+    id: op.id,
+    uid: op.uid,
+    kind: op.kind,
+    role: op.role,
+    state: op.state,
+    steps: { ...op.steps },
+    closed: { ...op.closed },
+    change: op.change,
+    review: op.review,
+    plan: op.plan,
+    createdAt: op.createdAt,
+    ...(op.code ? { code: op.code } : {}),
+  });
+  const studentClassOf = uid => data.classes.find(item => findStudent(item.id, uid)) || null;
+  const signupOf = uid =>
+    data.requests.find(
+      row => row.uid === uid && row.status === 'approved' && row.kind.endsWith('-role'),
+    );
+  function manageTarget(uid) {
+    const fail = (code, status) => {
+      throw Object.assign(Error(code), { code, status });
+    };
+    if (uid === 'demo-admin') fail('NOT_ALLOWED', 403);
+    if (data.revoked.has(uid)) fail('NOT_ALLOWED', 403);
+    const signup = signupOf(uid);
+    const classroom = studentClassOf(uid);
+    const staff = teacher(uid);
+    const role = signup
+      ? signup.kind.split('-')[0]
+      : classroom
+        ? 'student'
+        : staff
+          ? 'teacher'
+          : '';
+    if (!role) fail('NOT_ALLOWED', 403);
+    const open = data.requests.some(
+      row =>
+        row.uid === uid && ['pending', 'processing', 'needs-verification'].includes(row.status),
+    );
+    const head = data.changes[data.heads[uid]];
+    if (open || (head && ['running', 'verify'].includes(head.state))) fail('REQUEST_PENDING', 409);
+    return { uid, role, signup, classroom, staff };
+  }
+  // What the account holds now: the class list's entry, or the approved signup.
+  function studentNow(target) {
+    const entry = target.classroom ? findStudent(target.classroom.id, target.uid) : null;
+    const signup = target.signup?.profile;
+    return requestProfile(
+      'student-role',
+      {
+        grade: target.classroom ? target.classroom.grade - 9 : signup?.grade,
+        section: target.classroom ? Number(target.classroom.section) : signup?.section,
+        number: entry?.number ?? signup?.number,
+        name: entry?.name ?? signup?.name ?? '',
+      },
+      now(),
+      { admin: true },
+    );
+  }
+  function managePlan(target, change) {
+    const fail = (code, status = 409) => {
+      throw Object.assign(Error(code), { code, status });
+    };
+    const synthetic = { shares: 2, submissions: 1, auto: 1 };
+    const none = { shares: 0, submissions: 0, auto: 0 };
+    const base = {
+      roster: null,
+      move: null,
+      closes: null,
+      homeroom: null,
+      subjects: null,
+      memberships: null,
+      duties: null,
+      roleChange: null,
+      needsAccountManagement: false,
+    };
+    if (change.kind === 'cancel') {
+      const staff = target.staff;
+      const rooms =
+        target.role === 'student'
+          ? [target.classroom].filter(Boolean)
+          : (staff?.homeroom || []).map(room).filter(Boolean);
+      const duties =
+        target.role === 'teacher' &&
+        staff &&
+        (staff.subjects.length || staff.counselor || staff.tempAdmin)
+          ? {
+              subjects: staff.subjects.map(item => ({
+                name: item.subject,
+                classIds: [...item.classIds],
+              })),
+              counselor: staff.counselor === true,
+              tempAdmin: staff.tempAdmin || null,
+            }
+          : null;
+      return {
+        ...base,
+        kind: 'cancel',
+        role: target.role,
+        roster: { changes: [], release: true },
+        closes: target.role === 'student' ? (target.classroom ? synthetic : none) : null,
+        memberships: rooms.map(publicRoom),
+        duties,
+        roleChange: { from: target.role, to: null },
+        needsAccountManagement: true,
+      };
+    }
+    if (target.role === 'student') {
+      if (change.subjects !== undefined) fail('INVALID_REQUEST', 400);
+      const profile = requestProfile('student-role', change.profile, now(), { admin: true });
+      if (!profile) fail('INVALID_REQUEST', 400);
+      const from = target.classroom;
+      let to = null;
+      if (change.classId !== undefined && change.classId !== from?.id) {
+        to = room(change.classId);
+        if (!to || to.status !== 'active') fail('CLASS_NOT_FOUND', 404);
+        const found = findClass(data.classes, profile, now());
+        if (
+          !classFits(to, profile) ||
+          (!(found.status === 'matched' && found.classId === to.id) &&
+            change.classConfirmed !== true)
+        )
+          fail('CLASS_MISMATCH');
+      } else if (change.classId === undefined && from && !classFits(from, profile))
+        fail('CLASS_REQUIRED');
+      const before = studentNow(target) || {};
+      const changes = ['name', 'studentNumber', 'grade', 'section', 'number']
+        .filter(field => (before[field] ?? null) !== (profile[field] ?? null))
+        .map(field => ({ field, before: before[field] ?? null, after: profile[field] ?? null }));
+      if (!to && !changes.length) fail('NO_CHANGE');
+      return {
+        ...base,
+        kind: 'profile',
+        role: 'student',
+        roster: changes.length ? { changes } : null,
+        move: to ? { from: from && publicRoom(from), to: publicRoom(to) } : null,
+        closes: to && from ? synthetic : null,
+        work: { profile, to: to?.id ?? null },
+      };
+    }
+    const profile = requestProfile('teacher-role', change.profile, now());
+    if (!profile) fail('INVALID_REQUEST', 400);
+    const staff = target.staff;
+    const current = (staff?.homeroom || []).map(room).filter(Boolean);
+    let homeroom = null;
+    if (profile.homeroom) {
+      if (change.classId !== undefined) {
+        if (!current.some(item => item.id === change.classId)) {
+          const next = room(change.classId);
+          if (!next || next.status !== 'active') fail('CLASS_NOT_FOUND', 404);
+          if (!classFits(next, profile.homeroom)) fail('CLASS_MISMATCH');
+          homeroom = {
+            from: current[0] ? publicRoom(current[0]) : null,
+            to: publicRoom(next),
+            taken: data.teachers.filter(
+              item => item.uid !== target.uid && item.homeroom.includes(next.id),
+            ).length,
+          };
+        }
+      } else if (!current.some(item => classFits(item, profile.homeroom))) fail('CLASS_REQUIRED');
+    } else {
+      if (change.classId !== undefined) fail('CLASS_MISMATCH');
+      if (current.length) homeroom = { from: publicRoom(current[0]), to: null, taken: 0 };
+    }
+    let subjects = null;
+    if (change.subjects !== undefined) {
+      const shape = list =>
+        list
+          .filter(item => item.classIds.length)
+          .map(item => ({ name: item.name.trim(), classIds: [...item.classIds].sort() }))
+          .sort((a, b) => a.name.localeCompare(b.name, 'ko'));
+      const before = shape(
+        (staff?.subjects || []).map(item => ({ name: item.subject, classIds: item.classIds })),
+      );
+      const after = shape(change.subjects);
+      if (JSON.stringify(before) !== JSON.stringify(after)) subjects = { before, after };
+    }
+    const name = staff?.name ?? target.signup?.profile?.name ?? '';
+    const changes =
+      name === profile.name ? [] : [{ field: 'name', before: name, after: profile.name }];
+    if (!homeroom && !subjects && !changes.length) fail('NO_CHANGE');
+    return {
+      ...base,
+      kind: 'profile',
+      role: 'teacher',
+      roster: changes.length ? { changes } : null,
+      homeroom,
+      subjects,
+      work: { profile },
+    };
+  }
+  // The steps of new work, named before anything runs.
+  function changeSteps(plan, role) {
+    const steps = {};
+    if (plan.kind === 'cancel') {
+      if (role === 'student') steps.close = 'pending';
+      if (plan.memberships.length) steps.memberships = 'pending';
+      if (plan.duties) steps.duties = 'pending';
+      Object.assign(steps, { roster: 'pending', role: 'pending', reapply: 'pending' });
+      if (role === 'student') steps.notice = 'pending';
+    } else if (role === 'student') {
+      if (plan.move?.from) steps.close = 'pending';
+      if (plan.move) steps.move = 'pending';
+      if (plan.roster) steps.roster = 'pending';
+      if (plan.move?.from) steps.notice = 'pending';
+    } else {
+      if (plan.homeroom) steps.homeroom = 'pending';
+      if (plan.subjects) steps.subjects = 'pending';
+      if (plan.roster) steps.roster = 'pending';
+    }
+    return steps;
+  }
+  // One step of the work, on the demo's data.
+  function runStep(op, step) {
+    const { uid, plan } = op;
+    const staff = teacher(uid);
+    const signup = signupOf(uid);
+    if (step === 'close') op.closed = { ...(plan.closes || op.closed) };
+    else if (step === 'move') {
+      const from = studentClassOf(uid);
+      const entry = (from && findStudent(from.id, uid)) || { uid, name: '', number: 0 };
+      if (from) data.students[from.id] = data.students[from.id].filter(row => row.uid !== uid);
+      data.students[plan.move.to.id].push(entry);
+    } else if (step === 'roster' && op.kind === 'cancel') {
+      // The roster link and the student number are let go.
+    } else if (step === 'roster') {
+      const profile =
+        op.role === 'student'
+          ? requestProfile('student-role', op.change.profile, now(), { admin: true })
+          : requestProfile('teacher-role', op.change.profile, now());
+      if (op.role === 'student') {
+        const classroom = studentClassOf(uid);
+        const entry = classroom && findStudent(classroom.id, uid);
+        if (entry)
+          Object.assign(entry, {
+            name: profile.name,
+            number: profile.number,
+            label: studentNumberLabel(profile),
+          });
+      } else if (staff) staff.name = profile.name;
+      if (signup) signup.profile = { ...signup.profile, ...profile };
+    } else if (step === 'homeroom' && staff)
+      staff.homeroom = plan.homeroom.to ? [plan.homeroom.to.id] : [];
+    else if (step === 'subjects' && staff)
+      staff.subjects = plan.subjects.after.map(item => ({
+        subject: item.name,
+        classIds: [...item.classIds],
+      }));
+    else if (step === 'memberships') {
+      for (const id of Object.keys(data.students))
+        data.students[id] = data.students[id].filter(row => row.uid !== uid);
+      if (staff) staff.homeroom = [];
+    } else if (step === 'duties' && staff)
+      Object.assign(staff, { subjects: [], counselor: false, tempAdmin: null });
+    else if (step === 'role') {
+      data.revoked.add(uid);
+      if (signup) Object.assign(signup, { status: 'revoked', revokedAt: now() });
+    }
+    return 'done';
+  }
+  function runChange(op) {
+    op.state = 'running';
+    for (const step of CHANGE_ORDER) {
+      const value = op.steps[step];
+      if (!value || value === 'done' || value === 'skip') continue;
+      op.steps[step] = runStep(op, step);
+    }
+    op.state = jobState(op.steps);
+    op.code = '';
+    return { operation: changeView(op) };
+  }
+  function manageActions(body) {
+    if (body.action === 'manage-status') {
+      const op = data.changes[data.heads[body.uid]];
+      return { operation: op ? changeView(op) : null };
+    }
+    try {
+      const fingerprint = JSON.stringify([body.uid, body.change, body.review]);
+      const stored = body.action === 'manage-apply' ? data.changes[body.requestId] : null;
+      if (stored) {
+        if (stored.uid !== body.uid || stored.fingerprint !== fingerprint)
+          return reply({ code: 'REQUEST_CONFLICT' }, 409);
+        if (stored.state === 'complete') return { operation: changeView(stored) };
+        return runChange(stored);
+      }
+      const target = manageTarget(body.uid);
+      const { work: _work, ...plan } = managePlan(target, body.change);
+      const reviewed = digest([body.uid, body.change, plan]);
+      if (body.action === 'manage-preview') return { review: reviewed, plan };
+      if (body.review !== reviewed) return reply({ code: 'STALE_REQUEST' }, 409);
+      const op = {
+        id: body.requestId,
+        uid: body.uid,
+        kind: plan.kind,
+        role: target.role,
+        state: 'running',
+        steps: changeSteps(plan, target.role),
+        closed: { shares: 0, submissions: 0, auto: 0 },
+        change: body.change,
+        review: body.review,
+        fingerprint,
+        code: '',
+        plan,
+        createdAt: now(),
+      };
+      data.changes[op.id] = op;
+      data.heads[body.uid] = op.id;
+      return runChange(op);
+    } catch (error) {
+      if (!error.code) throw error;
+      return reply({ code: error.code }, error.status);
+    }
+  }
+
   // limit: the body size the server reads (the class-requests server reads 8,192 bytes).
   const fake =
     (handler, limit = Infinity) =>
@@ -1277,6 +1696,8 @@ export function createStaffDemo({ role, onChange = () => {}, notify = () => {}, 
     },
     onApplied: () => {},
     onDenied: changed,
+    // 3C: account management is on in the demo, so 승인 취소 can be tried.
+    canManageAccounts: () => true,
   });
   if (role === 'admin') classRequests.reset('admin');
   // 우수작 선정 (추가 기능 3) for the demo teacher's temporary administrator duty.

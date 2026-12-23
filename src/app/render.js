@@ -504,7 +504,14 @@ export function renderPreservingFocus({ keepResearchForm = true, keepControl = f
     appState.session.role === 'admin' &&
     !appState.adminDirectoryDenied &&
     !classRequests.state.busy &&
-    (['bulkReason', 'list-query'].includes(focused.dataset.requestField) ||
+    ([
+      'bulkReason',
+      'list-query',
+      // 3C: a name, 출석번호 or subject typed in an approved account's box.
+      'manage-name',
+      'manage-number',
+      'manage-subject-name',
+    ].includes(focused.dataset.requestField) ||
       classRequests.state.requests.some(
         row => row.id === focused.dataset.id && row.status === 'pending',
       ))

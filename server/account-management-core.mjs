@@ -276,7 +276,9 @@ const transportAmbiguous = error =>
     'EPIPE',
   ].includes(error?.code);
 
-export function createAccountManagementHandler(deps) {
+// The checks, the global lock, the gate and the token revocation of a role or status change, for
+// the handler below and for another trusted server in the same process (accountRoleChange).
+function accountActions(deps) {
   const now = deps.now || Date.now;
   async function fresh(token, identity) {
     let latest;
@@ -605,6 +607,11 @@ export function createAccountManagementHandler(deps) {
       throw failure;
     }
   }
+  return { fresh, stored, execute, preview, apply };
+}
+
+export function createAccountManagementHandler(deps) {
+  const { fresh, stored, execute, preview, apply } = accountActions(deps);
   return async request => {
     try {
       if (request.method !== 'POST')
@@ -659,4 +666,42 @@ export function createAccountManagementHandler(deps) {
       });
     }
   };
+}
+
+// A role change asked for by another trusted server in the same process (가입·승인 개편 v2, 3C:
+// 승인 취소 and 다시 승인). It is the handler's own preview and apply, unchanged: the current
+// administrator, the target checks, the class and last-administrator constraints, the global lock,
+// the gate, the claims readback and the token revocation. The same requestId again never changes
+// anything twice: a finished operation is returned as it is and an unfinished one is continued the
+// way the handler's 'recover' does. Only student, teacher or no role, never admin.
+export async function accountRoleChange(deps, token, { uid, role, reason, requestId }) {
+  const actions = accountActions(deps);
+  try {
+    if (![null, 'student', 'teacher'].includes(role)) fail(400, 'INVALID_REQUEST');
+    const identity = await actions.fresh(token);
+    const body = input({ action: 'preview', uid, change: { role }, reason });
+    if (typeof requestId !== 'string' || !UUID.test(requestId)) fail(400, 'INVALID_REQUEST');
+    if (uid === identity.uid) fail(409, 'SELF_MANAGEMENT_FORBIDDEN');
+    const existing = await deps.readOperation(requestId);
+    if (existing) {
+      if (
+        existing.uid !== uid ||
+        existing.type !== 'role' ||
+        existing.change?.role !== role ||
+        existing.reason !== reason
+      )
+        fail(409, 'IDEMPOTENCY_CONFLICT');
+      return await actions.execute(existing, token, identity);
+    }
+    const { review } = await actions.preview(body, token, identity);
+    return await actions.apply(
+      input({ ...body, action: 'apply', review, requestId, confirmedUid: uid }),
+      token,
+      identity,
+    );
+  } catch (error) {
+    const failure = typedError(error);
+    if (UUID.test(error?.operationId || '')) failure.operationId = error.operationId;
+    throw failure;
+  }
 }

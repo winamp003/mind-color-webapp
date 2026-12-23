@@ -23,7 +23,7 @@ import { dataErrorMessage } from './messages.js';
 import { observeAccountSession } from '../firebase/account-session.js';
 import { dateKey } from '../data.js';
 import { studentConsentAccount } from '../firebase/student-consent.js';
-import { createFirebaseRepository } from '../firebase/repository.js';
+import { createFirebaseRepository, readNoticePending } from '../firebase/repository.js';
 import { schoolYearOf } from '../school-roster.js';
 import {
   resetPhotoAnalysis,
@@ -154,8 +154,16 @@ async function acceptSession(next) {
   if (!next.user || !next.role) {
     render();
     // First login: the request list (and the self-report form) opens without an extra click.
-    if (next.user && next.status === 'unapproved' && classManagementAvailable())
+    if (next.user && next.status === 'unapproved' && classManagementAvailable()) {
       void classRequests.act('refresh', undefined, undefined, { silent: true });
+      // 3C: an account whose approval was cancelled sees that notice first, once. The users
+      // document only hints that one is waiting; the server answers what is there.
+      void readNoticePending(appState.firebase.db, next.user.uid)
+        .then(waiting => {
+          if (waiting && version === appState.sessionVersion) void classRequests.loadNotices();
+        })
+        .catch(() => {});
+    }
     return;
   }
   if (next.role === 'admin') {
@@ -206,6 +214,9 @@ async function acceptSession(next) {
       if (profile.schoolInfoYear === schoolYearOf())
         classRequests.markInfoConfirmed(profile.schoolInfoYear);
       else void classRequests.loadInfo();
+      // 3C: a notice is waiting (a class move): the server is asked once. Only a hint, never
+      // authority: the server answers what it holds for this account.
+      if (profile.noticePending === true) void classRequests.loadNotices();
     },
     onChange: () => {
       if (

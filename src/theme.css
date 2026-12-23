@@ -2118,3 +2118,49 @@ body:has(.ui-preview) dialog .button.danger { border-color: #8f2d1c; background:
   .ui-preview .request-table .request-cell-status:has([data-job]) { max-width: 11em; }
 }
 /* ===== /signup-v2-stage3b ===== */
+/* ===== signup-v2-stage3c ===== (정보 고치기·승인 취소와 학생 알림, 가입·승인 개편 v2 3C)
+   The two buttons on an approved account's card, the box with its form, preview and steps, the
+   box shown above the list when its row left the page, and the notice an account sees once after
+   signing in. Everything wraps at 360px; nothing is fixed to the bottom of the screen. */
+.ui-preview .request-manage { display: grid; gap: 8px; margin-top: 10px; min-width: 0; }
+.ui-preview .request-manage-actions { flex-wrap: wrap; gap: 8px; }
+.ui-preview .request-manage-off { margin: 0; }
+.ui-preview .request-manage-box { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--line-card); border-radius: 12px; background: #fff; min-width: 0; overflow-wrap: anywhere; }
+.ui-preview .request-manage-box:focus-visible,
+.ui-preview .request-manage-preview:focus-visible,
+.ui-preview .request-manage-result:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+.ui-preview .request-manage-title,
+.ui-preview .request-manage-state,
+.ui-preview .request-manage-line,
+.ui-preview .request-manage-closes,
+.ui-preview .request-manage-box .record-meta { margin: 0; }
+.ui-preview .request-manage-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12em), 1fr)); gap: 8px 12px; align-items: end; min-width: 0; }
+.ui-preview .request-manage-form > :is(.record-meta, .first-login-check, .request-manage-subject, .class-editor-actions, .access-note) { grid-column: 1 / -1; }
+.ui-preview .request-manage-form .field { min-width: 0; }
+.ui-preview .request-manage-form :is(input[type="text"], select) { width: 100%; min-width: 0; }
+.ui-preview .request-manage-subject .request-chip-grid { min-width: 0; }
+.ui-preview .request-manage-preview { display: grid; gap: 6px; padding: 12px; border-radius: 12px; background: var(--sun-soft); min-width: 0; overflow-wrap: anywhere; }
+.ui-preview .request-manage-closes { padding: 8px 10px; border-radius: 10px; background: #fdf3ee; color: #8f2d1c; }
+.ui-preview .request-manage-result { display: grid; gap: 8px; padding: 12px; border-radius: 12px; background: #fdf3ee; min-width: 0; overflow-wrap: anywhere; }
+.ui-preview .request-manage-result[data-state="complete"] { background: #eaf1e6; }
+.ui-preview .request-manage-float { margin: 0 0 14px; padding: 12px; border: 1px solid #e7c9bd; border-radius: 14px; background: #fdf3ee; min-width: 0; }
+.ui-preview .request-manage-left { color: #8f2d1c; font-weight: 600; }
+.ui-preview .request-status[data-status="revoked"] { background: #f3f1ee; color: #8f2d1c; }
+.ui-preview .request-reapply { margin: 0 0 10px; }
+.ui-preview .account-notice { display: grid; gap: 8px; margin: 0 0 14px; padding: 14px; border: 1px solid var(--sun-line); border-radius: 14px; background: var(--sun-soft); min-width: 0; overflow-wrap: anywhere; }
+.ui-preview .account-notice > h3 { margin: 0; font-size: 1rem; }
+.ui-preview .account-notice-list { display: grid; gap: 6px; margin: 0; padding-left: 1.2em; color: var(--ink); line-height: 1.6; }
+.ui-preview .account-notice .access-note,
+.ui-preview .account-notice .class-editor-actions { margin: 0; }
+@media (max-width: 760px) {
+  .ui-preview .request-manage-actions > .button,
+  .ui-preview .request-manage-box .class-editor-actions > .button,
+  .ui-preview .request-manage-preview .class-editor-actions > .button,
+  .ui-preview .request-manage-result .class-editor-actions > .button,
+  .ui-preview .account-notice .class-editor-actions > .button { flex: 1 1 auto; justify-content: center; }
+  .ui-preview .request-manage-box,
+  .ui-preview .request-manage-preview,
+  .ui-preview .request-manage-result,
+  .ui-preview .account-notice { padding: 10px; }
+}
+/* ===== /signup-v2-stage3c ===== */

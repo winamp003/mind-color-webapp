@@ -60,13 +60,24 @@ export function groupAccessRows(rows) {
   });
 }
 
+// Change types shown under another type's filter: an approval's cancellation (가입·승인 개편 v2,
+// 3C) is listed with the approvals.
+const FILTERED_WITH = Object.freeze({ 'approval-cancel': 'approval' });
+// What a change row says in words when the screen has no wording of its own for its type.
+export const CHANGE_LABELS = Object.freeze({ 'approval-cancel': '승인 취소' });
 // type: 'all' (changes and access logs), 'changes' (every change), 'access' (access logs only)
 // or one change type ('duty', 'consent', 'approval', 'roster'). Grouping comes before the limit.
 export function buildHistory(type, { changes = [], access = [] }) {
   const changeRows =
     type === 'access'
       ? []
-      : changes.filter(row => type === 'all' || type === 'changes' || row.type === type);
+      : changes.filter(
+          row =>
+            type === 'all' ||
+            type === 'changes' ||
+            row.type === type ||
+            FILTERED_WITH[row.type] === type,
+        );
   const accessRows =
     type === 'all' || type === 'access'
       ? groupAccessRows(access.map(row => ({ ...row, type: 'access' })))
@@ -112,7 +123,11 @@ export function presentHistory(rows, label, classNames = new Map()) {
         className: classNames.get(row.classId) || '',
         count: row.count,
       };
-    return { ...base, summary: row.summary || {} };
+    return {
+      ...base,
+      summary: row.summary || {},
+      ...(Object.hasOwn(CHANGE_LABELS, row.type) ? { label: CHANGE_LABELS[row.type] } : {}),
+    };
   });
 }
 // Every UID a page of rows names (actors and targets, group entries share the actor).

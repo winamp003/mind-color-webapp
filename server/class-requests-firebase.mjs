@@ -1,19 +1,27 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { FieldValue } from 'firebase-admin/firestore';
 import { verifyFirebaseToken } from './firebase-admin.mjs';
 import { verifyAccountAccess } from './account-access.mjs';
 import { accountManagementLock, firebaseApprovalDependencies } from './user-approval-firebase.mjs';
 import { firebaseClassManagementDependencies } from './class-management-firebase.mjs';
+import { firebaseAccountManagementDependencies } from './account-management-firebase.mjs';
+import { accountManagementHash, accountRoleChange } from './account-management-core.mjs';
 import { classFail, classHash } from './class-management-core.mjs';
 import {
   ACCOUNT_MAX,
+  CHANGE_STEPS,
   LIST_MAX,
   LIST_TABS,
   ROSTER_CHECK_LIMIT,
   JOB_STEPS,
+  changeHeld,
   currentRole,
   currentRoster,
+  effectiveState,
   jobStamp,
   listAccount,
+  reapplyCandidate,
+  reapplyOpen,
   retryHeld,
   retryableJob,
   ownerKey,
@@ -21,7 +29,7 @@ import {
   rosterProfile,
 } from './class-requests-core.mjs';
 import { hasRoster, rosterStamp } from './roster-match.mjs';
-import { readByStatus, readClasses, readMap } from './staff-firebase.mjs';
+import { localEmulatorTest, readByStatus, readClasses, readMap } from './staff-firebase.mjs';
 import { MAX_SUBJECTS, MAX_SUBJECT_CLASSES, subjectKey } from '../src/school-roster.js';
 
 // The roster of one school year and grade (schoolRosterSets, schoolRosterEntries: server-only,
@@ -72,6 +80,8 @@ export async function readAccounts(auth) {
 
 // Approval jobs (가입·승인 개편 v2, 3B): a patch of steps or step ids becomes dotted field paths,
 // so one step's outcome never replaces another's. Step names are this server's own.
+// A re-approval's account management operation id (stepIds.role, 3C) is written only when its job is
+// created and never patched: a refused re-approval returns the request and the next one is a new job.
 const STEP_ID_KEYS = ['classroom', 'subjects'];
 export function jobFields(patch, at) {
   const fields = { updatedAt: at };
@@ -87,6 +97,31 @@ export function jobFields(patch, at) {
   }
   return fields;
 }
+// Account changes (3C): the same dotted paths for steps and step ids; the closed counts as a whole.
+const CHANGE_FIELDS = ['state', 'code', 'attempt', 'attemptAt', 'closed'];
+export function changeFields(patch, at) {
+  const fields = { updatedAt: at };
+  for (const [key, value] of Object.entries(patch || {})) {
+    if (key === 'steps' || key === 'stepIds') {
+      for (const [name, item] of Object.entries(value || {})) {
+        if (!CHANGE_STEPS.includes(name)) throw new Error('INVALID_CHANGE_PATCH');
+        fields[key + '.' + name] = item;
+      }
+    } else if (CHANGE_FIELDS.includes(key)) fields[key] = value;
+    else throw new Error('INVALID_CHANGE_PATCH');
+  }
+  return fields;
+}
+// Shares, submissions and notices read or written at once; more is refused, never cut short.
+const SHARE_MAX = 1000;
+const CLOSE_BATCH = 400;
+const NOTICE_KEEP = 50;
+const safeId = value =>
+  typeof value === 'string' &&
+  value.length > 0 &&
+  value.length <= 128 &&
+  !/[\/\\\u0000-\u001f\u007f]/.test(value) &&
+  !['.', '..'].includes(value);
 // One open bulk approval per administrator, keyed by a hash of the uid.
 export const runKey = uid => createHash('sha256').update(String(uid)).digest('hex');
 const RUN_JOB_MAX = 1000;
@@ -102,15 +137,29 @@ function publicClass(doc) {
   };
 }
 // servicesFactory and env are for unit tests with an in-memory Firestore (as the class and staff
-// servers take them); the deployed functions call this without arguments.
-export function firebaseClassRequestDependencies({ servicesFactory, env } = {}) {
+// servers take them); the deployed functions call this without arguments. serverTime is the
+// Firestore server timestamp of the share closing (3C), a fixed value in unit tests.
+export function firebaseClassRequestDependencies({
+  servicesFactory,
+  env,
+  serverTime = () => FieldValue.serverTimestamp(),
+} = {}) {
   const classes = firebaseClassManagementDependencies({ servicesFactory, env }),
-    approval = firebaseApprovalDependencies();
+    approval = firebaseApprovalDependencies(),
+    // 3C: role changes go through account management, which stays off unless it is enabled.
+    accounts = firebaseAccountManagementDependencies({ servicesFactory, env });
+  const environment = env ?? process.env;
+  const accountManagementEnabled = () =>
+    localEmulatorTest(environment) || environment.ACCOUNT_MANAGEMENT_ENABLED === 'true';
   const requests = () => classes.services().db.collection('classRequests');
   const locks = () => classes.services().db.collection('classRequestLocks');
+  const reapplyRef = uid => classes.services().db.collection('reapplyAccounts').doc(uid);
+  async function reapplyState(uid) {
+    return (await reapplyRef(uid).get()).data() || null;
+  }
   async function authorize(token) {
     const { auth } = classes.services();
-    const identity = await verifyFirebaseToken(token);
+    const identity = await verifyFirebaseToken(token, { servicesFactory: classes.services });
     const user = await auth.getUser(identity.uid);
     if (
       user.disabled ||
@@ -119,12 +168,26 @@ export function firebaseClassRequestDependencies({ servicesFactory, env } = {}) 
       user.customClaims?.accessVersion !== identity.accessVersion
     )
       classFail(401, 'AUTH_REQUIRED');
+    // 3C: an account whose role was taken back applies again only after a completed approval
+    // cancellation marked it, for this very account and access version. The token already passed
+    // the account's gate, so it is a sign-in after the role was taken back. Anything else (a role
+    // taken back in account management, a later change) is refused as before.
+    if (reapplyCandidate(user)) {
+      const mark = await reapplyState(user.uid);
+      if (!reapplyOpen(user, mark)) classFail(403, 'NOT_ALLOWED');
+      return {
+        identity,
+        user,
+        role: 'pending',
+        reapply: true,
+        reapplyFrom: { cancelRequestId: mark.cancelRequestId },
+      };
+    }
     const role = currentRole(user);
     return { identity, user, role };
   }
-  async function context(user) {
+  async function context(user, role = currentRole(user)) {
     const { db } = classes.services();
-    const role = currentRole(user);
     if (role === 'pending') return { assigned: [], classes: [] };
     const [roomList, enrollments] = await Promise.all([
       db
@@ -230,7 +293,18 @@ export function firebaseClassRequestDependencies({ servicesFactory, env } = {}) 
       lock = locks().doc(proposal.ownerKey);
     await classes.services().db.runTransaction(async tx => {
       await verifyAccountAccess(classes.services().db, actor.identity, tx);
-      if ((await tx.get(lock)).exists) classFail(409, 'REQUEST_PENDING');
+      const [held, mark] = await tx.getAll(
+        lock,
+        ...(proposal.reapply ? [reapplyRef(actor.identity.uid)] : []),
+      );
+      if (held.exists) classFail(409, 'REQUEST_PENDING');
+      // A re-application is stored only while its cancellation still stands (3C).
+      if (
+        proposal.reapply &&
+        (!reapplyOpen(actor.user, mark?.data()) ||
+          mark.data().cancelRequestId !== proposal.reapply.cancelRequestId)
+      )
+        classFail(403, 'NOT_ALLOWED');
       tx.create(lock, { id });
       tx.create(requests().doc(id), { ...proposal, id, status: 'pending', createdAt: Date.now() });
     });
@@ -741,8 +815,528 @@ export function firebaseClassRequestDependencies({ servicesFactory, env } = {}) 
       type: 'approval',
       actorUid: identity.uid,
       targetUid: row.uid,
-      summary: { kind: row.kind, followUps: followUps || null, ...(source ? { source } : {}) },
+      summary: {
+        kind: row.kind,
+        followUps: followUps || null,
+        ...(source ? { source } : {}),
+        // 다시 승인 after a cancelled approval (3C), apart from a first approval.
+        ...(row.reapply ? { reapply: true } : {}),
+      },
       at: Date.now(),
+    });
+  }
+  // ── 정보 고치기·학급 이동·승인 취소·재신청 (가입·승인 개편 v2, 3C) ─────────────────────────────
+  // Server-only collections (default-deny Rules): accountChanges/{requestId} (one operation),
+  // accountChangeHeads/{uid} (an account's last one), accountNotices/{uid} (notices shown once),
+  // reapplyAccounts/{uid} (an account that may apply again). users/{uid}.noticePending tells the
+  // account's own browser to ask for its notices.
+  const changeRef = id => db().collection('accountChanges').doc(id);
+  const headRef = uid => db().collection('accountChangeHeads').doc(uid);
+  const noticeRef = uid => db().collection('accountNotices').doc(uid);
+  async function targetUser(uid) {
+    try {
+      return await classes.services().auth.getUser(uid);
+    } catch (error) {
+      if (error?.code === 'auth/user-not-found') classFail(404, 'TARGET_NOT_FOUND');
+      throw error;
+    }
+  }
+  // The account's open requests (a request lock, a waiting or processing request) and approvals
+  // whose result is still running or unclear (3B): both wait before any change of the account.
+  async function accountWork(user) {
+    const key = ownerKey(user);
+    const [lock, snapshot] = await Promise.all([
+      locks().doc(key).get(),
+      requests().where('ownerKey', '==', key).limit(201).get(),
+    ]);
+    if (snapshot.size > 200) classFail(409, 'LIST_LIMIT');
+    const rows = snapshot.docs.map(doc => doc.data()).filter(row => row.uid === user.uid);
+    return {
+      open: lock.exists || rows.some(row => OPEN.includes(row.status)),
+      running: rows.some(
+        row => row.status === 'approved' && ['running', 'verify'].includes(row.jobState),
+      ),
+    };
+  }
+  async function dutyOf(uid) {
+    const data = (await db().collection('staffAssignments').doc(uid).get()).data() || {};
+    return {
+      subjects: Array.isArray(data.subjects) ? data.subjects : [],
+      subjectClassIds: Array.isArray(data.subjectClassIds) ? data.subjectClassIds : [],
+      counselor: data.counselor === true,
+      tempAdmin: data.tempAdmin || null,
+      version: Number.isSafeInteger(data.version) ? data.version : 0,
+    };
+  }
+  async function tempAdminEntry(uid) {
+    return (await db().doc('staffIndex/tempAdmins').get()).data()?.entries?.[uid] || null;
+  }
+  // A student's shares in some classes (or in every class): the copies, the submissions still
+  // active and the automatic sharing. Only class copies (classes/{cid}/...) ever count.
+  function shareQueries(uid, classIds) {
+    const store = db();
+    return classIds
+      ? classIds.map(id =>
+          store
+            .collection('classes')
+            .doc(id)
+            .collection('sharedRecords')
+            .where('authorUid', '==', uid),
+        )
+      : [store.collectionGroup('sharedRecords').where('authorUid', '==', uid)];
+  }
+  const classCopy = (path, classIds, kind) => {
+    const parts = path.split('/');
+    return (
+      parts[0] === 'classes' &&
+      (kind === 'shared'
+        ? parts.length === 4 && parts[2] === 'sharedRecords'
+        : parts.length === 6 && parts[2] === 'activities' && parts[4] === 'submissions') &&
+      (!classIds || classIds.includes(parts[1]))
+    );
+  };
+  async function activeSubmissions(uid, classIds) {
+    const snapshot = await db()
+      .collectionGroup('submissions')
+      .where('authorUid', '==', uid)
+      .select('active')
+      .limit(SHARE_MAX + 1)
+      .get();
+    if (snapshot.size > SHARE_MAX) classFail(409, 'SHARE_LIMIT');
+    return snapshot.docs.filter(
+      doc => doc.data().active !== false && classCopy(doc.ref.path, classIds, 'submission'),
+    );
+  }
+  async function shareCounts(uid, classIds) {
+    let shares = 0;
+    for (const query of shareQueries(uid, classIds)) {
+      const snapshot = await query
+        .select()
+        .limit(SHARE_MAX + 1)
+        .get();
+      shares += snapshot.docs.filter(doc => classCopy(doc.ref.path, classIds, 'shared')).length;
+      if (shares > SHARE_MAX) classFail(409, 'SHARE_LIMIT');
+    }
+    const [submitted, policy] = await Promise.all([
+      activeSubmissions(uid, classIds),
+      db().collection('studentConsents').doc(uid).get(),
+    ]);
+    const data = policy.data();
+    const grant = data?.autoShare;
+    return {
+      shares,
+      submissions: submitted.length,
+      auto: grant && (!classIds || classIds.includes(grant.classId)) ? 1 : 0,
+      revision: Number.isSafeInteger(data?.revision) ? data.revision : 0,
+    };
+  }
+  // The student's own withdrawal, done for them (src/firebase/repository.js setVisibility and
+  // src/firebase/student-consent.js): copies deleted, submissions set active:false, automatic sharing
+  // removed by a new consent revision with its event and the class's autoFeed signal. Only ever
+  // closes: nothing is set active, shared or granted, and every write may run again with the same
+  // result. Records, feedback, reflections, homeroom comments and paper consents are not touched.
+  async function closeShares(uid, classIds, identity, onProgress = async () => {}) {
+    const store = db();
+    await verifyAccountAccess(store, identity);
+    for (const query of shareQueries(uid, classIds)) {
+      for (;;) {
+        const snapshot = await query.select().limit(CLOSE_BATCH).get();
+        const docs = snapshot.docs.filter(doc => classCopy(doc.ref.path, classIds, 'shared'));
+        if (docs.length) {
+          const batch = store.batch();
+          for (const doc of docs) batch.delete(doc.ref);
+          await batch.commit();
+          await onProgress({ shares: docs.length });
+        }
+        if (snapshot.size < CLOSE_BATCH) break;
+        // A full page with nothing of a class in it would be read again forever: refused instead.
+        if (!docs.length) classFail(409, 'SHARE_LIMIT');
+      }
+    }
+    const open = await activeSubmissions(uid, classIds);
+    for (let index = 0; index < open.length; index += CLOSE_BATCH) {
+      const part = open.slice(index, index + CLOSE_BATCH);
+      const batch = store.batch();
+      for (const doc of part) batch.update(doc.ref, { active: false, updatedAt: serverTime() });
+      await batch.commit();
+      await onProgress({ submissions: part.length });
+    }
+    const policyRef = store.collection('studentConsents').doc(uid);
+    const turnedOff = await store.runTransaction(async tx => {
+      await verifyAccountAccess(store, identity, tx);
+      const policy = (await tx.get(policyRef)).data();
+      const grant = policy?.autoShare;
+      if (!grant || typeof grant !== 'object') return false;
+      if (classIds && !classIds.includes(grant.classId)) return false;
+      const { autoShare, ...rest } = policy;
+      const eventId = randomUUID();
+      const next = {
+        ...rest,
+        revision: (Number.isSafeInteger(policy.revision) ? policy.revision : 0) + 1,
+        eventId,
+        updatedAt: serverTime(),
+      };
+      tx.set(policyRef, next);
+      tx.set(policyRef.collection('events').doc(eventId), next);
+      if (safeId(grant.classId))
+        tx.set(
+          store.collection('classes').doc(grant.classId).collection('autoFeed').doc('status'),
+          { updatedAt: serverTime() },
+        );
+      return true;
+    });
+    if (turnedOff) await onProgress({ auto: 1 });
+  }
+  // A corrected roster entry (정보 고치기): the same writes as an approved correction
+  // (applyProfileUpdate), recorded under the operation's id. The entry must still be the one the
+  // administrator reviewed, and a new student number is held for this account (ROSTER_TAKEN).
+  async function writeRoster(uid, role, profile, identity, { requestId, before }) {
+    const store = db();
+    await store.runTransaction(async tx => {
+      await verifyAccountAccess(store, identity, tx);
+      const [stored, busy, check] = await tx.getAll(
+        rosterRef(uid),
+        accountManagementLock(store),
+        checkRef(uid),
+      );
+      if (check.data()?.requestId === requestId) return;
+      if (busy.exists) classFail(409, 'ACCOUNT_CHANGE_BUSY');
+      const current = stored.data() || null;
+      if (classHash(current) !== before) classFail(409, 'STALE_REQUEST');
+      const at = Date.now();
+      const entry = rosterEntry({
+        uid,
+        role,
+        profile,
+        current: current?.role === role ? current : null,
+        actorUid: identity.uid,
+        source: 'admin-edit',
+        ms: at,
+      });
+      const claims =
+        role === 'student'
+          ? await readStudentClaims(tx, uid, entry, current?.role === 'student' ? current : null)
+          : null;
+      if (claims) writeStudentClaims(tx, uid, requestId, claims);
+      tx.set(rosterRef(uid), entry);
+      tx.set(checkRef(uid), {
+        uid,
+        schoolYear: entry.schoolYear,
+        state: 'confirmed',
+        source: 'admin-edit',
+        requestId,
+        confirmedAt: at,
+      });
+      markChecked(tx, uid, entry.schoolYear);
+    });
+  }
+  // 승인 취소: the roster entry and every student number this account holds let go. The yearly
+  // check (profileChecks) and the paper consent form are separate records and stay.
+  async function releaseRoster(uid, identity) {
+    const store = db();
+    await store.runTransaction(async tx => {
+      await verifyAccountAccess(store, identity, tx);
+      const [busy] = await tx.getAll(accountManagementLock(store));
+      const claims = await tx.get(
+        store.collection('rosterClaims').where('uid', '==', uid).limit(50),
+      );
+      if (busy.exists) classFail(409, 'ACCOUNT_CHANGE_BUSY');
+      tx.delete(rosterRef(uid));
+      for (const doc of claims.docs) if (doc.data()?.uid === uid) tx.delete(doc.ref);
+    });
+  }
+  // A teacher's subject classes replaced (정보 고치기), with the rules of a duty change (saveDuty):
+  // the version the administrator reviewed, subjectClassIds again, a history entry under the step
+  // id (a second run writes nothing) and the global lock read, never waited for.
+  async function replaceSubjects(uid, subjects, identity, { stepId, version }) {
+    const store = db(),
+      ref = store.collection('staffAssignments').doc(uid),
+      log = store.collection('staffChanges').doc(stepId);
+    await store.runTransaction(async tx => {
+      await verifyAccountAccess(store, identity, tx);
+      const [stored, busy, logged] = await tx.getAll(ref, accountManagementLock(store), log);
+      if (logged.exists) return;
+      if (busy.exists) classFail(409, 'ACCOUNT_CHANGE_BUSY');
+      const current = stored.data() || {};
+      const now = Number.isSafeInteger(current.version) ? current.version : 0;
+      if (now !== version) classFail(409, 'STALE_REQUEST');
+      const list = subjects.map(item => ({
+        subject: item.subject,
+        classIds: [...item.classIds].sort(),
+      }));
+      if (list.length > MAX_SUBJECTS) classFail(409, 'SUBJECT_LIMIT');
+      if (list.some(item => item.classIds.length > MAX_SUBJECT_CLASSES))
+        classFail(409, 'SUBJECT_CLASS_LIMIT');
+      tx.set(ref, {
+        uid,
+        subjects: list,
+        subjectClassIds: [...new Set(list.flatMap(item => item.classIds))].sort(),
+        counselor: current.counselor === true,
+        tempAdmin: current.tempAdmin || null,
+        version: now + 1,
+        updatedAt: Date.now(),
+        updatedBy: identity.uid,
+      });
+      tx.create(log, {
+        id: stepId,
+        type: 'duty',
+        actorUid: identity.uid,
+        targetUid: uid,
+        summary: { kind: 'subjects', source: 'admin-edit', after: { subjects: list } },
+        at: Date.now(),
+      });
+    });
+  }
+  // 승인 취소 of a teacher: every duty cleared (subjects, counselling, temporary administration and
+  // its index entry), with a history entry under the step id.
+  async function clearDuties(uid, identity, { stepId }) {
+    const store = db(),
+      ref = store.collection('staffAssignments').doc(uid),
+      index = store.doc('staffIndex/tempAdmins'),
+      log = store.collection('staffChanges').doc(stepId);
+    await store.runTransaction(async tx => {
+      await verifyAccountAccess(store, identity, tx);
+      const [stored, list, busy, logged] = await tx.getAll(
+        ref,
+        index,
+        accountManagementLock(store),
+        log,
+      );
+      if (logged.exists) return;
+      if (busy.exists) classFail(409, 'ACCOUNT_CHANGE_BUSY');
+      const current = stored.data() || {};
+      const entries = { ...(list.data()?.entries || {}) };
+      if (Object.hasOwn(entries, uid)) {
+        delete entries[uid];
+        tx.set(index, { entries, updatedAt: Date.now() });
+      }
+      tx.set(ref, {
+        uid,
+        subjects: [],
+        subjectClassIds: [],
+        counselor: false,
+        tempAdmin: null,
+        version: (Number.isSafeInteger(current.version) ? current.version : 0) + 1,
+        updatedAt: Date.now(),
+        updatedBy: identity.uid,
+      });
+      tx.create(log, {
+        id: stepId,
+        type: 'duty',
+        actorUid: identity.uid,
+        targetUid: uid,
+        summary: {
+          kind: 'clear',
+          source: 'approval-cancel',
+          after: { subjects: [], counselor: false, tempAdmin: null },
+        },
+        at: Date.now(),
+      });
+    });
+  }
+  // An account management operation, read from the class request server's own Firestore access
+  // (so it can be read even while account management is off).
+  async function accountOperation(id) {
+    if (!safeId(id)) return null;
+    return (await db().collection('accountOperations').doc(id).get()).data() || null;
+  }
+  // 재신청 가능 표시: written once the role was taken back by the operation the cancellation named,
+  // with the cancelled approval request marked revoked and the history entry, in one transaction.
+  async function markReapply(
+    { uid, requestId, accessVersion, role, ownerKey: key, stepId, summary },
+    identity,
+  ) {
+    const store = db();
+    const user = await targetUser(uid);
+    const claims = user.customClaims || {};
+    const operation = await accountOperation(accessVersion);
+    if (
+      user.disabled ||
+      Object.hasOwn(claims, 'role') ||
+      claims.accessVersion !== accessVersion ||
+      ownerKey(user) !== key ||
+      operation?.status !== 'completed' ||
+      operation.uid !== uid
+    )
+      classFail(409, 'ROLE_UNCONFIRMED');
+    const log = store.collection('staffChanges').doc(stepId);
+    await store.runTransaction(async tx => {
+      await verifyAccountAccess(store, identity, tx);
+      const [logged] = await tx.getAll(log);
+      if (logged.exists) return;
+      const rows = await tx.get(requests().where('ownerKey', '==', key).limit(201));
+      const at = Date.now();
+      tx.set(reapplyRef(uid), {
+        uid,
+        state: 'eligible',
+        cancelRequestId: requestId,
+        accessVersion,
+        accountCreatedHash: accountManagementHash(user.metadata?.creationTime || ''),
+        role,
+        cancelledAt: at,
+      });
+      for (const doc of rows.docs) {
+        const row = doc.data();
+        if (row.uid === uid && row.status === 'approved' && row.kind === role + '-role')
+          tx.update(doc.ref, {
+            status: 'revoked',
+            revokedAt: at,
+            revokedBy: identity.uid,
+            revokeRequestId: requestId,
+          });
+      }
+      tx.create(log, {
+        id: stepId,
+        type: 'approval-cancel',
+        actorUid: identity.uid,
+        targetUid: uid,
+        summary,
+        at,
+      });
+    });
+  }
+  // A re-approval used the mark: it never opens a second re-application.
+  async function useReapply(uid, requestId) {
+    const store = db();
+    await store.runTransaction(async tx => {
+      const mark = (await tx.get(reapplyRef(uid))).data();
+      if (mark?.state === 'eligible')
+        tx.update(reapplyRef(uid), { state: 'used', usedBy: requestId, usedAt: Date.now() });
+    });
+  }
+  // One notice per operation (a repeated step never adds a second one), and the account's own
+  // users document says there is something to show.
+  async function addNotice(uid, requestId, item) {
+    const store = db();
+    await store.runTransaction(async tx => {
+      const stored = (await tx.get(noticeRef(uid))).data();
+      const items = { ...(stored?.items || {}) };
+      if (items[requestId]) return;
+      items[requestId] = {
+        kind: item.kind,
+        closed: { ...item.closed },
+        at: item.at,
+        seen: false,
+      };
+      // Acknowledged notices beyond NOTICE_KEEP go, oldest first; unseen ones always stay.
+      const seen = Object.entries(items)
+        .filter(([, value]) => value.seen)
+        .sort(([, a], [, b]) => (a.at || 0) - (b.at || 0));
+      while (Object.keys(items).length > NOTICE_KEEP && seen.length) delete items[seen.shift()[0]];
+      tx.set(noticeRef(uid), { uid, items, updatedAt: Date.now() });
+      tx.set(db().collection('users').doc(uid), { noticePending: true }, { merge: true });
+    });
+  }
+  async function readNotices(identity) {
+    const items = (await noticeRef(identity.uid).get()).data()?.items || {};
+    return Object.entries(items)
+      .filter(([, value]) => value && value.seen !== true)
+      .map(([id, value]) => ({
+        id,
+        kind: value.kind,
+        closed: {
+          shares: value.closed?.shares || 0,
+          submissions: value.closed?.submissions || 0,
+          auto: value.closed?.auto ? 1 : 0,
+        },
+        at: value.at ?? null,
+      }))
+      .sort((a, b) => (a.at || 0) - (b.at || 0));
+  }
+  async function ackNotices(identity, ids) {
+    const store = db(),
+      uid = identity.uid;
+    return store.runTransaction(async tx => {
+      await verifyAccountAccess(store, identity, tx);
+      const stored = (await tx.get(noticeRef(uid))).data();
+      if (!stored) return 0;
+      const items = { ...(stored.items || {}) };
+      const at = Date.now();
+      for (const id of ids)
+        if (items[id] && items[id].seen !== true)
+          items[id] = { ...items[id], seen: true, seenAt: at };
+      const left = Object.values(items).filter(value => value.seen !== true).length;
+      tx.set(noticeRef(uid), { uid, items, updatedAt: at });
+      if (!left)
+        tx.set(db().collection('users').doc(uid), { noticePending: false }, { merge: true });
+      return left;
+    });
+  }
+  async function readChange(id) {
+    return (await changeRef(id).get()).data() || null;
+  }
+  async function changeHead(uid) {
+    return (await headRef(uid).get()).data() || null;
+  }
+  // A new operation and its account's head together. An unfinished earlier one, an open request of
+  // the account or the same id with another body is refused and nothing is written.
+  async function createChange(record, identity) {
+    const store = db();
+    await store.runTransaction(async tx => {
+      await verifyAccountAccess(store, identity, tx);
+      const [stored, head, lock] = await tx.getAll(
+        changeRef(record.id),
+        headRef(record.uid),
+        locks().doc(record.ownerKey),
+      );
+      if (stored.exists)
+        classFail(
+          409,
+          stored.data().fingerprint === record.fingerprint ? 'RETRY_BUSY' : 'REQUEST_CONFLICT',
+        );
+      if (lock.exists) classFail(409, 'REQUEST_PENDING');
+      const current = head.data();
+      if (
+        current?.requestId &&
+        current.requestId !== record.id &&
+        ['running', 'verify'].includes(effectiveState(current, record.createdAt))
+      )
+        classFail(409, 'REQUEST_PENDING');
+      tx.create(changeRef(record.id), record);
+      tx.set(headRef(record.uid), {
+        uid: record.uid,
+        requestId: record.id,
+        kind: record.kind,
+        state: 'running',
+        createdAt: record.createdAt,
+        updatedAt: record.createdAt,
+      });
+    });
+  }
+  // The mark of one run (이어서 하기): a second run of the same operation at once is RETRY_BUSY. An
+  // operation an account's later one replaced is not continued.
+  async function startChange(record, { fingerprint, ms }) {
+    const store = db();
+    return store.runTransaction(async tx => {
+      const [stored, head] = await tx.getAll(changeRef(record.id), headRef(record.uid));
+      const current = stored.data();
+      if (!current || current.fingerprint !== fingerprint) classFail(409, 'REQUEST_CONFLICT');
+      if (head.data()?.requestId !== current.id) classFail(409, 'STALE_REQUEST');
+      if (changeHeld(current, ms)) classFail(409, 'RETRY_BUSY');
+      const attempt = randomUUID();
+      tx.update(changeRef(current.id), { attempt, attemptAt: ms, state: 'running', updatedAt: ms });
+      tx.update(headRef(current.uid), { state: 'running', updatedAt: ms });
+      return { ...current, attempt, attemptAt: ms, state: 'running', updatedAt: ms };
+    });
+  }
+  async function recordChange(id, patch) {
+    await changeRef(id).update(changeFields(patch, Date.now()));
+  }
+  // The end of a run: the outcome of every step, the state on the operation and its head. A run
+  // that lost its mark to another one writes nothing (false).
+  async function finishChange(record, { steps, stepIds, closed, state, code }) {
+    const store = db();
+    return store.runTransaction(async tx => {
+      const [stored, head] = await tx.getAll(changeRef(record.id), headRef(record.uid));
+      if (!stored.exists || stored.data().attempt !== record.attempt) return false;
+      const at = Date.now();
+      tx.update(
+        changeRef(record.id),
+        changeFields({ steps, stepIds, closed, state, code, attempt: null, attemptAt: null }, at),
+      );
+      if (head.data()?.requestId === record.id)
+        tx.update(headRef(record.uid), { state, updatedAt: at });
+      return true;
     });
   }
   return {
@@ -785,5 +1379,35 @@ export function firebaseClassRequestDependencies({ servicesFactory, env } = {}) 
     countRosterCheck,
     claimNumber,
     releaseClaim,
+    // 3C
+    accounts,
+    accountManagementEnabled,
+    targetUser,
+    accountGate: async uid =>
+      (await db().collection('accountAccess').doc(uid).get()).data() || null,
+    accountWork,
+    dutyOf,
+    tempAdminEntry,
+    shareCounts,
+    closeShares,
+    writeRoster,
+    releaseRoster,
+    replaceSubjects,
+    clearDuties,
+    accountOperation,
+    changeRole: (token, args) => accountRoleChange(accounts, token, args),
+    markReapply,
+    reapplyState,
+    useReapply,
+    addNotice,
+    readNotices,
+    ackNotices,
+    readChange,
+    changeHead,
+    changeHeads: uids => readMap(db(), 'accountChangeHeads', uids),
+    createChange,
+    startChange,
+    recordChange,
+    finishChange,
   };
 }

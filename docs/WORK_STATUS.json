@@ -1,4 +1,65 @@
 {
+  "signupV2Stage3C_20261223": {
+    "date": "2026-12-23",
+    "status": "completed-local",
+    "doc": "docs/SIGNUP_V2_STAGE3C_20261223.md",
+    "request": "사용자 \"3C단계 이어서 진행해 줘\"",
+    "summary": "승인된 계정의 정보 고치기, 학생 학급 이동(이전 반 공유를 학생 철회와 같은 쓰기로 먼저 닫음), 승인 취소(학급·명렬·교사 업무 정리 후 계정 관리 서버로 역할 회수), 재신청과 계정 관리 서버로 다시 승인, 학생 알림 한 번. Rules·인덱스 변경 없음(새 서버 전용 모음 accountChanges·accountChangeHeads·accountNotices·reapplyAccounts는 기본 거부).",
+    "changedFiles": [
+      "server/class-requests-core.mjs",
+      "server/class-requests-firebase.mjs",
+      "server/account-management-core.mjs",
+      "server/staff-history.mjs",
+      "src/class-requests.js",
+      "src/views/class-requests.js",
+      "src/views/staff-admin.js",
+      "src/demo-staff.js",
+      "src/theme.css",
+      "src/app/session.js",
+      "src/app/controllers.js",
+      "src/app/render.js",
+      "src/firebase/repository.js",
+      "tests/account-changes.test.js (new)",
+      "tests/account-changes-client.test.js (new)",
+      "tests/firebase-e2e/account-changes.spec.js (new)",
+      "tests/staff-history.test.js",
+      "tests/rules/firestore.test.js",
+      "docs/SIGNUP_V2_STAGE3C_20261223.md (new)",
+      "docs/GUIDE_ADMIN.md",
+      "AGENTS.md",
+      "docs/WORK_STATUS.json"
+    ],
+    "tests": {
+      "unit": "1321/1321",
+      "format": "passed",
+      "e2eDemo": "59/59",
+      "rules": "65/65",
+      "firebaseIntegration": "267/267 (12.5m, new account-changes.spec.js 5)",
+      "domSnapshot": "19 identical vs 3B baseline output/readability/app-dom-before-signup3c.json",
+      "production": "1/1",
+      "build": "passed"
+    },
+    "notRun": [
+      "운영 사이트·실제 계정 확인(승인 대상, 계정 관리 스위치 미등록)",
+      "계정 관리 스위치 꺼짐 상태의 Emulator 확인(단위 테스트만)",
+      "공유 닫기 도중 끊김의 Emulator 확인(단위 테스트만)"
+    ],
+    "openRisks": [
+      "이동이 공유를 닫은 뒤 멈추면 끝날 때까지 학생 알림 없음, 새 작업으로 대신하면 닫은 공유 알림이 가지 않음",
+      "닫은 건수 기록은 묶음마다라 중간에 멈추면 표시 숫자가 적을 수 있음"
+    ],
+    "alsoDone": [
+      "docs/GUIDE_ADMIN.md를 운영 bb469fe(3A·3B, 학생 명렬)와 3C(다음 배포부터)에 맞게 고침",
+      "4단계 설계 초안: scratchpad stage4-contract.md(구현은 3C 뒤)",
+      "승인된 실제 OpenAI 재확인 2건 실행(대화 30회 보고 토큰 계산 약 USD 0.0077, 학습지 5회 약 USD 0.0011), 사람 검토는 평가 0개로 3시간 뒤 닫힘(REVIEW_ENDED_INCOMPLETE idle-timeout, 2026-12-24 08:15 KST, docs/HUMAN_REVIEW_20261219.md 13절), 학습지 이전 잠금은 GENERATION_LOCK.20261222T203935Z.json으로 이름만 바꿔 보존"
+    ],
+    "backups": [
+      "mind-color-signup-v2-stage3c-before-… (572, verified)",
+      "mind-color-signup-v2-stage3c-in-progress-20261223-231950-012-KST-42eb1c (574, verified)",
+      "mind-color-signup-v2-stage3c-in-progress-20261223-233235-586-KST-3db9ba (575, verified)"
+    ],
+    "next": "사용자 승인 시 3C 커밋·푸시. 운영에서 승인 취소를 쓰려면 계정 관리 스위치 등록(사용자 결정). 그다음 4단계 구현."
+  },
   "signupV2Stage3B_20261223": {
     "date": "2026-12-23",
     "deploy": {

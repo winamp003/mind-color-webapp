@@ -249,3 +249,77 @@ test('관리 이력 page: a student roster save or delete shows counts only, nev
   assert.match(html, /학생 명렬 지우기 · 2025학년도/);
   assert.ok(HISTORY_TYPES.includes('roster'));
 });
+
+test('관리 이력 page: 승인 취소, 다시 승인 and the cleared duties say so in counts only (3C)', () => {
+  const rows = presentHistory(
+    buildHistory('approval', {
+      changes: [
+        {
+          id: 'cancel-1',
+          type: 'approval-cancel',
+          actorUid: 'admin-1',
+          targetUid: 'student-a',
+          at: start,
+          summary: { role: 'student', closes: { shares: 2, submissions: 1, auto: 1 }, classes: 1 },
+        },
+        {
+          id: 'reapproval-1',
+          type: 'approval',
+          actorUid: 'admin-1',
+          targetUid: 'student-a',
+          at: start + 1000,
+          summary: { kind: 'student-role', followUps: null, reapply: true },
+        },
+        {
+          id: 'clear-1',
+          type: 'duty',
+          actorUid: 'admin-1',
+          targetUid: 'teacher-a',
+          at: start + 2000,
+          summary: {
+            kind: 'clear',
+            source: 'approval-cancel',
+            after: { subjects: [], counselor: false, tempAdmin: null },
+          },
+        },
+      ],
+    }),
+    uid => ({ 'admin-1': '가상 관리자' })[uid] || '',
+    new Map(),
+  );
+  // The 승인 filter lists the cancellation with the approvals; the duty row is not an approval.
+  assert.deepEqual(
+    rows.map(row => row.id),
+    ['reapproval-1', 'cancel-1'],
+  );
+  const html = renderStaffHistory({
+    history: { busy: false, loaded: true, type: 'approval', error: '', rows },
+  });
+  assert.match(html, /학생 승인 취소 · 학급 1개 해제 · 공유 2건, 제출 1건 닫음 · 자동 공유 끔/);
+  assert.match(html, /다시 승인/);
+  const duty = renderStaffHistory({
+    history: {
+      busy: false,
+      loaded: true,
+      type: 'all',
+      error: '',
+      rows: presentHistory(
+        buildHistory('all', {
+          changes: [
+            {
+              id: 'clear-1',
+              type: 'duty',
+              actorUid: 'admin-1',
+              targetUid: 'teacher-a',
+              at: start,
+              summary: { kind: 'clear', source: 'approval-cancel', after: { subjects: [] } },
+            },
+          ],
+        }),
+        () => '',
+        new Map(),
+      ),
+    },
+  });
+  assert.match(duty, /교사 업무 모두 해제 · 승인 취소/);
+});

@@ -2,6 +2,7 @@ import { apiEndpoint } from './api.js';
 import {
   MAX_SUBJECTS,
   MAX_SUBJECT_CLASSES,
+  SCHOOL_GRADES,
   classFits,
   findClass,
   normalizeName,
@@ -81,7 +82,25 @@ const errors = {
   ROLE_UNCONFIRMED:
     '계정 승인 기록은 있는데 결과를 확인하지 못했어요. 사용자 화면의 계정 관리에서 이 계정의 역할을 확인해 주세요.',
   ORIGINAL_ACTOR_REQUIRED: '처음 승인한 관리자가 확인해야 해요.',
+  // 가입·승인 개편 v2 3C: 정보 고치기, 학급 이동 and 승인 취소 of an approved account.
+  ACCOUNT_MANAGEMENT_OFF: '승인 취소는 계정 관리가 켜져 있을 때만 할 수 있어요.',
+  REQUEST_CONFLICT: '같은 작업 번호로 다른 내용을 보냈어요. ‘바뀌는 점 보기’를 다시 눌러 주세요.',
 };
+// 3C: the same codes say something else about an approved account.
+const manageErrors = {
+  NOT_ALLOWED: '이 계정은 여기서 바꿀 수 없어요. 관리자 계정과 내 계정은 바꿀 수 없어요.',
+  REQUEST_PENDING:
+    '이 계정에 처리 중인 승인 작업이나 열린 신청이 있어요. 그 일을 먼저 마친 뒤 다시 해 주세요.',
+  STALE_REQUEST: '미리보기 뒤에 바뀐 것이 있어요. ‘바뀌는 점 보기’를 다시 눌러 주세요.',
+  CLASS_REQUIRED:
+    '옮길 학급을 골라 주세요. 맞는 학급이 없으면 학급 메뉴의 학급 확인에서 먼저 만들어 주세요.',
+  CLASS_MISMATCH: '고른 학급이 학년·학과·반과 맞지 않거나 연결 확인이 없어요. 다시 골라 주세요.',
+  CONSENT_WITHDRAWAL_REQUIRED:
+    '공유를 모두 닫지 못해 학급을 옮기지 않았어요. ‘이어서 하기’를 눌러 다시 닫아 주세요.',
+  NO_CHANGE: '바뀐 내용이 없어요. 고칠 내용을 적어 주세요.',
+  RETRY_BUSY: '이미 처리하고 있어요. 잠시 뒤 ‘이어서 하기’를 눌러 지금 상태를 확인해 주세요.',
+};
+const manageErrorText = code => manageErrors[code] || errors[code] || '';
 // Codes that tell the administrator what to do next rather than that something failed.
 const guidanceCodes = ['ALREADY_APPROVED'];
 // The message for a server code, or '' when there is none (the view uses it for bulk results).
@@ -489,6 +508,322 @@ const slotOf = key => {
   return { grade, section };
 };
 const subjectKey = name => name.toLocaleLowerCase('ko-KR').replace(/\s+/g, '');
+const plainObject = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+
+// 가입·승인 개편 v2 3C: 정보 고치기, 학급 이동 and 승인 취소 of an approved student or teacher. The
+// server keeps the work (accountChanges/{requestId}) step by step; the screen shows the steps and
+// takes the same work up again with the same request ID and the same body.
+export const MANAGE_STEPS = [
+  'close',
+  'move',
+  'homeroom',
+  'subjects',
+  'roster',
+  'memberships',
+  'duties',
+  'role',
+  'reapply',
+  'notice',
+];
+const MANAGE_STATES = ['running', 'complete', 'partial', 'verify'];
+const REQUEST_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const manageStepLabels = {
+  close: '공유 닫기',
+  move: '학급 이동',
+  homeroom: '담임 학급 변경',
+  subjects: '수업 학급 변경',
+  roster: '이름·학번 저장',
+  memberships: '학급 배정 해제',
+  duties: '교사 업무 지우기',
+  role: '역할 회수',
+  reapply: '다시 신청 가능 표시',
+  notice: '학생 알림',
+};
+// A teacher has no 학번; a cancellation takes the roster link away instead of writing it.
+export const manageStepLabel = (step, role = 'student', kind = 'profile') =>
+  step === 'roster'
+    ? kind === 'cancel'
+      ? '명렬 연결 해제'
+      : role === 'teacher'
+        ? '이름 저장'
+        : '이름·학번 저장'
+    : manageStepLabels[step] || '';
+const countOf = value => (Number.isInteger(value) && value >= 0 ? value : 0);
+// 닫은(닫힐) 공유: individual shares, active submissions, and the auto share (0 or 1).
+export const closedOf = value =>
+  plainObject(value)
+    ? {
+        shares: countOf(value.shares),
+        submissions: countOf(value.submissions),
+        auto: countOf(value.auto) > 0 ? 1 : 0,
+      }
+    : null;
+const manageSteps = value => {
+  const steps = {};
+  if (plainObject(value))
+    for (const step of MANAGE_STEPS)
+      if (typeof value[step] === 'string' && STEP_VALUE.test(value[step]))
+        steps[step] = value[step];
+  return steps;
+};
+export const manageUnfinished = value => ['running', 'partial', 'verify'].includes(value);
+// The work the server answered with (opView), or null when it is not one. change and review come
+// back when the server keeps them; then the work can be taken up again after a reload.
+export function operationOf(value) {
+  if (!plainObject(value) || !MANAGE_STATES.includes(value.state)) return null;
+  const id = [value.requestId, value.id].find(
+    item => typeof item === 'string' && REQUEST_ID.test(item),
+  );
+  if (!id) return null;
+  return {
+    id,
+    kind: value.kind === 'cancel' ? 'cancel' : 'profile',
+    state: value.state,
+    steps: manageSteps(value.steps),
+    closed: closedOf(value.closed) || { shares: 0, submissions: 0, auto: 0 },
+    code: typeof value.code === 'string' ? value.code : '',
+    change: plainObject(value.change) ? value.change : null,
+    review: typeof value.review === 'string' ? value.review : '',
+  };
+}
+// The last management work of a list row's account (accountChangeHeads), or null.
+export function manageInfoOf(row) {
+  const info = row?.manage;
+  if (!plainObject(info) || !MANAGE_STATES.includes(info.state)) return null;
+  const id = [info.requestId, info.id].find(item => typeof item === 'string') || '';
+  return {
+    id,
+    state: info.state,
+    kind: info.kind === 'cancel' ? 'cancel' : 'profile',
+    steps: manageSteps(info.steps),
+  };
+}
+// The role of an approved account a row can manage: a student or teacher signup, or an account
+// listed without a request. '' for any other row.
+export function manageRole(row) {
+  if (row?.status !== 'approved') return '';
+  const role =
+    row.kind === 'account'
+      ? row.currentRole
+      : ['student-role', 'teacher-role'].includes(row.kind)
+        ? row.kind.split('-')[0]
+        : '';
+  return ['student', 'teacher'].includes(role) ? role : '';
+}
+const manageUid = row => (typeof row?.requester?.uid === 'string' ? row.requester.uid : '');
+// The account's role for any row of it (a cancelled approval keeps its signup's role).
+const accountRoleOf = row =>
+  manageRole(row) ||
+  (row?.kind === 'account'
+    ? row.currentRole
+    : ['student-role', 'teacher-role'].includes(row?.kind)
+      ? row.kind.split('-')[0]
+      : 'student') ||
+  'student';
+// Whether a row's account has management work that did not finish: the list's mark, or the work
+// sent in this page session.
+export function manageLeft(state, row) {
+  const info = manageInfoOf(row);
+  if (info && manageUnfinished(info.state)) return true;
+  const uid = manageUid(row);
+  const op = uid ? state?.ops?.[uid] : null;
+  return Boolean(op) && (!op.operation || manageUnfinished(op.operation.state));
+}
+// 학년·반·번호·이름 the list shows for a row: what the server listed, or the request's profile.
+function rowShown(row) {
+  const shown = plainObject(row?.display) ? row.display : row?.profile || {};
+  const whole = key => (Number.isInteger(shown[key]) ? shown[key] : null);
+  return {
+    grade: whole('grade'),
+    section: whole('section'),
+    number: whole('number'),
+    name: typeof shown.name === 'string' ? shown.name : row?.requester?.displayName || '',
+  };
+}
+const blankManageSubject = () => ({ name: '', classIds: [] });
+// The administrator's editable copy of an approved account. A teacher's homeroom and subject
+// classes stay as they are unless the administrator turns 바꾸기 on; the editor starts from what
+// the signup asked for (a starting point only: the preview shows what the server holds).
+function manageForm(row, role, classes, ms) {
+  const shown = rowShown(row);
+  if (role === 'student')
+    return {
+      name: shown.name,
+      grade: shown.grade ? String(shown.grade) : '',
+      section: shown.section ? String(shown.section) : '',
+      number: shown.number ? String(shown.number) : '',
+      classId: '',
+      classConfirmed: false,
+    };
+  const profile = plainObject(row.profile) ? row.profile : null;
+  const exact = slot => {
+    const found = findClass(classes, slot, ms);
+    return found.status === 'matched' ? found.classId : '';
+  };
+  const subjects = profile
+    ? teacherSubjects(profile).map(subject => ({
+        name: subject.name,
+        classIds: [...new Set(subject.classes.map(exact).filter(Boolean))],
+      }))
+    : [];
+  return {
+    name: shown.name,
+    // '' until chosen, 'none' for 담임 맡지 않음, or a class id. Only the signup's exact class
+    // is chosen ahead; the server says in the preview whether the homeroom changes.
+    homeroom: profile?.homeroom ? exact(profile.homeroom) : '',
+    homeroomConfirmed: false,
+    subjectsChange: false,
+    subjects: subjects.length ? subjects : [blankManageSubject()],
+  };
+}
+// The 학년·학급 코드 of a class (10·11·12 → 1·2·3) in this school year's class table, or null.
+function roomSlot(room, ms) {
+  const year = schoolYearOf(ms);
+  if (!room || (room.status ?? 'active') !== 'active' || (room.year && room.year !== year))
+    return null;
+  const grade = room.grade - 9;
+  const section = Number(String(room.section ?? '').replace(/\s+|반$/g, ''));
+  if (!SCHOOL_GRADES.includes(grade) || !Number.isInteger(section) || section < 1) return null;
+  return schoolClassByCode(year, grade, section) ? { grade, section } : null;
+}
+// The classes a teacher's homeroom can be: active ones of this school year's class table.
+export const homeroomChoices = (classes, ms = Date.now()) =>
+  (classes || []).filter(room => roomSlot(room, ms));
+export const homeroomNeedsConfirm = (classes, classId, ms = Date.now()) => {
+  const slot = roomSlot(
+    (classes || []).find(room => room.id === classId),
+    ms,
+  );
+  return Boolean(slot) && classNeedsConfirm(classes, slot, classId, ms);
+};
+// The change 바뀌는 점 보기 sends, or the first problem with the field to focus.
+// - Student: { kind:'profile', profile:{grade, section, number, name} }, with classId (and
+//   classConfirmed) only when 학년·반 differ from the class the account is in now.
+// - Teacher: { kind:'profile', profile:{name, homeroom} }. homeroom is the chosen class's 학년·학급
+//   코드 with its classId (and classConfirmed), or null for 담임 맡지 않음; choosing the class the
+//   teacher has now keeps it. subjects ([{name, classIds}], [] for none) only when 수업 학급
+//   바꾸기 is on; without them the subject classes stay.
+export function manageChange(manage, classes = [], ms = Date.now()) {
+  const form = manage.form;
+  const problem = (field, message) => ({ problem: { field, message } });
+  if (!String(form.name ?? '').trim()) return problem('name', '이름을 적어 주세요.');
+  if (!normalizeName(form.name))
+    return problem('name', '이름은 글자로 60자까지 적을 수 있어요. 쉼표와 괄호도 쓸 수 있어요.');
+  const base = manage.base;
+  const sameName = normalizeName(form.name) === normalizeName(base.name || '');
+  if (manage.role === 'teacher') {
+    const change = { kind: 'profile', profile: { name: form.name, homeroom: null } };
+    if (!form.homeroom)
+      return problem('homeroom', '담임 학급을 골라 주세요. 지금 맡은 학급을 고르면 그대로예요.');
+    if (form.homeroom !== 'none') {
+      const room = classes.find(item => item.id === form.homeroom);
+      const slot = roomSlot(room, ms);
+      if (!slot)
+        return problem('homeroom', '고른 담임 학급이 없거나 운영이 끝났어요. 다시 골라 주세요.');
+      change.profile.homeroom = slot;
+      change.classId = room.id;
+      if (classNeedsConfirm(classes, slot, room.id, ms)) {
+        if (!form.homeroomConfirmed)
+          return problem('homeroom-confirm', '이 학급으로 연결할지 확인해 주세요.');
+        change.classConfirmed = true;
+      }
+    }
+    if (form.subjectsChange) {
+      if (form.subjects.length > MAX_SUBJECTS)
+        return problem('subject-name-0', '과목은 5개까지 둘 수 있어요.');
+      const seen = new Set();
+      for (const [index, subject] of form.subjects.entries()) {
+        const name = normalizeSubject(subject.name);
+        if (!String(subject.name ?? '').trim())
+          return problem('subject-name-' + index, '과목 이름을 적어 주세요.');
+        if (!name) return problem('subject-name-' + index, '과목 이름은 20자까지 적을 수 있어요.');
+        if (seen.has(subjectKey(name)))
+          return problem(
+            'subject-name-' + index,
+            '같은 과목을 두 번 적었어요. 한 과목에 학급을 모아 주세요.',
+          );
+        seen.add(subjectKey(name));
+        if (!subject.classIds.length)
+          return problem('subject-' + index, name + ' 수업 학급을 하나 이상 골라 주세요.');
+        if (subject.classIds.length > MAX_SUBJECT_CLASSES)
+          return problem('subject-' + index, '과목마다 수업 학급은 30개까지 고를 수 있어요.');
+      }
+      change.subjects = form.subjects.map(subject => ({
+        name: subject.name,
+        classIds: [...subject.classIds],
+      }));
+    }
+    // Whether the homeroom changes only the server knows (NO_CHANGE when nothing does).
+    return { change };
+  }
+  const grade = Number(form.grade),
+    section = Number(form.section);
+  if (!SCHOOL_GRADES.includes(grade)) return problem('grade', '학년을 골라 주세요.');
+  if (!schoolClassByCode(schoolYearOf(ms), grade, section))
+    return problem('section', '학과·반을 골라 주세요.');
+  const number = attendanceNumber(form.number);
+  if (!number) return problem('number', '출석번호를 1부터 99까지 숫자로 적어 주세요.');
+  const profile = { grade, section, number, name: form.name };
+  if (!studentProfile(profile, ms, { admin: true }))
+    return problem('name', '입력한 내용을 다시 확인해 주세요.');
+  // Whether the class changes is known only when the list showed the account's 학년·반; when it
+  // did not, a chosen class goes and the server says whether one is needed.
+  const known = Boolean(base.grade && base.section);
+  const moved = known && (grade !== base.grade || section !== base.section);
+  if (known && !moved && number === base.number && sameName)
+    return problem('name', manageErrors.NO_CHANGE);
+  const change = { kind: 'profile', profile };
+  if (moved || (!known && form.classId)) {
+    const slot = { grade, section };
+    if (!form.classId) return problem('class', manageErrors.CLASS_REQUIRED);
+    if (!classChoices(classes, slot, ms).some(item => item.id === form.classId))
+      return problem('class', '고른 학급이 학년·학과·반과 맞지 않아요. 다시 골라 주세요.');
+    const confirm = classNeedsConfirm(classes, slot, form.classId, ms);
+    if (confirm && !form.classConfirmed)
+      return problem('confirm', '이 학급으로 연결할지 확인해 주세요.');
+    change.classId = form.classId;
+    if (confirm) change.classConfirmed = true;
+  }
+  return { change };
+}
+// One notice of a student's account (accountNotices), shown once after the next sign-in. Only
+// counts: never another person's name or number.
+const NOTICE_KINDS = ['moved', 'cancelled'];
+export function noticeText(item) {
+  if (item.kind === 'cancelled')
+    return '승인이 취소됐어요. 계속 쓰려면 처음 화면에서 다시 신청해 주세요.';
+  const closed = item.closed || { shares: 0, submissions: 0, auto: 0 };
+  return (
+    '학급이 바뀌었어요. 이전 반 선생님께 보이던 공유 ' +
+    closed.shares +
+    '건과 제출 ' +
+    closed.submissions +
+    '건을 닫았어요.' +
+    (closed.auto ? '(자동 공유도 껐어요.)' : '') +
+    ' 새 반에서 공유하려면 다시 골라 주세요.'
+  );
+}
+function noticesOf(result) {
+  if (!result || !Array.isArray(result.items)) throw Error('INVALID_RESULT');
+  return result.items
+    .filter(
+      item =>
+        plainObject(item) &&
+        typeof item.id === 'string' &&
+        item.id &&
+        item.id.length <= 128 &&
+        NOTICE_KINDS.includes(item.kind),
+    )
+    .slice(0, 20)
+    .map(item => ({
+      id: item.id,
+      kind: item.kind,
+      closed: closedOf(item.closed) || { shares: 0, submissions: 0, auto: 0 },
+      at: Number.isFinite(item.at) ? item.at : null,
+    }));
+}
+export const noticeShown = state => Boolean(state?.notices?.items?.length);
+const blankNotices = () => ({ items: [], loaded: false, busy: false, error: '' });
 
 // The first-login form (or a 내 학교 정보 correction) as the profile the server checks
 // (src/school-roster.js). Students send 학년, 학급 코드 and 출석번호; never an entry year.
@@ -818,6 +1153,15 @@ const initial = role => ({
   run: null,
   runLoaded: false,
   retry: null,
+  // 3C: the open 정보 고치기 / 승인 취소 box of one approved account (null when none), the work
+  // sent in this page session by uid (request ID, change and review, for 이어서 하기), whether the
+  // account management switch is on in this browser, and the account's notices.
+  manage: null,
+  ops: {},
+  accountsOn: false,
+  notices: blankNotices(),
+  // The mine answer of an account whose approval was cancelled (재신청 대기), when the server says.
+  reapply: false,
 });
 const textFields = ['reason', 'name', 'number', 'subjectName', 'bulkReason'];
 const listFields = [
@@ -831,6 +1175,28 @@ const listFields = [
 ];
 // 3B: result checks, steps done again, and the last bulk approval.
 const jobActions = ['verify', 'retry', 'retry-confirm', 'retry-cancel', 'run-resume', 'run-close'];
+// 3C: an approved account's box (정보 고치기, 승인 취소, 바뀌는 점 보기, 확정, 이어서 하기, 닫기).
+const manageActions = [
+  'manage-edit',
+  'manage-cancel',
+  'manage-preview',
+  'manage-apply',
+  'manage-resume',
+  'manage-close',
+  'manage-subject-add',
+  'manage-subject-remove',
+];
+const manageTexts = ['manage-name', 'manage-number', 'manage-subject-name'];
+const manageChoices = [
+  'manage-grade',
+  'manage-section',
+  'manage-class',
+  'manage-confirm',
+  'manage-homeroom',
+  'manage-homeroom-confirm',
+  'manage-subjects-mode',
+  'manage-subject-class',
+];
 const listActions = [
   'list-tab',
   'list-next',
@@ -898,8 +1264,9 @@ function infoResult(result) {
     },
   };
 }
-// The 내 학교 정보 card goes first on the page while it is showing.
-export const schoolInfoFirst = state => approvedRole(state?.role) && schoolInfoShown(state.info);
+// The 내 학교 정보 card goes first on the page while it is showing, and so does a notice (3C).
+export const schoolInfoFirst = state =>
+  approvedRole(state?.role) && (schoolInfoShown(state.info) || noticeShown(state));
 
 export function createClassRequestsController({
   getToken,
@@ -912,10 +1279,16 @@ export function createClassRequestsController({
   // The call limit's clock and wait (tests give a fake pair so a long bulk approval runs at once).
   clock = Date.now,
   wait = ms => new Promise(resolve => setTimeout(resolve, ms)),
+  // 3C: whether this browser has the account management switch on (승인 취소 needs it). The server
+  // keeps its own switch and answers ACCOUNT_MANAGEMENT_OFF too.
+  canManageAccounts = () => false,
+  // A new request ID for a confirmed 정보 고치기 or 승인 취소 (tests give a fixed one).
+  newRequestId = () => globalThis.crypto.randomUUID(),
 }) {
-  let state = initial(null);
+  const blank = role => ({ ...initial(role), accountsOn: canManageAccounts() === true });
+  let state = blank(null);
   const reset = (role = null) => {
-    state = initial(role);
+    state = blank(role);
   };
   // When the administrator's last calls went out (any session: the limit is per IP and domain).
   const recent = [];
@@ -1023,6 +1396,8 @@ export function createClassRequestsController({
       profile: current.profile,
       bulkReason: current.bulkReason,
       info: current.info,
+      // 3C: a notice stays until it is confirmed.
+      notices: current.notices,
     };
     if (current.role === 'admin') {
       // The page, filters and view stay; an open card only while its row is still on the page.
@@ -1032,6 +1407,17 @@ export function createClassRequestsController({
       // The notice of the last bulk approval is its own; a new list does not change it.
       kept.run = current.run;
       kept.runLoaded = current.runLoaded;
+      // 3C: the work sent in this page session stays. The open box stays while its row is on the
+      // page, or while its work is not finished (shown above the list until it is).
+      kept.ops = current.ops;
+      const manage = current.manage;
+      kept.manage =
+        manage &&
+        (result.requests.some(row => row.id === manage.rowId) ||
+          manage.unknown ||
+          manageUnfinished(manage.operation?.state))
+          ? manage
+          : null;
     }
     return kept;
   }
@@ -1062,8 +1448,13 @@ export function createClassRequestsController({
       if (current !== state) return false;
     }
     const { list: _page, ...rest } = result;
-    Object.assign(current, initial(current.role), rest, carry(current, result), {
+    Object.assign(current, blank(current.role), rest, carry(current, result), {
       loaded: true,
+      // 3C: an account without a role whose approval an administrator cancelled (its own old
+      // request shows 승인 취소). Only the wording of the first-login screen changes.
+      reapply:
+        current.role === 'pending' &&
+        (result.reapply === true || result.requests.some(row => row.status === 'revoked')),
     });
     if (meta) Object.assign(current.list, meta);
     return true;
@@ -1076,6 +1467,9 @@ export function createClassRequestsController({
     list: Object.assign(current.list, { after: null, stack: [], expanded: '' }),
     run: current.run,
     runLoaded: current.runLoaded,
+    // 3C: the work sent in this session (for 이어서 하기) and the notices stay.
+    ops: current.ops,
+    notices: current.notices,
   });
   // The last bulk approval of this administrator. A server that keeps no runs (or an answer that
   // is not one) shows no notice; a lost answer or a 5xx is asked again with the next refresh.
@@ -1104,6 +1498,7 @@ export function createClassRequestsController({
       selected: [],
       bulk: null,
       preview: null,
+      manage: null,
       error: '',
       message: '',
       bulkNote: '',
@@ -1137,11 +1532,13 @@ export function createClassRequestsController({
     }
     if (action === 'row-open') {
       const row = current.requests.find(item => item.id === id);
-      if (!row || row.kind === 'account') return;
+      // An account listed without a request opens too (3C: it is managed from its card).
+      if (!row || (row.kind === 'account' && !manageRole(row))) return;
       list.expanded = list.expanded === id ? '' : id;
-      // A preview (and a 남은 처리 다시 하기) belongs to its open card.
+      // A preview (and a 남은 처리 다시 하기, and a 3C box) belongs to its open card.
       if (current.preview && current.preview.request?.id !== list.expanded) current.preview = null;
       if (current.retry && current.retry.id !== list.expanded) current.retry = null;
+      if (current.manage && current.manage.rowId !== list.expanded) current.manage = null;
       current.error = current.message = '';
       return onChange('row-open', id);
     }
@@ -1204,9 +1601,12 @@ export function createClassRequestsController({
       if (current.role !== 'pending' || !current.rosterAsk) return;
       return act('submit', 'as-is', 'student-role');
     }
+    // 3C: 확인했어요 on a notice, whether or not the request list was opened.
+    if (action === 'notice-ack') return noticeAck(current);
     if (!current.role || current.busy || (!current.loaded && action !== 'refresh')) return;
     if (listActions.includes(action)) return listTool(current, action, id);
     if (jobActions.includes(action)) return jobTool(current, action, id);
+    if (manageActions.includes(action)) return manageTool(current, action, id, kind);
     if (
       [
         'edit',
@@ -1327,7 +1727,7 @@ export function createClassRequestsController({
         focusId = id + ':roster';
       }
       if ([401, 403].includes(error.status) || committed || action === 'refresh')
-        Object.assign(current, initial(current.role), cleared(current));
+        Object.assign(current, blank(current.role), cleared(current));
       // 다른 메뉴에서 이미 승인됨: what to do next, not a failure of this page.
       if (admin && !committed && guidanceCodes.includes(error.code)) {
         current.message = errors[error.code];
@@ -1724,7 +2124,7 @@ export function createClassRequestsController({
       } catch (error) {
         if (current !== state) return;
         if ([401, 403].includes(error.status)) return onDenied();
-        Object.assign(current, initial(current.role), cleared(current));
+        Object.assign(current, blank(current.role), cleared(current));
         current.error =
           '승인 결과는 아래에 있어요. 목록을 다시 불러오지 못했어요. 신청 새로고침을 눌러 주세요.';
       }
@@ -1792,7 +2192,7 @@ export function createClassRequestsController({
         onDenied();
         return false;
       }
-      Object.assign(current, initial(current.role), cleared(current));
+      Object.assign(current, blank(current.role), cleared(current));
       current.error = text + ' 목록을 다시 불러오지 못했어요. 신청 새로고침을 눌러 주세요.';
     }
     return true;
@@ -1945,6 +2345,361 @@ export function createClassRequestsController({
       if (current === state) {
         current.busy = false;
         onChange(current.error ? 'error' : 'run-close');
+      }
+    }
+  }
+
+  // 가입·승인 개편 v2 3C: 정보 고치기 and 승인 취소 of an approved account. One box is open at a
+  // time; every call locks the page (busy), so a second press sends nothing. A confirmed preview
+  // gets one request ID, kept with what was sent (ops) so 이어서 하기 sends the same body again;
+  // after a reload the request ID comes back from the server (manage-status), never from storage.
+  const manageDenied = error =>
+    error.status === 401 || (error.status === 403 && error.code !== 'NOT_ALLOWED');
+  const unknownManage = error =>
+    !error.status || error.status >= 500 || error.message === 'INVALID_RESULT';
+  function openManage(current, row, mode) {
+    // A cancelled approval (승인 취소) still shows its unfinished work with 이어서 하기.
+    const role = manageRole(row) || accountRoleOf(row);
+    current.manage = {
+      rowId: row.id,
+      uid: manageUid(row),
+      role,
+      mode,
+      form: manageForm(row, role, current.classes, now()),
+      base: rowShown(row),
+      preview: null,
+      requestId: '',
+      operation: null,
+      unknown: false,
+      error: '',
+      problem: '',
+    };
+    return current.manage;
+  }
+  function manageTool(current, action, id, kind) {
+    if (current.role !== 'admin' || bulkOpen(current)) return;
+    const row = current.requests.find(item => item.id === id);
+    const manage = current.manage?.rowId === id ? current.manage : null;
+    current.error = current.message = '';
+    if (action === 'manage-close') {
+      if (!manage) return;
+      current.manage = null;
+      return onChange('manage-close', id);
+    }
+    if (action === 'manage-resume') return manageResume(current, id, row);
+    if (action === 'manage-apply') return manageApply(current, id);
+    if (!row || !manageRole(row) || !manageUid(row)) return;
+    if (action === 'manage-edit') {
+      // The same button closes an open form.
+      if (manage?.mode === 'edit' && !manage.preview && !manage.operation && !manage.unknown) {
+        current.manage = null;
+        return onChange('manage-close', id);
+      }
+      openManage(current, row, 'edit');
+      return onChange('manage-edit', id);
+    }
+    if (action === 'manage-cancel') {
+      if (!current.accountsOn) return;
+      return requestPreview(current, openManage(current, row, 'cancel'), { kind: 'cancel' });
+    }
+    if (!manage || manage.mode !== 'edit' || manage.operation || manage.unknown) return;
+    if (action === 'manage-subject-add' || action === 'manage-subject-remove') {
+      const subjects = manage.form.subjects;
+      clearManagePreview(manage);
+      if (action === 'manage-subject-add') {
+        if (subjects.length >= MAX_SUBJECTS) return;
+        subjects.push(blankManageSubject());
+        return onChange('manage-subject', id + ':' + (subjects.length - 1));
+      }
+      const index = Number(kind);
+      if (!Number.isInteger(index) || index < 0 || index >= subjects.length) return;
+      subjects.splice(index, 1);
+      return onChange('manage-subject', id + ':' + Math.max(0, index - 1));
+    }
+    // 바뀌는 점 보기: the form's problems are found here first, next to the field.
+    const built = manageChange(manage, current.classes, now());
+    if (built.problem) {
+      manage.error = built.problem.message;
+      manage.problem = built.problem.field;
+      return onChange('manage-problem', id + ':' + built.problem.field);
+    }
+    return requestPreview(current, manage, built.change);
+  }
+  // A changed form leaves nothing confirmed from before. True when something visible changed.
+  function clearManagePreview(manage) {
+    const visible = Boolean(manage.preview || manage.error);
+    Object.assign(manage, { preview: null, requestId: '', error: '', problem: '' });
+    return visible;
+  }
+  async function requestPreview(current, manage, change) {
+    Object.assign(manage, {
+      preview: null,
+      requestId: '',
+      operation: null,
+      unknown: false,
+      error: '',
+      problem: '',
+    });
+    current.busy = true;
+    onChange();
+    try {
+      const result = await call(current, { action: 'manage-preview', uid: manage.uid, change });
+      if (current !== state) return;
+      if (
+        !result ||
+        typeof result.review !== 'string' ||
+        !result.review ||
+        !plainObject(result.plan)
+      )
+        throw Error('INVALID_RESULT');
+      manage.preview = { review: result.review, plan: result.plan, change };
+    } catch (error) {
+      if (current !== state) return;
+      if (manageDenied(error)) return onDenied();
+      manage.error =
+        manageErrorText(error.code) ||
+        (change.kind === 'cancel'
+          ? '승인 취소 미리보기를 만들지 못했어요. 잠시 뒤 다시 해 주세요.'
+          : '바뀌는 점을 확인하지 못했어요. 잠시 뒤 다시 해 주세요.');
+    } finally {
+      if (current === state) {
+        current.busy = false;
+        onChange(manage.error ? 'manage-error' : 'manage-preview', manage.rowId);
+      }
+    }
+  }
+  // 확정: one request ID for this preview, kept with what is sent.
+  function manageApply(current, id) {
+    const manage = current.manage;
+    const preview = manage?.preview;
+    if (!preview || manage.rowId !== id) return;
+    if (preview.change.kind === 'cancel' && !current.accountsOn) return;
+    manage.requestId ||= newRequestId();
+    const body = {
+      action: 'manage-apply',
+      uid: manage.uid,
+      change: preview.change,
+      review: preview.review,
+      requestId: manage.requestId,
+    };
+    current.ops[manage.uid] = {
+      requestId: body.requestId,
+      change: body.change,
+      review: body.review,
+      kind: body.change.kind,
+      operation: null,
+    };
+    return sendApply(current, manage, body, { first: true });
+  }
+  // 이어서 하기: the same request ID and the same body. Without the work in this page (a reload),
+  // the server's record gives the request ID and what was sent.
+  async function manageResume(current, id, row) {
+    if (!id) return;
+    const uid = row ? manageUid(row) : current.manage?.rowId === id ? current.manage.uid : '';
+    if (!uid) return;
+    const manage =
+      current.manage?.rowId === id
+        ? current.manage
+        : row
+          ? openManage(current, row, 'result')
+          : null;
+    if (!manage) return;
+    let op = current.ops[uid];
+    if (op?.requestId && op.change && op.review)
+      return sendApply(current, manage, {
+        action: 'manage-apply',
+        uid,
+        change: op.change,
+        review: op.review,
+        requestId: op.requestId,
+      });
+    Object.assign(manage, { error: '', problem: '', preview: null });
+    current.busy = true;
+    onChange();
+    let operation;
+    try {
+      const result = await call(current, { action: 'manage-status', uid });
+      if (current !== state) return;
+      if (!result || !Object.hasOwn(result, 'operation')) throw Error('INVALID_RESULT');
+      operation = result.operation === null ? null : operationOf(result.operation);
+      if (result.operation !== null && !operation) throw Error('INVALID_RESULT');
+    } catch (error) {
+      if (current !== state) return;
+      current.busy = false;
+      if (manageDenied(error)) return onDenied();
+      manage.error =
+        manageErrorText(error.code) ||
+        '남은 작업을 확인하지 못했어요. 잠시 뒤 다시 ‘이어서 하기’를 눌러 주세요.';
+      return onChange('manage-error', manage.rowId);
+    }
+    current.busy = false;
+    manage.operation = operation;
+    if (!operation || !manageUnfinished(operation.state)) {
+      delete current.ops[uid];
+      current.manage = null;
+      onApplied('manage');
+      return settleManage(
+        current,
+        operation
+          ? operation.kind === 'cancel'
+            ? '승인 취소를 이미 마쳤어요.'
+            : '정보 고치기를 이미 마쳤어요.'
+          : '이어서 할 관리 작업이 없어요.',
+      );
+    }
+    if (!operation.change || !operation.review) {
+      manage.error =
+        '서버 기록만으로는 이어서 보낼 수 없어요. 같은 작업을 새로 시작하지 말고 관리 이력을 먼저 확인해 주세요.';
+      return onChange('manage-error', manage.rowId);
+    }
+    op = {
+      requestId: operation.id,
+      change: operation.change,
+      review: operation.review,
+      kind: operation.kind,
+      operation,
+    };
+    current.ops[uid] = op;
+    return sendApply(current, manage, {
+      action: 'manage-apply',
+      uid,
+      change: op.change,
+      review: op.review,
+      requestId: op.requestId,
+    });
+  }
+  // Reads the list again after a change and says what happened. A list that does not load says the
+  // change was made all the same.
+  async function settleManage(current, text) {
+    current.busy = true;
+    onChange();
+    try {
+      if (!(await reload(current, 'manage'))) return;
+      current.message = text;
+    } catch (failure) {
+      if (current !== state) return;
+      if ([401, 403].includes(failure.status)) return onDenied();
+      Object.assign(current, blank(current.role), cleared(current));
+      current.error = text + ' 목록을 다시 불러오지 못했어요. 신청 새로고침을 눌러 주세요.';
+    } finally {
+      if (current === state) {
+        current.busy = false;
+        onChange(current.error ? 'error' : 'manage-done', '');
+      }
+    }
+  }
+  async function sendApply(current, manage, body, { first = false } = {}) {
+    Object.assign(manage, { error: '', problem: '', unknown: false });
+    current.busy = true;
+    onChange();
+    let operation = null;
+    try {
+      const result = await call(current, body);
+      if (current !== state) return;
+      operation = operationOf(result?.operation);
+      if (!operation || operation.id !== body.requestId) throw Error('INVALID_RESULT');
+    } catch (error) {
+      if (current !== state) return;
+      current.busy = false;
+      if (manageDenied(error)) return onDenied();
+      manage.preview = null;
+      if (unknownManage(error) || error.code === 'RETRY_BUSY') {
+        // Nobody knows what was done: never a new request ID, only 이어서 하기.
+        manage.unknown = true;
+        manage.error =
+          error.code === 'RETRY_BUSY'
+            ? manageErrors.RETRY_BUSY
+            : '처리 결과를 받지 못했어요. 같은 작업을 새로 시작하지 말고 ‘이어서 하기’를 눌러 주세요.';
+      } else {
+        // Refused before anything was written: a new preview makes a new request.
+        if (first) delete current.ops[body.uid];
+        manage.requestId = '';
+        manage.error = manageErrorText(error.code) || '처리하지 못했어요. 잠시 뒤 다시 해 주세요.';
+      }
+      return onChange('manage-error', manage.rowId);
+    }
+    current.busy = false;
+    manage.operation = operation;
+    manage.preview = null;
+    onApplied('manage');
+    if (operation.state === 'complete') {
+      delete current.ops[body.uid];
+      if (current.manage === manage) current.manage = null;
+      const closed = operation.closed;
+      const closedText =
+        closed.shares || closed.submissions || closed.auto
+          ? ' 닫은 공유 · 개별 공유 ' +
+            closed.shares +
+            '건 · 제출 ' +
+            closed.submissions +
+            '건' +
+            (closed.auto ? ' · 자동 공유 끔' : '') +
+            '.'
+          : '';
+      return settleManage(
+        current,
+        operation.kind === 'cancel'
+          ? '승인을 취소했어요. 이 계정은 처음 화면에서 다시 신청할 수 있어요.' + closedText
+          : '정보를 고쳤어요.' + closedText,
+      );
+    }
+    current.ops[body.uid] = { ...current.ops[body.uid], operation };
+    // Steps left: the box shows them with 이어서 하기; the list shows 관리 작업 미완료.
+    current.busy = true;
+    try {
+      await reload(current, 'manage');
+    } catch (failure) {
+      if (current !== state) return;
+      if ([401, 403].includes(failure.status)) return onDenied();
+    } finally {
+      if (current === state) {
+        current.busy = false;
+        if (current.manage !== manage) current.manage = manage;
+        onChange('manage-result', manage.rowId);
+      }
+    }
+  }
+  // Notices (학생·교사, and an account waiting to apply again) are read once after sign-in when the
+  // users document says one is waiting. That mark is only a hint: the server answers what is there.
+  async function loadNotices() {
+    const current = state;
+    const notices = current.notices;
+    if (!['student', 'teacher', 'pending'].includes(current.role)) return;
+    if (notices.loaded || notices.busy) return;
+    notices.busy = true;
+    try {
+      const result = await call(current, { action: 'notices' });
+      if (current !== state) return;
+      notices.items = noticesOf(result);
+    } catch {
+      // Nothing is shown; the next sign-in asks again (the mark stays until 확인했어요).
+      if (current !== state) return;
+    } finally {
+      if (current === state) {
+        notices.loaded = true;
+        notices.busy = false;
+        onChange(notices.items.length ? 'notice-loaded' : undefined);
+      }
+    }
+  }
+  // 확인했어요: the shown notices are marked seen and never come back.
+  async function noticeAck(current) {
+    const notices = current.notices;
+    if (!notices.items.length || notices.busy) return;
+    notices.busy = true;
+    notices.error = '';
+    onChange();
+    try {
+      await call(current, { action: 'notice-ack', ids: notices.items.map(item => item.id) });
+      if (current !== state) return;
+      notices.items = [];
+    } catch {
+      if (current !== state) return;
+      notices.error = '확인했다는 표시를 남기지 못했어요. 잠시 뒤 다시 눌러 주세요.';
+    } finally {
+      if (current === state) {
+        notices.busy = false;
+        onChange(notices.error ? 'notice-error' : 'notice-ack');
       }
     }
   }
@@ -2141,6 +2896,7 @@ export function createClassRequestsController({
       }
       return true;
     }
+    if (manageTexts.includes(field)) return manageInput(event, field, id);
     if (!textFields.includes(field) && !editFields.includes(field)) return false;
     if (state.busy || state.info.busy) return true;
     const composing = String(event.isComposing === true);
@@ -2179,6 +2935,96 @@ export function createClassRequestsController({
     if (redraw) onChange();
     return true;
   }
+  // 3C: a name, 출석번호 or subject typed in an approved account's box. A Korean syllable stays
+  // whole: the box redraws only when something shown goes away (the preview), and that redraw waits
+  // for compositionend (src/app/render.js).
+  const editableManage = id => {
+    const manage = state.role === 'admin' && !state.busy ? state.manage : null;
+    return manage &&
+      manage.rowId === id &&
+      manage.mode === 'edit' &&
+      !manage.operation &&
+      !manage.unknown
+      ? manage
+      : null;
+  };
+  function manageInput(event, field, id) {
+    const target = event.target;
+    const manage = editableManage(id);
+    if (!manage) return true;
+    const form = manage.form;
+    if (field === 'manage-subject-name') {
+      const index = Number(target.dataset.index);
+      if (manage.role !== 'teacher' || !Number.isInteger(index) || !form.subjects[index])
+        return true;
+      form.subjects[index].name = target.value;
+    } else if (field === 'manage-number') {
+      if (manage.role !== 'student') return true;
+      form.number = target.value;
+    } else form.name = target.value;
+    let redraw = clearManagePreview(manage);
+    target.dataset.composing = String(event.isComposing === true);
+    if (event.type === 'compositionend' && target.dataset.renderDeferred === 'true') {
+      delete target.dataset.renderDeferred;
+      redraw = true;
+    }
+    if (redraw) onChange();
+    return true;
+  }
+  // 3C: a select or checkbox of an approved account's box.
+  function manageChoice(target, field, id) {
+    const manage = editableManage(id);
+    if (!manage) return;
+    const form = manage.form;
+    const year = schoolYearOf(now());
+    if (manage.role === 'student') {
+      if (field === 'manage-grade') {
+        form.grade = ['1', '2', '3'].includes(target.value) ? target.value : '';
+        // A class code means a different class in another grade.
+        Object.assign(form, { section: '', classId: '', classConfirmed: false });
+      } else if (field === 'manage-section') {
+        const grade = Number(form.grade);
+        form.section =
+          grade && schoolClassByCode(year, grade, target.value) ? String(Number(target.value)) : '';
+        placeManage(manage);
+      } else if (field === 'manage-class') {
+        form.classId = state.classes.some(item => item.id === target.value) ? target.value : '';
+        form.classConfirmed = false;
+      } else if (field === 'manage-confirm') form.classConfirmed = target.checked === true;
+      else return;
+    } else if (field === 'manage-homeroom') {
+      form.homeroom =
+        target.value === 'none' ||
+        homeroomChoices(state.classes, now()).some(item => item.id === target.value)
+          ? target.value
+          : '';
+      form.homeroomConfirmed = false;
+    } else if (field === 'manage-homeroom-confirm')
+      form.homeroomConfirmed = target.checked === true;
+    else if (field === 'manage-subjects-mode') {
+      form.subjectsChange = target.checked === true;
+      if (form.subjectsChange && !form.subjects.length) form.subjects.push(blankManageSubject());
+    } else if (field === 'manage-subject-class') {
+      const subject = form.subjects[Number(target.dataset.index)];
+      if (!subject || !state.classes.some(item => item.id === target.value)) return;
+      subject.classIds = target.checked
+        ? [...new Set([...subject.classIds, target.value])]
+        : subject.classIds.filter(item => item !== target.value);
+    } else return;
+    clearManagePreview(manage);
+    onChange();
+  }
+  // A new 학년·반: the one exact class of this school year is chosen; the same 학년·반 as now
+  // needs no class.
+  function placeManage(manage) {
+    const form = manage.form,
+      base = manage.base;
+    const slot = { grade: Number(form.grade), section: Number(form.section) };
+    const same = base.grade === slot.grade && base.section === slot.section;
+    const found = slot.section && !same ? findClass(state.classes, slot, now()) : null;
+    form.classId = found?.status === 'matched' ? found.classId : '';
+    form.classConfirmed = false;
+  }
   // A list filter, size or order: the first page of the new list. A value the list does not offer
   // goes back to 전체.
   function listChange(field, value) {
@@ -2213,6 +3059,10 @@ export function createClassRequestsController({
     if (listFields.includes(field)) {
       if (state.role === 'admin' && state.loaded && !state.busy)
         listChange(field, field === 'list-attention' ? target.checked === true : target.value);
+      return true;
+    }
+    if (manageChoices.includes(field)) {
+      manageChoice(target, field, id);
       return true;
     }
     if (![...classFields, ...profileFields, ...adminFields].includes(field)) return false;
@@ -2325,6 +3175,7 @@ export function createClassRequestsController({
     act,
     loadInfo,
     markInfoConfirmed,
+    loadNotices,
   };
 }
 
@@ -2334,8 +3185,10 @@ export function focusRequestResult(action, id) {
   const card = [...panel.querySelectorAll('[data-request-id]')].find(
     item => item.dataset.requestId === String(id).split(':')[0],
   );
-  // Buttons with an id keep their focus through the redraw (renderPreservingFocus).
-  if (['select-all', 'select-match', 'list-view', 'row-open'].includes(action)) return;
+  // Buttons with an id keep their focus through the redraw (renderPreservingFocus). A notice that
+  // arrives after sign-in does not take the focus away from what the user is doing.
+  if (['select-all', 'select-match', 'list-view', 'row-open', 'notice-loaded'].includes(action))
+    return;
   const enabled = (...selectors) =>
     selectors.map(selector => panel.querySelector(selector)).find(item => item && !item.disabled);
   const byId = value =>
@@ -2344,6 +3197,18 @@ export function focusRequestResult(action, id) {
     box?.matches?.('input,select,textarea,button')
       ? box
       : box?.querySelector?.('input:not(:disabled),select:not(:disabled)');
+  // 3C: the box of an approved account. id is 'rowId' or 'rowId:field'.
+  const [rowId, managePart = ''] = String(id ?? '').split(':');
+  const manageField = () => {
+    const subject = /^(subject-name|subject)-(\d+)$/.exec(managePart);
+    return firstControl(
+      byId(
+        subject
+          ? 'request-manage-' + subject[1] + '-' + rowId + '-' + subject[2]
+          : 'request-manage-' + managePart + '-' + rowId,
+      ),
+    );
+  };
   const choiceTarget = () => {
     const part = String(id).split(':')[1];
     return (
@@ -2381,6 +3246,16 @@ export function focusRequestResult(action, id) {
     retry: () => byId('request-retry-box-' + id),
     'retry-cancel': () => byId('request-retry-' + id),
     'run-close': () => panel.querySelector('#class-request-summary'),
+    'manage-edit': () => byId('request-manage-name-' + rowId),
+    'manage-close': () => byId('request-manage-edit-' + rowId),
+    'manage-problem': manageField,
+    'manage-subject': () => byId('request-manage-subject-name-' + rowId + '-' + managePart),
+    'manage-preview': () => panel.querySelector('#request-manage-preview'),
+    'manage-error': () => byId('request-manage-error-' + rowId),
+    'manage-result': () => byId('request-manage-result-' + rowId),
+    'manage-done': () => enabled('#class-request-message', '#class-request-error'),
+    'notice-ack': () => enabled('#class-request-refresh'),
+    'notice-error': () => panel.querySelector('#account-notice-error'),
     'info-edit': () => firstControl(panel.querySelector('#school-info .first-login')),
     'info-edit-cancel': () => panel.querySelector('#school-info-edit'),
     'info-later': () => panel.querySelector('#school-info-open'),
@@ -2398,13 +3273,15 @@ export function focusRequestResult(action, id) {
       ? card?.querySelector('[data-request-action="preview"]') || card?.querySelector('button')
       : action.startsWith('info-')
         ? null
-        : panel.querySelector(
-            '#class-request-error,#class-request-message,#class-request-preview',
-          ) ||
-          panel.querySelector(
-            '[data-request-field]:not(:disabled),[data-request-action="submit"],[data-request-action="cancel"]',
-          ) ||
-          panel.querySelector('[data-request-action="refresh"]'));
+        : action.startsWith('manage-') || action.startsWith('notice-')
+          ? byId('request-manage-box-' + rowId)
+          : panel.querySelector(
+              '#class-request-error,#class-request-message,#class-request-preview',
+            ) ||
+            panel.querySelector(
+              '[data-request-field]:not(:disabled),[data-request-action="submit"],[data-request-action="cancel"]',
+            ) ||
+            panel.querySelector('[data-request-action="refresh"]'));
   if (!target) return;
   target.focus({ preventScroll: true });
   target.scrollIntoView({ block: action === 'preview' ? 'start' : 'center', behavior: 'instant' });

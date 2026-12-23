@@ -1771,6 +1771,12 @@ test('staff duty, roster, paper consent and access log documents stay server-onl
     // current bulk approval. Server-only like the rest.
     'approvalJobs/job-1',
     'approvalRuns/run-1',
+    // 정보 수정·학급 이동·승인 취소·재신청 (가입·승인 개편 v2 3C): the administrator's account
+    // change records, their per-account pointers, one-time notices and re-application marks.
+    'accountChanges/change-1',
+    'accountChangeHeads/student-a',
+    'accountNotices/student-a',
+    'reapplyAccounts/student-a',
   ];
   await env.withSecurityRulesDisabled(async context => {
     const db = context.firestore();

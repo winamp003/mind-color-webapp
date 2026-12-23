@@ -14,6 +14,7 @@ import {
   validateClassChange,
 } from './class-management-core.mjs';
 import { randomUUID } from 'node:crypto';
+import { accountManagementHash } from './account-management-core.mjs';
 import {
   MAX_SUBJECT_CLASSES,
   MAX_SUBJECTS,
@@ -133,6 +134,27 @@ const extrasOf = source =>
   EXTRA_KEYS.some(key => Object.hasOwn(source, key))
     ? Object.fromEntries(EXTRA_KEYS.map(key => [key, source[key]]))
     : null;
+// What an administrator changes on an approved account (3C): {kind:'cancel'} alone, or
+// {kind:'profile', profile, classId?, classConfirmed?, subjects?} with the same checks as an
+// approval's choices (a roster check belongs to signups only).
+const CHANGE_KINDS = ['profile', 'cancel'];
+function manageChange(change, ms) {
+  if (!plainObject(change) || !CHANGE_KINDS.includes(change.kind)) invalid();
+  const { kind, ...rest } = change;
+  if (kind === 'cancel') {
+    if (Object.keys(rest).length) invalid();
+    return;
+  }
+  if (
+    !Object.hasOwn(rest, 'profile') ||
+    Object.hasOwn(rest, 'rosterVersion') ||
+    Object.hasOwn(rest, 'rosterConfirmed') ||
+    (Object.hasOwn(rest, 'classConfirmed') && !Object.hasOwn(rest, 'classId'))
+  )
+    invalid();
+  const keys = extraFields(rest, ms);
+  if (Object.keys(rest).some(key => !keys.includes(key))) invalid();
+}
 
 // ── The administrator's paged request list (가입·승인 개편 v2, 3A) ──────────────────────────────
 // A list with a tab reads every request of that tab, then adds what the screen shows, filters,
@@ -141,7 +163,9 @@ const extrasOf = source =>
 export const LIST_TABS = Object.freeze({
   pending: Object.freeze(['pending', 'processing', 'needs-verification']),
   approved: Object.freeze(['approved']),
-  closed: Object.freeze(['cancelled', 'rejected']),
+  // 'revoked': an approval an administrator cancelled (3C), apart from the applicant's own
+  // cancellation and a rejection.
+  closed: Object.freeze(['cancelled', 'rejected', 'revoked']),
 });
 export const LIST_SIZES = Object.freeze([10, 30, 50, 70, 100]);
 // Requests of one tab and accounts read for one list; more is refused, never cut short.
@@ -326,8 +350,34 @@ export function requestInput(body, ms = Date.now()) {
     )
       invalid();
     fields.push('ids');
+  } else if (['manage-preview', 'manage-apply', 'manage-status'].includes(action)) {
+    // 정보 고치기·승인 취소 of an approved account (3C), by uid: a row without a request has none.
+    if (!identifier(body.uid)) invalid();
+    fields.push('uid');
+    if (action !== 'manage-status') {
+      manageChange(body.change, ms);
+      fields.push('change');
+    }
+    if (action === 'manage-apply') {
+      if (typeof review !== 'string' || !/^[a-f0-9]{64}$/.test(review)) invalid();
+      if (typeof body.requestId !== 'string' || !uuidPattern.test(body.requestId)) invalid();
+      fields.push('review', 'requestId');
+    }
+  } else if (action === 'notice-ack') {
+    const list = body.ids;
+    if (
+      !Array.isArray(list) ||
+      !list.length ||
+      list.length > NOTICE_MAX ||
+      list.some(value => typeof value !== 'string' || !uuidPattern.test(value)) ||
+      new Set(list).size !== list.length
+    )
+      invalid();
+    fields.push('ids');
   } else if (
-    !['mine', 'profile-status', 'profile-confirm', 'run-status', 'run-close'].includes(action)
+    !['mine', 'profile-status', 'profile-confirm', 'run-status', 'run-close', 'notices'].includes(
+      action,
+    )
   )
     invalid();
   if (Object.keys(body).some(key => !fields.includes(key))) invalid();
@@ -352,8 +402,15 @@ export function currentRole(user) {
   classFail(403, 'NOT_ALLOWED');
 }
 // Never copy member lists, contact details, account claims or access tokens into a request.
-export function proposedRequest(user, body, { assigned, classes }, ms = Date.now()) {
-  const role = currentRole(user);
+// `role` is the one the server authorized: an account whose approval was cancelled (3C) applies
+// again as 'pending' although its claims keep an access version.
+export function proposedRequest(
+  user,
+  body,
+  { assigned, classes },
+  ms = Date.now(),
+  role = currentRole(user),
+) {
   if (body.kind === 'profile-update') {
     if (!['student', 'teacher'].includes(role)) classFail(403, 'NOT_ALLOWED');
     const profile = requestProfile(role + '-role', body.profile, ms);
@@ -425,6 +482,9 @@ export function requestView(row, admin = false) {
     reason: reason || '',
     ...(row.profile ? { profile: row.profile } : {}),
     ...(row.kind === 'profile-update' ? { before: row.before ?? null } : {}),
+    // 3C: a signup made again after an approval was cancelled, and when it was cancelled.
+    ...(row.reapply ? { reapply: true } : {}),
+    ...(row.status === 'revoked' ? { revokedAt: row.revokedAt ?? null } : {}),
     ...(admin
       ? {
           requester: { uid: row.uid, displayName: row.displayName || '', email: row.email || '' },
@@ -800,10 +860,7 @@ async function stepOutcome(work) {
     await work();
     return 'done';
   } catch (error) {
-    const code = codeOf(error);
-    if (code && Number.isInteger(error?.status) && error.status >= 400 && error.status < 500)
-      return 'failed:' + code;
-    return 'unknown:' + (code || 'UNAVAILABLE');
+    return outcomeOf(error);
   }
 }
 // One step's record. A write that fails leaves the stored step as it was; the next check finds the
@@ -826,6 +883,9 @@ function newJob({ actor, row, prepared, runId, ms }) {
   const role = row.kind === 'profile-update' ? row.currentRole : row.kind.split('-')[0];
   const steps = { [main]: 'pending' };
   const stepIds = { classroom: null, subjects: null };
+  // A re-approval (3C) grants the role through account management under an operation id the job
+  // holds before it runs, so a result check reads that operation instead of guessing.
+  if (main === 'role' && row.reapply) stepIds.role = randomUUID();
   let saved = { role, classroom: null, subjects: null, profile: null };
   if (main === 'role') {
     saved = {
@@ -956,7 +1016,7 @@ async function approveRequest(deps, actor, row, prepared, body, token, ms) {
   job.id = await deps.transition(actor, row, 'processing', reason, undefined, { job });
   let confirmed = false;
   try {
-    confirmed = await prepared.apply(token, job.id);
+    confirmed = await prepared.apply(token, job.id, job);
   } catch (error) {
     // A refusal that wrote nothing returns the request to pending, so it can be retried,
     // rejected or cancelled. A role refusal counts only before its reservation existed.
@@ -1004,8 +1064,23 @@ async function approveRequest(deps, actor, row, prepared, body, token, ms) {
 }
 
 // ── 결과 확인하기: the real state of an approval whose answer was lost ─────────────────────────────
-async function roleOutcome(deps, actor, row) {
+async function roleOutcome(deps, actor, row, job) {
   const role = row.kind.split('-')[0];
+  if (row.reapply) {
+    // A re-approval (3C) is an account management operation: completed is approved, rejected or
+    // never reserved is not, anything else needs a check in account management.
+    const id = job?.stepIds?.role;
+    const operation = id ? await deps.accountOperation(id) : null;
+    if (
+      operation?.status === 'completed' &&
+      operation.uid === row.uid &&
+      operation.after?.role === role
+    )
+      return { status: 'approved' };
+    if (!operation || operation.status === 'rejected')
+      return { status: 'pending', code: 'NOT_APPLIED' };
+    return { status: 'needs-verification', code: 'ROLE_UNCONFIRMED' };
+  }
   let result;
   try {
     result = await verifyPendingApproval(deps.approval, actor.identity, row.uid);
@@ -1100,7 +1175,7 @@ async function verifyRequest(deps, actor, row, token, ms) {
   const main = job?.main ?? mainStep(row.kind);
   const found =
     main === 'role'
-      ? await roleOutcome(deps, actor, row)
+      ? await roleOutcome(deps, actor, row, job)
       : main === 'classroom'
         ? await classOutcome(deps, actor, row, token)
         : await rosterOutcome(deps, row, job);
@@ -1129,6 +1204,8 @@ async function verifyRequest(deps, actor, row, token, ms) {
         .releaseClaim({ uid: row.uid, requestId: row.id, profile: { ...profile } })
         .catch(() => {});
   }
+  if (found.status === 'approved' && row.reapply)
+    await Promise.resolve(deps.useReapply?.(row.uid, row.id)).catch(() => {});
   if (found.status === 'approved')
     try {
       await deps.afterApproval?.(row, null, actor.identity, { source: 'verify' });
@@ -1478,6 +1555,18 @@ async function prepare(deps, actor, row, extras, ms) {
       await deps.applyProfileUpdate(row, plan, actor.identity);
       return true;
     };
+  } else if (mode === 'role' && row.reapply) {
+    // A signup made again after an approval was cancelled (3C): never the first approval's
+    // checks or records. It is approved only while the cancellation still stands for this very
+    // account (the same access version and account), through account management's protected role
+    // change; roleApprovals and approvePendingUser are neither used nor changed.
+    if (!deps.accountManagementEnabled?.()) classFail(409, 'ACCOUNT_MANAGEMENT_OFF');
+    if (extras || row.profile) plan = await rolePlan(deps, row, extras || {}, ms);
+    const mark = deps.reapplyState ? await deps.reapplyState(row.uid) : null;
+    if (!reapplyOpen(user, mark) || mark.cancelRequestId !== row.reapply.cancelRequestId)
+      classFail(409, 'STALE_REQUEST');
+    underlying = userReview(user);
+    apply = (token, jobId, job) => reapprove(deps, actor, row, plan, role, job, token);
   } else if (mode === 'role') {
     if (extras || row.profile) plan = await rolePlan(deps, row, extras || {}, ms);
     if (!isPendingUser(user) || (await deps.approval.readApproval(row.uid)))
@@ -1904,6 +1993,14 @@ async function listPage(deps, body, ms) {
           .jobsByIds([...new Set(linked.map(item => item.row.operationId))])
           .catch(() => new Map())
       : new Map();
+  // The last 정보 고치기·승인 취소 of each account on this page (3C), so an unfinished one is shown
+  // and found again after a reload. One that cannot be read leaves the row without it.
+  const heads =
+    page.length && deps.changeHeads
+      ? await deps
+          .changeHeads([...new Set(page.map(item => item.row.uid).filter(Boolean))])
+          .catch(() => new Map())
+      : new Map();
   return {
     role: 'admin',
     classes: (classes || []).filter(item => (item.status ?? 'active') === 'active').map(roomView),
@@ -1926,6 +2023,8 @@ async function listPage(deps, body, ms) {
       if (job && job.requestId === item.id)
         view.job = jobView({ ...job, id: item.row.operationId }, ms);
       if (matches.has(item.id)) view.rosterMatch = matches.get(item.id);
+      const head = heads.get(item.row.uid);
+      if (head?.requestId) view.manage = headView(head, ms);
       if (fresh.includes(item)) {
         view.suggestion = suggestPlacement(
           profileKindOf(item.row),
@@ -1939,6 +2038,852 @@ async function listPage(deps, body, ms) {
     }),
   };
 }
+// ── 가입·승인 개편 v2, 3C: 정보 고치기·학급 이동·승인 취소·재신청 ──────────────────────────────────
+// An administrator corrects an approved student's or teacher's school details, moves a student to
+// another class or cancels an approval. Each is an operation (server-only accountChanges/{requestId},
+// with accountChangeHeads/{uid} naming an account's last one) that names its steps before anything
+// runs, records each outcome as it happens and, sent again with the same requestId and body,
+// continues only what is unfinished. Shares are closed exactly as a student's own withdrawal does
+// (copies deleted, submissions active:false, automatic sharing turned off) before any class
+// change, and never reopened. A role is taken back, and given again after a re-application, only
+// through account management's protected role change. Records, feedback, reflections, homeroom
+// comments and paper consent forms are never touched.
+// The order they run in: shares closed before any class change; a cancellation leaves its classes
+// and clears its duties before the roster entry goes and before the role is taken back.
+export const CHANGE_STEPS = Object.freeze([
+  'close',
+  'move',
+  'homeroom',
+  'subjects',
+  'memberships',
+  'duties',
+  'roster',
+  'role',
+  'reapply',
+  'notice',
+]);
+// A class change refused because a share appeared meanwhile closes again, at most this many times.
+export const CLOSE_RETRIES = 2;
+// Notices acknowledged at once (notice-ack).
+export const NOTICE_MAX = 50;
+const emptyCloses = () => ({ shares: 0, submissions: 0, auto: 0 });
+const closeCounts = counts => ({
+  shares: counts?.shares || 0,
+  submissions: counts?.submissions || 0,
+  auto: counts?.auto ? 1 : 0,
+});
+// An account whose approval was cancelled and that may apply again (reapplyAccounts/{uid}): the mark
+// a completed cancellation left for this very account (its creation) and its current access version.
+// A role taken back in account management, a later account change or a recreated account has none.
+export function reapplyOpen(user, mark) {
+  const claims = user?.customClaims || {};
+  return Boolean(
+    user &&
+    mark &&
+    !user.disabled &&
+    !Object.hasOwn(claims, 'role') &&
+    claims.admin !== true &&
+    claims.isAdmin !== true &&
+    mark.uid === user.uid &&
+    mark.state === 'eligible' &&
+    typeof mark.accessVersion === 'string' &&
+    mark.accessVersion.length > 0 &&
+    mark.accessVersion === claims.accessVersion &&
+    mark.accountCreatedHash === accountManagementHash(user.metadata?.creationTime || ''),
+  );
+}
+// An account without a role whose claims keep an access version (a role taken back): it may only
+// ever be a re-application, never a first signup.
+export const reapplyCandidate = user =>
+  Boolean(
+    user &&
+    !user.disabled &&
+    !Object.hasOwn(user.customClaims || {}, 'role') &&
+    Object.hasOwn(user.customClaims || {}, 'accessVersion') &&
+    user.customClaims?.admin !== true &&
+    user.customClaims?.isAdmin !== true,
+  );
+// A step's outcome from an error: a 4xx with a code is a refusal that wrote nothing.
+function outcomeOf(error) {
+  const code = codeOf(error);
+  if (code && Number.isInteger(error?.status) && error.status >= 400 && error.status < 500)
+    return 'failed:' + code;
+  return 'unknown:' + (code || 'UNAVAILABLE');
+}
+const stepCode = value => {
+  const text = String(value || '');
+  return text.startsWith('failed:') || text.startsWith('unknown:') ? text.split(':')[1] : '';
+};
+// The mark of the run working on an operation; one whose last write is older than JOB_STALE_MS lost
+// its process and may be taken over.
+export const changeHeld = (record, ms = Date.now()) =>
+  Boolean(record?.attempt) &&
+  ms - Math.max(timeOf(record.attemptAt), timeOf(record.updatedAt)) < JOB_STALE_MS;
+// What the administrator's screens see of an operation: the change and review to send again for
+// 이어서 하기, the plan shown before it ran and each step's outcome. Never the internal basis.
+export const changeView = (record, ms = Date.now()) => ({
+  id: record.id,
+  uid: record.uid,
+  kind: record.kind,
+  role: record.role,
+  state: effectiveState(record, ms),
+  steps: { ...(record.steps || {}) },
+  closed: closeCounts(record.closed),
+  change: record.change,
+  review: record.review,
+  plan: record.plan,
+  createdAt: record.createdAt ?? null,
+  updatedAt: record.updatedAt ?? null,
+  ...(record.code ? { code: record.code } : {}),
+});
+const headView = (head, ms) => ({
+  requestId: head.requestId,
+  kind: head.kind,
+  state: effectiveState(head, ms),
+});
+// A teacher's subject duties as staffAssignments keeps them: one entry per subject, classes sorted.
+const dutySubjects = duty =>
+  (Array.isArray(duty?.subjects) ? duty.subjects : [])
+    .map(item => ({
+      subject: String(item?.subject || ''),
+      classIds: (Array.isArray(item?.classIds) ? item.classIds : []).map(String).sort(),
+    }))
+    .filter(item => item.subject)
+    .sort((a, b) => a.subject.localeCompare(b.subject, 'ko'));
+const subjectView = item => ({ name: item.subject, classIds: [...item.classIds] });
+const classWith = (classes, room) => classes.find(item => item.id === room.id) || room;
+
+// Who may be managed: an approved student or teacher that is not blocked, not an administrator and
+// not the administrator themselves, with no open request, no unfinished approval and no unfinished
+// earlier change.
+async function manageTarget(deps, actor, uid, ms) {
+  if (uid === actor.identity.uid) classFail(403, 'NOT_ALLOWED');
+  const user = await deps.targetUser(uid);
+  const claims = user.customClaims || {};
+  if (
+    user.uid !== uid ||
+    user.disabled ||
+    claims.admin === true ||
+    claims.isAdmin === true ||
+    !['student', 'teacher'].includes(claims.role)
+  )
+    classFail(403, 'NOT_ALLOWED');
+  const [gate, work, head] = await Promise.all([
+    deps.accountGate(uid),
+    deps.accountWork(user),
+    deps.changeHead(uid),
+  ]);
+  if (gate?.pending === true) classFail(409, 'REQUEST_PENDING');
+  if (gate && gate.blocked !== false) classFail(403, 'NOT_ALLOWED');
+  if (
+    work.open ||
+    work.running ||
+    (head?.requestId && ['running', 'verify'].includes(effectiveState(head, ms)))
+  )
+    classFail(409, 'REQUEST_PENDING');
+  return { user, role: claims.role };
+}
+// A student: the name, number and class. The same grade and class as now (or as the roster says,
+// with no class chosen) is a roster correction only, never a move or a share closing. Another class
+// is a move to the chosen class (the first-login connection rule), after the old class's shares.
+async function studentPlan(deps, user, change, ms) {
+  const uid = user.uid;
+  if (change.subjects !== undefined) invalid();
+  const profile = studentProfile(change.profile, ms, { admin: true });
+  if (!profile) profileFail(ms);
+  const [context, state, classes] = await Promise.all([
+    deps.context(user, 'student'),
+    deps.profileState(uid),
+    deps.classList(),
+  ]);
+  if (context.assigned.length > 1) classFail(409, 'MEMBERSHIP_MISMATCH');
+  const from = context.assigned[0] ? classWith(classes, context.assigned[0]) : null;
+  const roster = state.roster?.role === 'student' ? state.roster : null;
+  const listed = rosterProfile(roster, ms);
+  let to = null,
+    connection = '';
+  if (change.classId !== undefined && change.classId !== from?.id) {
+    to = pick(classes, change.classId);
+    connection = connect(classes, to, profile, change.classConfirmed, ms);
+  } else if (
+    change.classId === undefined &&
+    from &&
+    !classFits(from, profile) &&
+    !(listed && listed.grade === profile.grade && listed.section === profile.section)
+  )
+    classFail(409, 'CLASS_REQUIRED');
+  const after = rosterEntry({ uid, role: 'student', profile, current: roster, source: '', ms });
+  const changes = rosterChanges('student', listed, after);
+  // One student number, one account: the account's own number is never a conflict.
+  if (changes.some(item => item.field === 'studentNumber') && deps.rosterHolders) {
+    const holders = await deps.rosterHolders(profile.schoolYear, [profile.studentNumber]);
+    if ((holders.get(profile.studentNumber) || []).some(other => other !== uid))
+      classFail(409, 'ROSTER_TAKEN');
+  }
+  if (!to && !changes.length) classFail(409, 'NO_CHANGE');
+  const closes = to && from ? await deps.shareCounts(uid, [from.id]) : null;
+  return {
+    plan: {
+      kind: 'profile',
+      role: 'student',
+      roster: changes.length ? { changes } : null,
+      move: to ? { from: from && roomView(from), to: roomView(to) } : null,
+      ...(connection ? { connection } : {}),
+      closes: closes && closeCounts(closes),
+      homeroom: null,
+      subjects: null,
+      memberships: null,
+      duties: null,
+      roleChange: null,
+      needsAccountManagement: false,
+    },
+    work: {
+      profile,
+      rosterBefore: classHash(state.roster ?? null),
+      move: to
+        ? {
+            fromClassId: from?.id ?? null,
+            toClassId: to.id,
+            versions: [to.version ?? 0, from?.version ?? null],
+          }
+        : null,
+      consentRevision: closes ? closes.revision : null,
+    },
+  };
+}
+// A teacher: the name, the homeroom class (a class change through the class server, which raises
+// the consent epoch) and the classes of each subject (staffAssignments replaced). Counselling and
+// temporary administration stay as they are.
+async function teacherPlan(deps, user, change, ms) {
+  const uid = user.uid;
+  const profile = teacherProfile(change.profile, ms);
+  if (!profile) profileFail(ms);
+  const [context, state, classes, duty] = await Promise.all([
+    deps.context(user, 'teacher'),
+    deps.profileState(uid),
+    deps.classList(),
+    deps.dutyOf(uid),
+  ]);
+  const current = context.assigned.map(room => classWith(classes, room));
+  let ops = [],
+    homeroom = null;
+  if (profile.homeroom) {
+    let target = null,
+      connection = '';
+    if (change.classId !== undefined) {
+      if (!current.some(room => room.id === change.classId)) {
+        target = pick(classes, change.classId);
+        connection = connect(classes, target, profile.homeroom, change.classConfirmed, ms);
+      }
+    } else if (!current.some(room => classFits(room, profile.homeroom)))
+      classFail(409, 'CLASS_REQUIRED');
+    if (target) {
+      // Two homeroom classes at once are changed on the class page, never guessed here.
+      if (current.length > 1) classFail(409, 'HOMEROOM_AMBIGUOUS');
+      ops = current.length
+        ? [{ mode: 'move', classId: target.id, fromClassId: current[0].id }]
+        : [{ mode: 'assign', classId: target.id, fromClassId: null }];
+      homeroom = {
+        from: current[0] ? roomView(current[0]) : null,
+        to: roomView(target),
+        // Another active teacher of that class is a warning only: never replaced.
+        taken: deps.homeroomTeachers ? await deps.homeroomTeachers(target.id, uid) : 0,
+        ...(connection ? { connection } : {}),
+      };
+    }
+  } else {
+    if (change.classId !== undefined) classFail(409, 'CLASS_MISMATCH');
+    if (current.length > 1) classFail(409, 'HOMEROOM_AMBIGUOUS');
+    if (current.length) {
+      ops = [{ mode: 'remove', classId: current[0].id, fromClassId: null }];
+      homeroom = { from: roomView(current[0]), to: null, taken: 0 };
+    }
+  }
+  let subjects = null,
+    after = null;
+  if (change.subjects !== undefined) {
+    const year = schoolYearOf(ms);
+    after = change.subjects
+      .filter(item => item.classIds.length)
+      .map(item => {
+        const rooms = item.classIds.map(id => pick(classes, id));
+        if (rooms.some(room => room.year && room.year !== year)) classFail(409, 'CLASS_MISMATCH');
+        return { subject: normalizeSubject(item.name), classIds: [...item.classIds].sort() };
+      })
+      .sort((a, b) => a.subject.localeCompare(b.subject, 'ko'));
+    const before = dutySubjects(duty);
+    if (classHash(before) !== classHash(after))
+      subjects = { before: before.map(subjectView), after: after.map(subjectView) };
+  }
+  const roster = state.roster?.role === 'teacher' ? state.roster : null;
+  const entry = rosterEntry({ uid, role: 'teacher', profile, current: roster, source: '', ms });
+  const changes = rosterChanges('teacher', rosterProfile(roster, ms), entry);
+  if (!ops.length && !subjects && !changes.length) classFail(409, 'NO_CHANGE');
+  const version = id => classes.find(room => room.id === id)?.version ?? null;
+  return {
+    plan: {
+      kind: 'profile',
+      role: 'teacher',
+      roster: changes.length ? { changes } : null,
+      move: null,
+      closes: null,
+      homeroom,
+      subjects,
+      memberships: null,
+      duties: null,
+      roleChange: null,
+      needsAccountManagement: false,
+    },
+    work: {
+      profile,
+      rosterBefore: classHash(state.roster ?? null),
+      homeroom: ops.length ? ops : null,
+      versions: ops.map(op => [version(op.classId), op.fromClassId && version(op.fromClassId)]),
+      subjects: subjects ? { after, version: duty.version } : null,
+    },
+  };
+}
+// 승인 취소: every share closed (a student), every class left, a teacher's duties cleared, the
+// roster entry and its student number let go, the role taken back. The account may apply again.
+async function cancelPlan(deps, user, role) {
+  const uid = user.uid;
+  const [context, classes, duty, tempAdmin] = await Promise.all([
+    deps.context(user, role),
+    deps.classList(),
+    role === 'teacher' ? deps.dutyOf(uid) : null,
+    role === 'teacher' ? deps.tempAdminEntry(uid) : null,
+  ]);
+  const rooms = context.assigned.map(room => classWith(classes, room));
+  const closes = role === 'student' ? await deps.shareCounts(uid, null) : null;
+  const subjects = dutySubjects(duty);
+  const duties =
+    role === 'teacher' &&
+    (subjects.length ||
+      duty.counselor ||
+      duty.tempAdmin ||
+      tempAdmin ||
+      (duty.subjectClassIds || []).length)
+      ? {
+          subjects: subjects.map(subjectView),
+          counselor: duty.counselor === true,
+          tempAdmin: duty.tempAdmin || tempAdmin || null,
+        }
+      : null;
+  return {
+    plan: {
+      kind: 'cancel',
+      role,
+      roster: { changes: [], release: true },
+      move: null,
+      closes: closes && closeCounts(closes),
+      homeroom: null,
+      subjects: null,
+      memberships: rooms.map(roomView),
+      duties,
+      roleChange: { from: role, to: null },
+      needsAccountManagement: true,
+    },
+    work: {
+      memberships: rooms.map(room => room.id),
+      versions: rooms.map(room => room.version ?? 0),
+      consentRevision: closes ? closes.revision : null,
+      duties: duties ? { version: duty.version } : null,
+    },
+  };
+}
+async function managePlan(deps, actor, uid, change, ms) {
+  const { user, role } = await manageTarget(deps, actor, uid, ms);
+  // Taking a role back needs account management; a correction or a move needs class management only.
+  if (change.kind === 'cancel' && !deps.accountManagementEnabled?.())
+    classFail(409, 'ACCOUNT_MANAGEMENT_OFF');
+  const built =
+    change.kind === 'cancel'
+      ? await cancelPlan(deps, user, role)
+      : role === 'student'
+        ? await studentPlan(deps, user, change, ms)
+        : await teacherPlan(deps, user, change, ms);
+  const review = classHash([
+    actor.identity.uid,
+    uid,
+    userReview(user),
+    ownerKey(user),
+    change,
+    built.plan,
+    built.work,
+  ]);
+  return { user, role, ...built, review };
+}
+const changeFingerprint = (actor, body) =>
+  classHash(['account-change', actor.identity.uid, body.uid, body.change, body.review]);
+// The operation and the ids of every step that runs under one, named before anything runs.
+function newChange({ actor, user, role, body, prepared, fingerprint, ms }) {
+  const { plan, work } = prepared;
+  const steps = {},
+    stepIds = {};
+  if (plan.kind === 'cancel') {
+    if (role === 'student') steps.close = 'pending';
+    if (work.memberships.length) {
+      steps.memberships = 'pending';
+      stepIds.memberships = work.memberships.map(() => randomUUID());
+    }
+    if (work.duties) {
+      steps.duties = 'pending';
+      stepIds.duties = randomUUID();
+    }
+    steps.roster = 'pending';
+    steps.role = 'pending';
+    stepIds.role = randomUUID();
+    steps.reapply = 'pending';
+    stepIds.reapply = randomUUID();
+    if (role === 'student') steps.notice = 'pending';
+  } else if (role === 'student') {
+    if (work.move?.fromClassId) steps.close = 'pending';
+    if (work.move) {
+      steps.move = 'pending';
+      stepIds.move = randomUUID();
+    }
+    if (plan.roster) steps.roster = 'pending';
+    if (work.move?.fromClassId) steps.notice = 'pending';
+  } else {
+    if (work.homeroom) {
+      steps.homeroom = 'pending';
+      stepIds.homeroom = work.homeroom.map(() => randomUUID());
+    }
+    if (work.subjects) {
+      steps.subjects = 'pending';
+      stepIds.subjects = randomUUID();
+    }
+    if (plan.roster) steps.roster = 'pending';
+  }
+  return {
+    id: body.requestId,
+    uid: user.uid,
+    ownerKey: ownerKey(user),
+    actorUid: actor.identity.uid,
+    kind: plan.kind,
+    role,
+    fingerprint,
+    review: body.review,
+    change: body.change,
+    plan,
+    work,
+    steps,
+    stepIds,
+    closed: emptyCloses(),
+    state: 'running',
+    code: null,
+    attempt: randomUUID(),
+    attemptAt: ms,
+    createdAt: ms,
+    updatedAt: ms,
+  };
+}
+async function recordChangeStep(deps, id, patch) {
+  try {
+    await deps.recordChange(id, patch);
+    return true;
+  } catch {
+    return false;
+  }
+}
+const classVersion = async (deps, classId) => {
+  const room = ((await deps.classList()) || []).find(item => item.id === classId);
+  if (!room) classFail(409, 'CLASS_NOT_FOUND');
+  return room.version ?? 0;
+};
+const memberActive = async (deps, classId, uid, role) => {
+  const member = classId ? await deps.classMember(classId, uid) : null;
+  return member?.status === 'active' && member.role === role;
+};
+// One class change of a step under an operation id the record holds: a completed operation is done,
+// one left processing is finished by the same administrator, a refused one is never reused (a new id
+// is recorded before it runs). A change already in place counts as done.
+async function classChangeStep(deps, actor, token, { id, setId, reason, build, applied }) {
+  let operationId = id;
+  try {
+    if (operationId) {
+      const stored = await deps.classOperation(operationId);
+      if (stored?.status === 'completed') return 'done';
+      if (stored?.status === 'processing')
+        return stored.actorUid === actor.identity.uid
+          ? recoverClass(deps, actor, operationId, token)
+          : 'unknown:ORIGINAL_ACTOR_REQUIRED';
+      if (stored?.status === 'rejected') operationId = null;
+    }
+    if (await applied()) return 'done';
+    if (!operationId) {
+      operationId = randomUUID();
+      if (!(await setId(operationId))) return 'failed:JOB_RECORD_FAILED';
+    }
+    const change = await build();
+    const { review } = await deps.classes.preview({ change, reason }, actor.identity);
+    const result = await deps.classes.apply(
+      { change, reason, review, requestId: operationId },
+      actor.identity,
+      token,
+    );
+    classResult(result?.operation, operationId);
+    return 'done';
+  } catch (error) {
+    return outcomeOf(error);
+  }
+}
+// The student's move after the old class's shares are closed. The class server checks the old
+// class's shares, submissions and automatic sharing again in its own transaction; a share made
+// meanwhile is closed again and the move tried once more, at most CLOSE_RETRIES times. While shares
+// remain the student never moves.
+async function moveStep(deps, actor, token, record, ctx) {
+  const move = record.work.move;
+  const mode = move.fromClassId ? 'move' : 'assign';
+  for (let attempt = 0; ; attempt++) {
+    const result = await classChangeStep(deps, actor, token, {
+      id: ctx.stepIds.move,
+      setId: async id => {
+        ctx.stepIds.move = id;
+        return ctx.record({ stepIds: { move: id } });
+      },
+      reason: mode === 'move' ? 'student-transfer' : 'class-setup',
+      build: async () =>
+        validateClassChange({
+          kind: 'membership',
+          mode,
+          role: 'student',
+          uids: [record.uid],
+          classId: move.toClassId,
+          version: await classVersion(deps, move.toClassId),
+          ...(move.fromClassId ? { fromClassId: move.fromClassId } : {}),
+        }),
+      applied: async () =>
+        (await memberActive(deps, move.toClassId, record.uid, 'student')) &&
+        !(await memberActive(deps, move.fromClassId, record.uid, 'student')),
+    });
+    if (
+      result !== 'failed:CONSENT_WITHDRAWAL_REQUIRED' ||
+      !move.fromClassId ||
+      attempt >= CLOSE_RETRIES
+    )
+      return result;
+    const closing = await stepOutcome(() =>
+      deps.closeShares(record.uid, [move.fromClassId], actor.identity, ctx.onClosed),
+    );
+    if (closing !== 'done') return closing.startsWith('unknown:') ? closing : result;
+  }
+}
+// A teacher's homeroom: one class change (a move keeps the teacher in a class throughout).
+async function homeroomStep(deps, actor, token, record, ctx) {
+  const ops = record.work.homeroom;
+  for (let index = 0; index < ops.length; index++) {
+    const op = ops[index];
+    const result = await classChangeStep(deps, actor, token, {
+      id: ctx.stepIds.homeroom?.[index],
+      setId: async id => {
+        ctx.stepIds.homeroom = ops.map((_, at) => (at === index ? id : ctx.stepIds.homeroom[at]));
+        return ctx.record({ stepIds: { homeroom: ctx.stepIds.homeroom } });
+      },
+      reason: 'staff-change',
+      build: async () =>
+        validateClassChange({
+          kind: 'membership',
+          mode: op.mode,
+          role: 'teacher',
+          uids: [record.uid],
+          classId: op.classId,
+          version: await classVersion(deps, op.classId),
+          ...(op.fromClassId ? { fromClassId: op.fromClassId } : {}),
+        }),
+      applied: async () => {
+        const active = await memberActive(deps, op.classId, record.uid, 'teacher');
+        if (op.mode === 'remove') return !active;
+        return active && !(await memberActive(deps, op.fromClassId, record.uid, 'teacher'));
+      },
+    });
+    if (result !== 'done') return result;
+  }
+  return 'done';
+}
+// 승인 취소: every class of the account left through the class server ('access-review'). A
+// teacher's class gets a new consent epoch there, as with any change of its teachers.
+async function membershipsStep(deps, actor, token, record, ctx) {
+  const classIds = record.work.memberships;
+  for (let index = 0; index < classIds.length; index++) {
+    const classId = classIds[index];
+    const result = await classChangeStep(deps, actor, token, {
+      id: ctx.stepIds.memberships?.[index],
+      setId: async id => {
+        ctx.stepIds.memberships = classIds.map((_, at) =>
+          at === index ? id : ctx.stepIds.memberships[at],
+        );
+        return ctx.record({ stepIds: { memberships: ctx.stepIds.memberships } });
+      },
+      reason: 'access-review',
+      build: async () =>
+        validateClassChange({
+          kind: 'membership',
+          mode: 'remove',
+          role: record.role,
+          uids: [record.uid],
+          classId,
+          version: await classVersion(deps, classId),
+        }),
+      applied: async () => !(await memberActive(deps, classId, record.uid, record.role)),
+    });
+    if (result !== 'done') return result;
+  }
+  return 'done';
+}
+// A role change through account management, read back from its operation: completed is done,
+// rejected or never reserved wrote nothing, anything else is left for a check.
+async function roleChangeOutcome(deps, token, args) {
+  let result = null,
+    failure = null;
+  try {
+    result = await deps.changeRole(token, args);
+  } catch (error) {
+    failure = error;
+  }
+  let operation;
+  try {
+    operation = await deps.accountOperation(args.requestId);
+  } catch {
+    return 'unknown:' + (codeOf(failure) || 'UNAVAILABLE');
+  }
+  if (
+    operation?.status === 'completed' &&
+    operation.uid === args.uid &&
+    (operation.after?.role ?? null) === args.role
+  )
+    return 'done';
+  if (operation?.status === 'rejected')
+    return 'failed:' + (codeOf(operation) || codeOf(failure) || 'ROLE_CHANGE_REFUSED');
+  if (!operation) return 'failed:' + (codeOf(failure) || 'ROLE_CHANGE_REFUSED');
+  return 'unknown:' + (codeOf(result?.operation) || codeOf(failure) || 'VERIFY_REQUIRED');
+}
+async function roleStep(deps, actor, token, record, ctx) {
+  if (!deps.accountManagementEnabled?.()) return 'failed:ACCOUNT_MANAGEMENT_OFF';
+  let id = ctx.stepIds.role,
+    stored;
+  try {
+    stored = await deps.accountOperation(id);
+  } catch {
+    return 'unknown:UNAVAILABLE';
+  }
+  if (stored?.status === 'completed') return 'done';
+  if (stored?.status === 'rejected') {
+    // A refused operation id is never reused: a new one is recorded before it runs.
+    id = randomUUID();
+    if (!(await ctx.record({ stepIds: { role: id } }))) return 'failed:JOB_RECORD_FAILED';
+    ctx.stepIds.role = id;
+  } else if (stored && stored.actorUid !== actor.identity.uid)
+    return 'unknown:ORIGINAL_ACTOR_REQUIRED';
+  return roleChangeOutcome(deps, token, {
+    uid: record.uid,
+    role: null,
+    reason: 'access-review',
+    requestId: id,
+  });
+}
+async function changeStep(deps, actor, token, record, ctx, name) {
+  const work = record.work,
+    uid = record.uid;
+  switch (name) {
+    case 'close':
+      return stepOutcome(() =>
+        deps.closeShares(
+          uid,
+          record.kind === 'cancel' ? null : [work.move.fromClassId],
+          actor.identity,
+          ctx.onClosed,
+        ),
+      );
+    case 'move':
+      return moveStep(deps, actor, token, record, ctx);
+    case 'homeroom':
+      return homeroomStep(deps, actor, token, record, ctx);
+    case 'subjects':
+      return stepOutcome(() =>
+        deps.replaceSubjects(uid, work.subjects.after, actor.identity, {
+          stepId: ctx.stepIds.subjects,
+          version: work.subjects.version,
+        }),
+      );
+    case 'roster':
+      return stepOutcome(() =>
+        record.kind === 'cancel'
+          ? deps.releaseRoster(uid, actor.identity)
+          : deps.writeRoster(uid, record.role, work.profile, actor.identity, {
+              requestId: record.id,
+              before: work.rosterBefore,
+            }),
+      );
+    case 'memberships':
+      return membershipsStep(deps, actor, token, record, ctx);
+    case 'duties':
+      return stepOutcome(() =>
+        deps.clearDuties(uid, actor.identity, { stepId: ctx.stepIds.duties }),
+      );
+    case 'role':
+      return roleStep(deps, actor, token, record, ctx);
+    case 'reapply':
+      return stepOutcome(() =>
+        deps.markReapply(
+          {
+            uid,
+            requestId: record.id,
+            accessVersion: ctx.stepIds.role,
+            role: record.role,
+            ownerKey: record.ownerKey,
+            stepId: ctx.stepIds.reapply,
+            summary: {
+              role: record.role,
+              closes: closeCounts(ctx.closed),
+              classes: work.memberships.length,
+            },
+          },
+          actor.identity,
+        ),
+      );
+    case 'notice':
+      return stepOutcome(() =>
+        deps.addNotice(uid, record.id, {
+          kind: record.kind === 'cancel' ? 'cancelled' : 'moved',
+          closed: closeCounts(ctx.closed),
+          at: Date.now(),
+        }),
+      );
+  }
+  return 'failed:INVALID_STEP';
+}
+// Runs every step not yet done or skipped, in order. A student's change and a cancellation stop at
+// the first step that did not finish (no move or role change while shares may remain); a teacher's
+// correction runs its independent steps each.
+async function runChange(deps, actor, record, token, ms) {
+  const steps = { ...record.steps },
+    stepIds = structuredClone(record.stepIds || {}),
+    closed = closeCounts(record.closed);
+  let recorded = true;
+  const ctx = {
+    stepIds,
+    closed,
+    record: async patch => {
+      const ok = await recordChangeStep(deps, record.id, patch);
+      if (!ok) recorded = false;
+      return ok;
+    },
+    onClosed: async delta => {
+      for (const key of Object.keys(closed)) closed[key] += delta?.[key] || 0;
+      await ctx.record({ closed: { ...closed } });
+    },
+  };
+  const sequential = !(record.kind === 'profile' && record.role === 'teacher');
+  let stopped = false;
+  for (const name of CHANGE_STEPS) {
+    if (!Object.hasOwn(steps, name) || settled(steps[name]) || stopped) continue;
+    const result = await changeStep(deps, actor, token, record, ctx, name);
+    steps[name] = result;
+    await ctx.record({ steps: { [name]: result } });
+    if (sequential && !settled(result)) stopped = true;
+  }
+  const state = recorded ? jobState(steps) : 'verify';
+  const failing = Object.values(steps).find(value => stepCode(value));
+  const code = failing ? stepCode(failing) : null;
+  let saved = false;
+  try {
+    saved = await deps.finishChange(record, { steps, stepIds, closed, state, code });
+  } catch {
+    saved = false;
+  }
+  return {
+    operation: changeView(
+      {
+        ...record,
+        steps,
+        stepIds,
+        closed,
+        state: saved ? state : 'verify',
+        code,
+        updatedAt: Date.now(),
+      },
+      ms,
+    ),
+  };
+}
+async function manageApply(deps, actor, body, token, ms) {
+  const fingerprint = changeFingerprint(actor, body);
+  const stored = await deps.readChange(body.requestId);
+  let record;
+  if (stored) {
+    // The same request again continues what is unfinished; anything else is another request.
+    if (stored.uid !== body.uid || stored.fingerprint !== fingerprint)
+      classFail(409, 'REQUEST_CONFLICT');
+    if (stored.state === 'complete') return { operation: changeView(stored, ms) };
+    record = await deps.startChange(stored, { fingerprint, ms });
+  } else {
+    const prepared = await managePlan(deps, actor, body.uid, body.change, ms);
+    if (prepared.review !== body.review) classFail(409, 'STALE_REQUEST');
+    record = newChange({
+      actor,
+      user: prepared.user,
+      role: prepared.role,
+      body,
+      prepared,
+      fingerprint,
+      ms,
+    });
+    await deps.createChange(record, actor.identity);
+  }
+  return runChange(deps, actor, record, token, ms);
+}
+async function manageAction(deps, actor, body, token, ms) {
+  if (body.uid === actor.identity.uid) classFail(403, 'NOT_ALLOWED');
+  if (body.action === 'manage-status') {
+    const head = await deps.changeHead(body.uid);
+    const record = head?.requestId ? await deps.readChange(head.requestId) : null;
+    return { operation: record && record.uid === body.uid ? changeView(record, ms) : null };
+  }
+  if (body.action === 'manage-preview') {
+    const prepared = await managePlan(deps, actor, body.uid, body.change, ms);
+    return { review: prepared.review, plan: prepared.plan };
+  }
+  return manageApply(deps, actor, body, token, ms);
+}
+// The notices a student sees once at the next sign-in (moved, cancelled): their own only.
+async function noticeAction(deps, actor, body) {
+  if (!actor.reapply && !['student', 'teacher'].includes(actor.role)) classFail(403, 'NOT_ALLOWED');
+  if (body.action === 'notices') return { items: await deps.readNotices(actor.identity) };
+  return { ok: true, left: await deps.ackNotices(actor.identity, body.ids) };
+}
+// 다시 승인: the role of a re-application granted through account management under the job's
+// operation id. Completed is approved; rejected or never reserved wrote nothing (the request waits
+// again and the student number held for it is let go); anything else needs a result check.
+async function reapprove(deps, actor, row, plan, role, job, token) {
+  const requestId = job?.stepIds?.role;
+  if (!requestId) classFail(409, 'STALE_REQUEST');
+  const claim =
+    plan?.role === 'student' && plan.profile && deps.claimNumber
+      ? await deps.claimNumber(
+          { uid: row.uid, requestId: row.id, profile: plan.profile },
+          actor.identity,
+        )
+      : null;
+  const outcome = await roleChangeOutcome(deps, token, {
+    uid: row.uid,
+    role,
+    reason: 'account-restored',
+    requestId,
+  });
+  if (outcome === 'done') {
+    await Promise.resolve(deps.useReapply?.(row.uid, row.id)).catch(() => {});
+    return true;
+  }
+  if (outcome.startsWith('failed:')) {
+    if (claim?.created)
+      await deps
+        .releaseClaim({ uid: row.uid, requestId: row.id, profile: plan.profile })
+        .catch(() => {});
+    classFail(409, outcome.slice('failed:'.length));
+  }
+  return false;
+}
 const ADMIN_ACTIONS = [
   'list',
   'preview',
@@ -1951,18 +2896,34 @@ const ADMIN_ACTIONS = [
   'verify',
   'retry-preview',
   'retry',
+  'manage-preview',
+  'manage-apply',
+  'manage-status',
 ];
+// What an account whose approval was cancelled may do until it is approved again (3C): its own
+// requests, a new signup and its notices. Never a student's or a teacher's data.
+const REAPPLY_ACTIONS = ['mine', 'submit', 'cancel', 'notices', 'notice-ack'];
 export async function handleRequest(deps, actor, body, token) {
   const ms = deps.now ? deps.now() : Date.now();
   const admin = actor.role === 'admin';
   if (ADMIN_ACTIONS.includes(body.action) !== admin) classFail(403, 'NOT_ALLOWED');
+  if (
+    actor.reapply &&
+    (!REAPPLY_ACTIONS.includes(body.action) ||
+      (body.action === 'submit' && !String(body.kind).endsWith('-role')))
+  )
+    classFail(403, 'NOT_ALLOWED');
   if (body.action === 'list' && Object.hasOwn(body, 'tab')) return listPage(deps, body, ms);
+  if (['manage-preview', 'manage-apply', 'manage-status'].includes(body.action))
+    return manageAction(deps, actor, body, token, ms);
+  if (body.action === 'notices' || body.action === 'notice-ack')
+    return noticeAction(deps, actor, body);
   if (body.action === 'profile-status' || body.action === 'profile-confirm')
     return profileAction(deps, actor, body.action, ms);
   if (body.action === 'mine' || body.action === 'list') {
     const [rows, context, classes] = await Promise.all([
       deps.rows(actor),
-      admin ? null : deps.context(actor.user),
+      admin ? null : deps.context(actor.user, actor.role),
       admin && deps.classList ? deps.classList() : null,
     ]);
     const open = rows.filter(row => row.profile && row.status === 'pending');
@@ -1996,7 +2957,16 @@ export async function handleRequest(deps, actor, body, token) {
   if (['run-start', 'run-status', 'run-close'].includes(body.action))
     return runAction(deps, actor, body, ms);
   if (body.action === 'submit') {
-    const proposal = proposedRequest(actor.user, body, await deps.context(actor.user), ms);
+    const proposal = proposedRequest(
+      actor.user,
+      body,
+      await deps.context(actor.user, actor.role),
+      ms,
+      actor.role,
+    );
+    // A signup made again after a cancelled approval names that cancellation; the server checks
+    // it again when it stores the request and when it is approved.
+    if (actor.reapply) proposal.reapply = { cancelRequestId: actor.reapplyFrom.cancelRequestId };
     if (proposal.kind === 'profile-update') {
       // What the roster said when the correction was asked for, for the administrator.
       const { roster } = await deps.profileState(actor.identity.uid);

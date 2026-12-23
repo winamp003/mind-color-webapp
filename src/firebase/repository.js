@@ -41,6 +41,13 @@ const contentOf = value => ({
   ...Object.fromEntries(fields.map(key => [key, value[key]])),
   ...(value.mindSummary !== undefined ? { mindSummary: value.mindSummary } : {}),
 });
+// 3C: an account without a role (approval cancelled) only learns whether a notice waits. The
+// field is a server-written hint, never authority; the server answers what it holds.
+export async function readNoticePending(db, uid) {
+  if (!db || !uid) return false;
+  const snapshot = await getDocFromServer(doc(db, 'users', uid));
+  return snapshot.exists() && snapshot.data().noticePending === true;
+}
 export function createFirebaseRepository({
   db,
   uid,
@@ -1049,6 +1056,8 @@ export function createFirebaseRepository({
     profile = {
       displayName: data.displayName || '',
       schoolInfoYear: Number.isInteger(data.schoolInfoYear) ? data.schoolInfoYear : null,
+      // 3C: a notice waits for this account (server-written hint, never authority).
+      noticePending: data.noticePending === true,
     };
     onProfile({ ...profile });
     if (role === 'admin') {

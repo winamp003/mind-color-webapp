@@ -163,6 +163,8 @@ export function createControllers() {
       void adminDirectory.load({ refresh: true });
       void classManagement.loadList();
     },
+    // 3C: 승인 취소 needs the account management switch (the server keeps its own switch too).
+    canManageAccounts: () => accountManagementAvailable(),
   });
   // 학생 명렬 (가입·승인 개편 v2 2단계) on the 사용자 page; the server keeps the class switch.
   rosterAdmin = createRosterAdminController({

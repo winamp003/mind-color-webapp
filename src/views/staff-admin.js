@@ -493,8 +493,23 @@ function historyText(row) {
     );
     return (
       (kindLabels[summary.kind] || '신청') +
-      ' 승인' +
+      (summary.reapply ? ' 다시 승인' : ' 승인') +
       (steps.length ? ' · ' + steps.join(', ') : '')
+    );
+  }
+  // 승인 취소 (가입·승인 개편 v2, 3C): counts only, never names or classes.
+  if (row.type === 'approval-cancel') {
+    const closes = summary.closes || {};
+    const closed = [
+      closes.shares ? '공유 ' + closes.shares + '건' : '',
+      closes.submissions ? '제출 ' + closes.submissions + '건' : '',
+    ].filter(Boolean);
+    return (
+      (summary.role === 'teacher' ? '교사' : '학생') +
+      ' 승인 취소' +
+      (Number(summary.classes) ? ' · 학급 ' + Number(summary.classes) + '개 해제' : '') +
+      (closed.length ? ' · ' + closed.join(', ') + ' 닫음' : '') +
+      (closes.auto ? ' · 자동 공유 끔' : '')
     );
   }
   if (row.type === 'roster') {
@@ -533,6 +548,7 @@ function historyText(row) {
     const label = dutyLabels[summary.kind] || '업무';
     if (summary.source === 'approval')
       return '교과 ' + (summary.subject || '') + ' · 승인과 함께 등록';
+    if (summary.kind === 'clear') return '교사 업무 모두 해제 · 승인 취소';
     if ('counselor' in after) return label + ' · ' + (after.counselor ? '맡김' : '해제');
     if ('tempAdmin' in after) return label + ' · ' + (period(after.tempAdmin) || '해제');
     if (after.subjects)
