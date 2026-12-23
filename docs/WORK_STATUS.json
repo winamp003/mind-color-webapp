@@ -1,4 +1,50 @@
 {
+  "productionDeploy20261223": {
+    "date": "2026-12-23",
+    "status": "deployed-switches-off",
+    "approval": "\"7~10단계 배포 진행해 줘\" (2026-12-23). Rules는 사용자가 CLI로 배포",
+    "doc": "docs/PRODUCTION_DEPLOY_20261223.md",
+    "productionCommit": "00df4f4",
+    "push": "2f8efc4..00df4f4 (main), 09:35:29 KST",
+    "netlifyDeploy": {
+      "id": "6b2b1751606c5efb2a503422",
+      "context": "production",
+      "state": "ready",
+      "publishedAt": "2026-12-23T00:36:21.471Z"
+    },
+    "previousDeploy": {
+      "id": "6b2a1ae5566632c54ab452e7",
+      "commit": "bfc8562"
+    },
+    "indexes": "변경 없음(2f8efc4와 같음, 배포 안 함)",
+    "rules": {
+      "by": "user (firebase CLI, 작업본 폴더)",
+      "firstAttempt": "09:19:29 KST 릴리스, 내용은 1~6단계 판 그대로(1~6단계 배포본 폴더에서 실행한 것으로 보임). 푸시 안 함",
+      "releaseUpdateTime": "2026-12-23T00:34:51.584471Z",
+      "deployedSha256Raw": "01a07e535bf6ff1c1b31221eb1698a9e06cae145df822dc70c7c256e56756435",
+      "deployedSha256Lf": "2a76bedda73681c71e4d38a7edd525dfe94c5c22e657a9bad2adf75f7e4f2654",
+      "identicalToWorkingTree": true,
+      "previous": "756083c0dbe13e0a55663a9163c821cf709cc22078edf553d14710003c404149"
+    },
+    "rulesToPublishGapSeconds": 90,
+    "switches": "운영 미등록: STAFF_DUTIES_ENABLED·VITE_STAFF_DUTIES_ENABLED, HELP_REQUESTS_ENABLED·VITE_HELP_REQUESTS_ENABLED, EXCELLENCE_AI_ENABLED, LEARNING_COHORT_AI_ENABLED, LEARNING_ASSIST_AI_ENABLED",
+    "postDeployChecks": {
+      "bundle": "index-CwtGZf20.js + main-C6R4H4AM.js. 새 동의 문구 있음, 가상 계정 문구 없음. demo=student는 main에 있음(DEV일 때만 그리는 개발용 링크, 1~6단계 빌드에도 있었음. 12-22 기록은 index만 확인)",
+      "functions": "excellence·help-requests·staff-access·staff-admin·class-requests: 출처 없음 403 NOT_ALLOWED, 같은 출처·토큰 없음 401 AUTH_REQUIRED. auto-sharing·student-start: 403 / 401 AUTH_REQUIRED",
+      "publicBrowser": "Chrome 360·1440px, / 와 /?demo=student#/student/home: 로그인 화면, .demo-entry 없음, 메뉴 0, 페이지·콘솔 오류 0, 가로 넘침 0, localStorage 0"
+    },
+    "notVerified": [
+      "운영 로그인 흐름(첫 로그인 신청 → 승인 → 저장·공유·제출 → 교사 열람)",
+      "스위치를 켠 운영 동작",
+      "운영 실제 OpenAI 호출(0회)"
+    ],
+    "rollback": "Netlify 6b2a1ae5566632c54ab452e7 + Rules 756083c0…4149 (C:/Dev/mind-color-deploy-1to6/firestore.rules), 승인 필요",
+    "next": [
+      "기록 커밋([skip netlify]) 승인",
+      "사용자가 교사 업무 스위치 등록 → 새 배포",
+      "관리자 새로고침 뒤 첫 로그인 승인 안내(B4 미정)"
+    ]
+  },
   "worksheetHumanReview20261223": {
     "date": "2026-12-23",
     "status": "live-run-and-review-done-problems-found",
