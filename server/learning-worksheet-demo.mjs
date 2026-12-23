@@ -5,11 +5,15 @@ import {
 } from './learning-worksheet-core.mjs';
 import { createMemoryWorksheetDependencies } from './learning-worksheet-memory.mjs';
 import { createLearningResearchProvider } from './learning-research-catalog.mjs';
+import { createAssistMockGenerator } from './learning-assist-mock.mjs';
+import { createCohortMockProvider } from './learning-cohort-mock.mjs';
+import { COHORT_DEMO_CLASSES, cohortDemoData } from './learning-cohort-demo-data.mjs';
 import { randomUUID } from 'node:crypto';
 
 export async function createWorksheetDemoHandler() {
   const { renderWorksheetPdf } = await import('./worksheet-pdf.mjs');
   const { extractWorksheetSource } = await import('./worksheet-import.mjs');
+  const assistMock = createAssistMockGenerator();
   const catalog = createLearningResearchProvider(),
     documentHash = worksheetHash('local-workflow-fixture-v1');
   const criterion = {
@@ -30,28 +34,41 @@ export async function createWorksheetDemoHandler() {
     criterionId: criterion.id,
     verified: true,
   };
+  // 추가 기능 2: synthetic students, paper consents and this week's card choices for the
+  // group and class worksheets, and the labelled mock proposal (no model call in DEV).
+  const cohortDemo = cohortDemoData();
   const deps = createMemoryWorksheetDependencies({
     mockProviderAllowed: true,
+    assignments: cohortDemo.assignments,
+    cohortProvider: createCohortMockProvider(),
     renderPdf: renderWorksheetPdf,
     extractSource: extractWorksheetSource,
     identities: {
       worksheetDemoTeacher: { uid: 'demo-teacher', role: 'teacher' },
       worksheetDemoStudent: { uid: 'demo-student-a', role: 'student' },
       worksheetDemoOther: { uid: 'demo-student-b', role: 'student' },
+      ...cohortDemo.identities,
     },
     classes: {
-      'demo-class-1': { status: 'active', consentEpoch: 0 },
-      'demo-class-2': { status: 'active', consentEpoch: 0 },
+      'demo-class-1': { ...COHORT_DEMO_CLASSES['demo-class-1'], status: 'active', consentEpoch: 0 },
+      'demo-class-2': { ...COHORT_DEMO_CLASSES['demo-class-2'], status: 'active', consentEpoch: 0 },
+      'demo-class-3': { ...COHORT_DEMO_CLASSES['demo-class-3'], status: 'active', consentEpoch: 0 },
     },
     members: {
       'demo-class-1': {
         'demo-teacher': { role: 'teacher', status: 'active' },
         'demo-student-a': { role: 'student', status: 'active' },
         'demo-student-b': { role: 'student', status: 'active' },
+        ...cohortDemo.members['demo-class-1'],
       },
       'demo-class-2': { 'demo-teacher': { role: 'teacher', status: 'active' } },
+      // The demo teacher only teaches here (전기전자): group and class worksheets only.
+      'demo-class-3': cohortDemo.members['demo-class-3'],
     },
     documents: {
+      ...cohortDemo.documents,
+      'schoolRoster/demo-student-a': { name: '가상 학생 A', label: '' },
+      'schoolRoster/demo-student-b': { name: '가상 학생 B', label: '' },
       'classes/demo-class-1/sharedRecords/demo-shared-a': {
         authorUid: 'demo-student-a',
         emotions: ['편안해요'],
@@ -70,6 +87,8 @@ export async function createWorksheetDemoHandler() {
       async generate(input) {
         return { changes: input.changes.map(change => ({ id: change.id, text: change.proposed })) };
       },
+      // AI 도움 단계 2·6단계: labelled synthetic mock text only (no model call in DEV).
+      generateAssist: assistMock.generateAssist,
     },
   });
   // An explicitly labelled, synthetic pre-approved example makes the student

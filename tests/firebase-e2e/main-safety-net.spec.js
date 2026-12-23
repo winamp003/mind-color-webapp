@@ -8,6 +8,7 @@ import { initializeApp, deleteApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 import { decodeRecordContent } from '../../src/domain.js';
+import { isTeacherDutyRead } from './helpers/teacher-duty-read.js';
 
 test.use({ trace: 'off', video: 'off', screenshot: 'off' });
 const project = 'demo-mind-color',
@@ -170,12 +171,14 @@ test.afterAll(async () => {
 function studentRecords(key) {
   return db.collection('privateRecords').doc(account[key].uid).collection('records');
 }
-async function guard(page) {
+async function guard(page, role = 'student') {
   const forbidden = [],
     errors = [];
   page.on('pageerror', () => errors.push('PAGE_ERROR'));
   await page.route('**/*', route => {
     const url = new URL(route.request().url());
+    // A teacher's page reads the duties it may show (stages 7–10); nothing else is allowed.
+    if (role === 'teacher' && isTeacherDutyRead(route.request())) return route.continue();
     if (
       !['127.0.0.1', 'localhost'].includes(url.hostname) ||
       /^\/(?:\.netlify\/functions|api)\//.test(url.pathname)
@@ -270,7 +273,7 @@ test('student record search and visibility filter narrow the real record list', 
 test('teacher search and feedback filter narrow only the consented class copies', async ({
   page,
 }) => {
-  const safe = await guard(page);
+  const safe = await guard(page, 'teacher');
   await login(page, 'teacher');
   await page.goto('/#/teacher/shared');
   const rows = page.locator('.record-list .record-row');

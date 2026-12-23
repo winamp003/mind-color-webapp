@@ -22,7 +22,11 @@
   line-height: 1.65;
   isolation: isolate;
 }
-.ui-preview :is(button, a, input, select, textarea, summary):focus-visible {
+.ui-preview :is(button, a, input, select, textarea, summary):focus-visible,
+/* The calendar button inside a date field takes the keyboard with only :focus-within on the field
+   (no :focus or :focus-visible), so the field lost its ring and kept a thin line round the icon.
+   Text fields show the ring on any focus too, so a date field does the same. */
+.ui-preview input[type="date"]:focus-within {
   outline: 2px solid var(--ui-ring);
   outline-offset: 3px;
 }

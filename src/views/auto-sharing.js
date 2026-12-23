@@ -1,5 +1,6 @@
 import { escapeHtml as esc } from '../ui.js';
 import { activeAutoShare, AUTO_SHARE_FIELDS } from '../auto-sharing.js';
+import { privacyText } from '../privacy-text.js';
 
 export function renderAutomaticSettings(consent, scope) {
   const current = activeAutoShare(consent, scope),
@@ -25,7 +26,8 @@ export function renderAutomaticSettings(consent, scope) {
     (scope?.active
       ? '<strong>' + esc(scope.className) + '</strong> 담당 선생님께'
       : '현재 학급 담당 선생님께') +
-    ' 바로 보여요. 기록마다 나만 보기를 선택할 수 있어요.</p>' +
+    privacyText().autoLead +
+    '</p>' +
     '<p class="principle-note">이전 기록, 일기, 사진, AI 대화와 분석은 자동 공유하지 않아요. 선생님이 바뀌거나 학급을 옮기면 다시 선택해요.</p>' +
     '<p role="status" id="auto-status">' +
     (current
@@ -86,7 +88,7 @@ export function renderSavePrivacy(plan, draft) {
       ? '<label class="check-option"><input type="checkbox" name="privateOnly" id="private-only" ' +
         (privateOnly ? 'checked ' : '') +
         '><span>' +
-        (plan.manual ? '이 기록의 자동 공유만 취소' : '오늘 기록은 나만 보기') +
+        (plan.manual ? '이 기록의 자동 공유만 취소' : privacyText().autoSkip) +
         '</span></label>'
       : '') +
     '</div>'

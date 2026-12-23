@@ -18,6 +18,7 @@ import { getTeacherPeriod, isDateInTeacherPeriod } from './teacher-dashboard.js'
 import { createTeacherSupportDemo } from './teacher-support-demo.js';
 import { renderTeacherAlerts, renderStudentHelpDemo } from './views/teacher-support.js';
 import { renderTeacherPeriodControls } from './views/teacher-dashboard.js';
+import { normalizeFeedbackInput } from './feedback-notes.js';
 
 const clone = value => structuredClone(value);
 const normalize = value =>
@@ -40,6 +41,8 @@ export function createRoleDemo({ role, onChange = () => {}, onNotice = () => {} 
     anchor: dateKey(),
     studentId: '',
   };
+  // Stage 7 add-on 1: the unsent comment per copy (text and sticker), tab memory only.
+  const feedbackDrafts = new Map();
   const support = createTeacherSupportDemo(),
     supportState = { selectedId: '', nextStatus: '', reason: '', error: '', restoreConsent: false };
   const help = { classId: '', message: '', consent: false, error: '', sent: false, requestId: '' };
@@ -140,6 +143,7 @@ export function createRoleDemo({ role, onChange = () => {}, onNotice = () => {} 
     });
   }
   function clearTeacherSelection() {
+    feedbackDrafts.clear();
     teacher.selectedId = '';
     teacher.studentId = '';
     supportState.selectedId = '';
@@ -279,7 +283,11 @@ export function createRoleDemo({ role, onChange = () => {}, onNotice = () => {} 
         clearTeacherSelection();
       }
       const students = teacherStudents(),
-        records = teacherRecords(),
+        records = teacherRecords().map(record => ({
+          ...record,
+          feedbackInput: feedbackDrafts.get(record.id)?.text ?? '',
+          feedbackStickerInput: feedbackDrafts.get(record.id)?.sticker ?? '',
+        })),
         alerts = visibleAlerts();
       if (teacher.selectedId && !records.some(record => record.id === teacher.selectedId))
         teacher.selectedId = '';
@@ -670,6 +678,14 @@ export function createRoleDemo({ role, onChange = () => {}, onNotice = () => {} 
       supportState.reason = t.value;
       return true;
     }
+    if (role === 'teacher' && t.closest?.('#feedback-form')) {
+      const id = t.closest('#feedback-form').dataset.id,
+        draft = feedbackDrafts.get(id) || { text: '', sticker: '' };
+      if (t.id === 'teacher-feedback') draft.text = t.value;
+      else if (t.name === 'sticker' && t.checked) draft.sticker = t.value;
+      feedbackDrafts.set(id, draft);
+      return true;
+    }
     if (t.id === 'admin-directory-search') {
       directory.query = t.value;
       return true;
@@ -850,9 +866,34 @@ export function createRoleDemo({ role, onChange = () => {}, onNotice = () => {} 
         r => r.id === form.dataset.id && isDateInTeacherPeriod(r.date, range),
       );
       if (!record) return true;
-      record.feedback = String(form.elements.feedback.value).trim();
+      const input = normalizeFeedbackInput({
+        text: String(form.elements.feedback.value),
+        sticker: form.elements.sticker?.value || '',
+      });
+      if (input.error) {
+        onNotice(input.error);
+        return true;
+      }
+      // A sent comment is final; the next one is added below it.
+      const source = record.submitted ? 'submission' : 'shared';
+      record.feedbackThread = [
+        ...(Array.isArray(record.feedbackThread)
+          ? record.feedbackThread
+          : record.feedback
+            ? [{ id: 'first', text: record.feedback, sticker: '', at: null, mine: false, source }]
+            : []),
+        {
+          id: crypto.randomUUID(),
+          text: input.text,
+          sticker: input.sticker,
+          at: Date.now(),
+          mine: true,
+          source,
+        },
+      ];
+      feedbackDrafts.delete(record.id);
       change();
-      notice('공유 사본의 가상 피드백을 저장했어요.');
+      notice('공유 사본에 가상 피드백을 남겼어요.');
       return true;
     }
     if (role !== 'admin') return false;

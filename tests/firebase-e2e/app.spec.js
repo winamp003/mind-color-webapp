@@ -462,13 +462,28 @@ test('학생 공유·제출부터 교사 피드백, 철회, 개인 원본 삭제
     await expect
       .poll(async () => (await feedbackRef.get()).data()?.text)
       .toBe('첫 번째 가상 피드백');
-    await teacher.getByLabel('학생에게 전할 피드백').fill('수정된 가상 피드백');
-    await teacher.getByRole('button', { name: '피드백 수정하기' }).click();
+    // Stage 7: a sent comment is final. The next one, here with a sticker, is a note below it.
+    await expect(teacher.locator('#teacher-feedback')).toHaveValue('');
+    await teacher.getByRole('radio', { name: '최고야' }).check();
+    await teacher.getByLabel('학생에게 전할 피드백').fill('두 번째 가상 피드백');
+    await teacher.getByRole('button', { name: '피드백 전하기' }).click();
     await expect
-      .poll(async () => (await feedbackRef.get()).data()?.text)
-      .toBe('수정된 가상 피드백');
+      .poll(async () =>
+        (await feedbackRef.collection('notes').get()).docs.map(item => [
+          item.data().text,
+          item.data().sticker,
+          item.data().authorUid,
+        ]),
+      )
+      .toEqual([['두 번째 가상 피드백', 'best', users.teacher.uid]]);
+    expect((await feedbackRef.get()).data().text).toBe('첫 번째 가상 피드백');
+    await expect(teacher.locator('.teacher-talk .feedback-entry')).toHaveCount(2);
     await page.getByRole('link', { name: '기록으로 돌아가기' }).click();
-    await expect(page.locator('.feedback-note')).toContainText('수정된 가상 피드백');
+    await expect(page.locator('.feedback-note')).toContainText('첫 번째 가상 피드백');
+    await expect(page.locator('.feedback-note')).toContainText('두 번째 가상 피드백');
+    await expect(page.locator('.feedback-note .feedback-sticker[data-sticker="best"]')).toHaveCount(
+      1,
+    );
     await nav(teacher, 'teacher/submissions');
     await teacher.getByLabel('기록 검색', { exact: true }).fill(title);
     await expect(teacher.locator('.detail-panel h2')).toHaveText(title);
@@ -509,6 +524,8 @@ test('학생 공유·제출부터 교사 피드백, 철회, 개인 원본 삭제
     cleanup.delete(submissionRef);
     cleanup.delete(feedbackRef);
     await cleanup.commit();
+    // The comment notes live below the first comment; remove them too.
+    await db.recursiveDelete(feedbackRef);
   }
 });
 

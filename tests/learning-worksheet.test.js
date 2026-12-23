@@ -520,6 +520,29 @@ test('HTTP boundaries reject forged roles, cross-origin requests and unapproved 
   const disabled = firebaseLearningWorksheetDependencies({ env: {} });
   await assert.rejects(() => disabled.authorize('synthetic'), code('NOT_CONFIGURED'));
 });
+test('the deployed worksheet server turns AI help levels 2 and 6 on only with their own switch', () => {
+  const env = {
+    LEARNING_WORKSHEETS_ENABLED: 'true',
+    LEARNING_GENERATION_ENABLED: 'true',
+    OPENAI_API_KEY: 'synthetic-test-key',
+  };
+  const fetchImpl = async () => {
+    throw new Error('must not be sent');
+  };
+  const generationOnly = firebaseLearningWorksheetDependencies({ env, fetchImpl });
+  assert.equal(generationOnly.provider.trustedLive, true);
+  assert.equal(generationOnly.provider.assistReady, false);
+  const both = firebaseLearningWorksheetDependencies({
+    env: { ...env, LEARNING_ASSIST_AI_ENABLED: 'true' },
+    fetchImpl,
+  });
+  assert.equal(both.provider.assistReady, true);
+  const assistOnly = firebaseLearningWorksheetDependencies({
+    env: { ...env, LEARNING_GENERATION_ENABLED: undefined, LEARNING_ASSIST_AI_ENABLED: 'true' },
+    fetchImpl,
+  });
+  assert.equal(assistOnly.provider.assistReady, false);
+});
 
 test('creating a worksheet requires an explicit valid target and inactive sources cannot activate consent', async () => {
   const ctx = await setup();

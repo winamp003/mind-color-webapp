@@ -3,6 +3,8 @@ import { dateKey } from './data.js';
 // Separate, tab-only fixtures. These are shared/submitted copies, never private originals.
 export function createRoleDemoData() {
   const today = dateKey();
+  // Synthetic comment times relative to the demo clock (hours ago).
+  const hoursAgo = hours => Date.now() - hours * 3600 * 1000;
   const classes = [
     {
       id: 'demo-class-1',
@@ -117,6 +119,25 @@ export function createRoleDemoData() {
       shared: false,
       submitted: true,
       feedback: '어떤 장면을 표현했는지 자신의 말로 남겨 주었네요.',
+      // Stage 7 add-on 1: a synthetic conversation with a sticker (DEV demo only).
+      feedbackThread: [
+        {
+          id: 'demo-note-b1',
+          text: '어떤 장면을 표현했는지 자신의 말로 남겨 주었네요.',
+          sticker: 'idea',
+          at: hoursAgo(26),
+          mine: true,
+          source: 'submission',
+        },
+        {
+          id: 'demo-note-b2',
+          text: '',
+          sticker: 'support',
+          at: hoursAgo(2),
+          mine: false,
+          source: 'submission',
+        },
+      ],
       feedbackEditable: true,
       photo: '',
     },
@@ -183,6 +204,16 @@ export function createRoleDemoData() {
       shared: true,
       submitted: false,
       feedback: '가상 교사가 확인한 예시 피드백입니다.',
+      feedbackThread: [
+        {
+          id: 'demo-note-w1',
+          text: '가상 교사가 확인한 예시 피드백입니다.',
+          sticker: 'read',
+          at: hoursAgo(24 * 7),
+          mine: true,
+          source: 'shared',
+        },
+      ],
       feedbackEditable: true,
       photo: '',
     },

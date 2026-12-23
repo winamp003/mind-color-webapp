@@ -334,3 +334,64 @@ for (const width of [360, 768, 1440])
       safety.assertSafe();
     },
   );
+
+// With every teacher duty the phone tab bar holds eight tabs. A label that stayed on one line used
+// to sit 2px from the next one at 360px ("학급 현황학생 기록"); it now moves to two lines instead.
+for (const width of [360, 390, 430])
+  test(
+    'eight teacher tabs keep their labels apart and inside their own tab at ' + width + 'px',
+    async ({ page }) => {
+      const safety = await guardLocalPreview(page);
+      await page.setViewportSize({ width, height: 800 });
+      await startDemo(page, 'teacher');
+      await expect(page.locator('.main-nav .nav-item')).toHaveCount(8);
+      const labels = await page.$$eval('.main-nav .nav-item', items =>
+        items.map(item => {
+          const range = document.createRange();
+          range.selectNodeContents(item.querySelector('.nav-text'));
+          const rects = [...range.getClientRects()],
+            box = item.getBoundingClientRect();
+          return {
+            text: item.textContent.trim(),
+            left: Math.min(...rects.map(rect => rect.left)),
+            right: Math.max(...rects.map(rect => rect.right)),
+            itemLeft: box.left,
+            itemRight: box.right,
+          };
+        }),
+      );
+      for (const label of labels) {
+        expect(label.left, label.text).toBeGreaterThanOrEqual(label.itemLeft - 0.5);
+        expect(label.right, label.text).toBeLessThanOrEqual(label.itemRight + 0.5);
+      }
+      for (let index = 1; index < labels.length; index++)
+        expect(
+          labels[index].left - labels[index - 1].right,
+          labels[index - 1].text + ' / ' + labels[index].text,
+        ).toBeGreaterThanOrEqual(5);
+      await expectNoOverflow(page);
+      safety.assertSafe();
+    },
+  );
+
+// Tab walks through the date field's year, month and day and then its calendar button. On that
+// button the field used to lose its ring, leaving a thin line round the icon only.
+test('a date field keeps its focus ring on every keyboard stop inside it', async ({ page }) => {
+  const safety = await guardLocalPreview(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await startDemo(page, 'teacher');
+  await page.locator('#teacher-period').focus();
+  await page.keyboard.press('Tab');
+  await expect(page.locator('#teacher-date')).toBeFocused();
+  let stops = 0;
+  while ((await page.evaluate(() => document.activeElement.id)) === 'teacher-date' && stops < 6) {
+    const outline = await page
+      .locator('#teacher-date')
+      .evaluate(element => getComputedStyle(element).outlineStyle);
+    expect(outline, 'stop ' + stops).not.toBe('none');
+    stops++;
+    await page.keyboard.press('Tab');
+  }
+  expect(stops).toBeGreaterThanOrEqual(3);
+  safety.assertSafe();
+});

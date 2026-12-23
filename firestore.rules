@@ -97,12 +97,35 @@ service cloud.firestore {
   }
   function feedbackShape(d) {
    return d.keys().hasAll(['authorUid','studentUid','targetType','recordId','activityId','text','createdAt','updatedAt'])
-    && d.keys().hasOnly(['authorUid','studentUid','targetType','recordId','activityId','text','createdAt','updatedAt'])
+    && d.keys().hasOnly(['authorUid','studentUid','targetType','recordId','activityId','text','sticker','createdAt','updatedAt'])
     && d.authorUid is string && d.studentUid is string && d.targetType in ['shared','submission']
     && d.recordId is string && d.recordId.size() > 0 && d.recordId.size() <= 128
     && d.activityId is string && d.activityId.size() <= 128
-    && d.text is string && d.text.size() > 0 && d.text.size() <= 1000
+    && feedbackContent(d)
     && d.createdAt is timestamp && d.updatedAt is timestamp;
+  }
+  // Stage 7 add-on 1: a teacher comment is text, one sticker from the fixed set
+  // (src/feedback-notes.js FEEDBACK_STICKERS), or both. Text alone keeps the old 1..1000 rule.
+  function feedbackContent(d) {
+   return d.text is string && d.text.size() <= 1000
+    && (!('sticker' in d) || d.sticker in ['read','best','cheer','thanks','pat','idea','support','together','more','talk'])
+    && (d.text.size() > 0 || 'sticker' in d);
+  }
+  // A later comment under the first one (classes/{cid}/feedback/{fid}/notes/{nid}). It names only
+  // its author; the student and the copy come from the parent document. Never edited or deleted.
+  function feedbackNote(d) {
+   return d.keys().hasAll(['authorUid','text','createdAt'])
+    && d.keys().hasOnly(['authorUid','text','sticker','createdAt'])
+    && d.authorUid == request.auth.uid && feedbackContent(d) && d.createdAt == request.time;
+  }
+  // The same consent test as reading the first comment: the copy is still shared or actively
+  // submitted, and the reader is its current-epoch teacher or the student who wrote it.
+  function feedbackReadable(cid, d) {
+   return consent(cid, d) && (teacherConsent(cid, d) || (student() && request.auth.uid == d.studentUid));
+  }
+  function feedbackOpen(cid, fid) {
+   let d = get(/databases/$(database)/documents/classes/$(cid)/feedback/$(fid)).data;
+   return feedbackId(fid, d) && consent(cid, d) && teacherConsent(cid, d);
   }
   function consent(cid, d) {
    return (d.targetType == 'shared' && d.activityId == ''
@@ -246,6 +269,41 @@ service cloud.firestore {
    // endpoint. Browser clients cannot bypass that check with a direct delete.
    allow delete: if false;
   }
+  // Stage 7: "마음 돌아보기", the student's own note about one week or one month. Owner-only: no
+  // teacher, administrator, share, submission or automatic copy path reads it, and the copy rules
+  // (source(), autoFields) never see it. The document id names its period.
+  function reflectionShape(pid, d) {
+   return d.keys().hasAll(['authorUid','period','periodKey','text','createdAt','updatedAt'])
+    && d.keys().hasOnly(['authorUid','period','periodKey','text','createdAt','updatedAt'])
+    && d.authorUid is string && d.period in ['week','month'] && d.periodKey is string
+    && ((d.period == 'week' && d.periodKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'))
+     || (d.period == 'month' && d.periodKey.matches('^[0-9]{4}-(0[1-9]|1[0-2])$')))
+    && pid == d.period + '_' + d.periodKey
+    && d.text is string && d.text.size() > 0 && d.text.size() <= 1000
+    && d.createdAt is timestamp && d.updatedAt is timestamp;
+  }
+  match /studentReflections/{uid}/periods/{pid} {
+   allow get, list: if student() && request.auth.uid == uid;
+   allow create: if student() && request.auth.uid == uid && canSaveRecord(false)
+    && reflectionShape(pid, request.resource.data) && request.resource.data.authorUid == uid
+    && request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time;
+   allow update: if student() && request.auth.uid == uid && canSaveRecord(false)
+    && reflectionShape(pid, request.resource.data)
+    && resource.data.authorUid == uid && request.resource.data.authorUid == uid
+    && request.resource.data.createdAt == resource.data.createdAt && request.resource.data.updatedAt == request.time;
+   // A private note is never copied, so its owner may remove it directly, even after withdrawal.
+   allow delete: if student() && request.auth.uid == uid && resource.data.authorUid == uid;
+  }
+  // 담임 소통 (docs/HOMEROOM_COMMENTS_PRIVACY_TEXT_20261220.md): comments the homeroom teacher
+  // wrote on a record the staff-access server let them read. Only that server writes them, after
+  // its role, membership and paper consent checks. The student reads their own; no teacher,
+  // administrator or other student reads them here. A hidden comment keeps no text or sticker.
+  match /homeroomComments/{uid}/items/{commentId} {
+   allow get, list: if student() && request.auth.uid == uid;
+   allow create, update, delete: if false;
+  }
+  // The text and sticker of a hidden comment (user decision C1), kept for the server only.
+  match /hiddenComments/{id} { allow read, write: if false; }
   match /classes/{cid} {
    allow get: if cm(cid) || retainedStudent(cid) || admin(); allow list: if admin(); allow write: if false;
    match /members/{uid} {
@@ -300,10 +358,14 @@ service cloud.firestore {
     allow create: if tm(cid) && feedbackShape(request.resource.data) && request.resource.data.authorUid == request.auth.uid
      && feedbackId(fid, request.resource.data) && consent(cid, request.resource.data) && teacherConsent(cid, request.resource.data)
      && request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time;
-    allow update: if tm(cid) && resource.data.authorUid == request.auth.uid && feedbackShape(request.resource.data)
-     && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text','updatedAt'])
-     && request.resource.data.updatedAt == request.time && consent(cid, resource.data) && teacherConsent(cid, resource.data);
-    allow delete: if false;
+    // Stage 7 add-on 1: a sent comment is final. A new comment is a note below.
+    allow update, delete: if false;
+    match /notes/{nid} {
+     allow get, list: if feedbackReadable(cid, get(/databases/$(database)/documents/classes/$(cid)/feedback/$(fid)).data);
+     allow create: if tm(cid) && nid.matches('^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
+      && feedbackNote(request.resource.data) && feedbackOpen(cid, fid);
+     allow update, delete: if false;
+    }
    }
   }
   // Learning authoring, originals, evidence, plans and review never become

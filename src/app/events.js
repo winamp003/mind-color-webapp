@@ -7,6 +7,7 @@ import { appState, photoPreviews, feedbackDrafts } from './state.js';
 import { newDraft } from '../domain.js';
 import { isStudentActivity } from '../student-activities.js';
 import { searchActivityResearch } from '../activity-research.js';
+import { stickerDraftKey } from '../feedback-notes.js';
 import { submitLogin, submitGoogleLogin, connectGoogleAccount, endSession } from './session.js';
 import {
   invalidateDraftChatContext,
@@ -41,6 +42,11 @@ import {
   classRequests,
   research,
   studentStart,
+  studentHistory,
+  staffAdmin,
+  staffAccess,
+  helpRequests,
+  excellence,
   accountManagementAvailable,
 } from './controllers.js';
 import { handleAdminClick, handleAdminChange, openAdminTask } from './events-admin.js';
@@ -74,6 +80,18 @@ export function bindAppEvents() {
         event.stopImmediatePropagation();
         requestActivityLeave(link.getAttribute('href'));
       }
+      // Stage 7: leaving 마음 달력 with an unsaved 마음 돌아보기 asks first, and a record opened from
+      // the calendar is remembered so its "뒤로" returns to the same period and day.
+      if (
+        link &&
+        !event.defaultPrevented &&
+        !appState.mutationBusy &&
+        appState.session.role === 'student' &&
+        studentHistory.followLink(link)
+      ) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
     },
     true,
   );
@@ -85,11 +103,12 @@ export function bindAppEvents() {
         appState.activityLeaveTarget = '';
         render();
       }
+      studentHistory.dismiss(event);
     },
     true,
   );
   window.addEventListener('beforeunload', event => {
-    if (hasActivityChanges() || hasPendingExpressionDrafts()) {
+    if (hasActivityChanges() || hasPendingExpressionDrafts() || studentHistory.hasUnsaved()) {
       event.preventDefault();
       event.returnValue = '';
     }
@@ -132,6 +151,37 @@ export function bindAppEvents() {
         const { requestAction, id, kind } = requestButton.dataset;
         await classRequests.act(requestAction, id, kind);
       }
+      return;
+    }
+    // Administrator staff pages and teacher duty pages (docs/ROLES_AND_FIRST_LOGIN_20261220.md).
+    const staffButton = event.target.closest('[data-staff-action]');
+    if (staffButton) {
+      if (
+        appState.session.role === 'admin' &&
+        !appState.adminDirectoryDenied &&
+        !appState.mutationBusy
+      )
+        await staffAdmin.click(staffButton);
+      return;
+    }
+    const dutyButton = event.target.closest('[data-duty-action]');
+    if (dutyButton) {
+      if (appState.session.role === 'teacher' && !appState.mutationBusy)
+        staffAccess.click(dutyButton);
+      return;
+    }
+    // 우수작 선정 (src/excellence.js): the temporary administrator page, the admin's result list.
+    const excellenceButton = event.target.closest('[data-excellence-action]');
+    if (excellenceButton) {
+      if (['teacher', 'admin'].includes(appState.session.role) && !appState.mutationBusy)
+        excellence.click(excellenceButton);
+      return;
+    }
+    // Stage 8 help requests: the student page and the teacher list (src/help-requests.js).
+    const helpButton = event.target.closest('[data-help-action]');
+    if (helpButton) {
+      if (['student', 'teacher'].includes(appState.session.role) && !appState.mutationBusy)
+        await helpRequests.click(helpButton);
       return;
     }
     const decision = event.target.closest('[data-consent-action]')?.dataset.consentAction;
@@ -210,6 +260,13 @@ export function bindAppEvents() {
   });
   app.addEventListener('input', event => {
     if (classRequests.input(event) || worksheets.input(event)) return;
+    if (helpRequests.input(event)) return;
+    if (appState.session.role === 'admin' && staffAdmin.input(event)) return;
+    if (appState.session.role === 'teacher' && excellence.input(event)) return;
+    // 우리 반 기록: the homeroom comment keeps its draft without a redraw (src/staff-access.js).
+    if (appState.session.role === 'teacher' && staffAccess.input(event)) return;
+    // Stage 7: the "마음 돌아보기" note keeps its draft without a redraw (Korean input stays whole).
+    if (studentHistory.input(event)) return;
     const target = event.target;
     // The three search fields re-render the page. While a Korean syllable is still being
     // composed that would break it, so they wait for the compositionend listener below.
@@ -257,11 +314,21 @@ export function bindAppEvents() {
       appState.recordQuery = target.value;
       if (!event.isComposing) renderPreservingFocus();
     }
-    if (target.id === 'teacher-feedback')
+    if (target.id === 'teacher-feedback') {
+      // A class snapshot that arrives mid-syllable waits for compositionend (render.js).
+      target.dataset.composing = String(event.isComposing === true);
       feedbackDrafts.set(target.closest('form').dataset.id, target.value);
+    }
+    if (target.hasAttribute('data-feedback-sticker') && target.checked)
+      feedbackDrafts.set(stickerDraftKey(target.closest('form').dataset.id), target.value);
   });
   app.addEventListener('compositionend', event => {
     if (classRequests.input(event)) return;
+    if (helpRequests.input(event)) return;
+    if (appState.session.role === 'admin' && staffAdmin.input(event)) return;
+    if (appState.session.role === 'teacher' && excellence.input(event)) return;
+    if (appState.session.role === 'teacher' && staffAccess.input(event)) return;
+    if (studentHistory.input(event)) return;
     const target = event.target;
     if (appState.session.role === 'admin' && target.id === 'admin-directory-search') {
       adminDirectory.setQuery(target.value);
@@ -276,9 +343,21 @@ export function bindAppEvents() {
       appState.recordQuery = target.value;
       renderPreservingFocus();
     }
+    if (target.id === 'teacher-feedback') {
+      delete target.dataset.composing;
+      feedbackDrafts.set(target.closest('form').dataset.id, target.value);
+      if (target.dataset.renderDeferred === 'true') {
+        delete target.dataset.renderDeferred;
+        renderPreservingFocus();
+      }
+    }
   });
   app.addEventListener('change', async event => {
     if (classRequests.change(event) || (await worksheets.change(event))) return;
+    if (appState.session.role === 'admin' && staffAdmin.change(event.target)) return;
+    if (appState.session.role === 'teacher' && staffAccess.change(event.target)) return;
+    if (appState.session.role === 'teacher' && excellence.change(event.target)) return;
+    if (helpRequests.change(event)) return;
     const target = event.target;
     if (appState.session.role === 'admin' && (await handleAdminChange(target)) !== CONTINUE) return;
     if (handleStudentChange(target) !== CONTINUE) return;
@@ -304,6 +383,12 @@ export function bindAppEvents() {
       if (hasPendingExpressionDrafts()) {
         target.value = appState.repository.classId;
         toast('작성 중인 활동이 있어요. 홈에서 이어 써서 저장하거나 정리한 뒤 학급을 바꿔 주세요.');
+        return;
+      }
+      // Stage 7: a class change starts a new session store, which would drop the unsaved note.
+      if (studentHistory.hasUnsaved()) {
+        target.value = appState.repository.classId;
+        toast('쓰고 있는 마음 돌아보기가 있어요. 저장하거나 정리한 뒤 학급을 바꿔 주세요.');
         return;
       }
       clearExpressionSession();
@@ -377,6 +462,14 @@ export function bindAppEvents() {
   });
   app.addEventListener('submit', async event => {
     const form = event.target;
+    // Every form of the app is handled here or by a controller, none submits natively: stop the
+    // native submission first, before any await (a form sent by requestSubmit() from a script,
+    // such as the chat Enter key or the leave dialog's save, would navigate otherwise). A
+    // <form method="dialog"> still closes its dialog.
+    if (form.method !== 'dialog') event.preventDefault();
+    // 우리 반 기록: a homeroom comment goes to the staff-access server (src/staff-access.js).
+    // Synchronous check, so every other form still calls preventDefault in time.
+    if (appState.session.role === 'teacher' && staffAccess.submit(event)) return;
     if (form.id === 'account-change-preview-form') {
       event.preventDefault();
       if (
@@ -460,6 +553,12 @@ export function bindAppEvents() {
       });
       return;
     }
+    // Synchronous check first (see student-history-controller.js), then wait for its save.
+    const historySubmit = studentHistory.submit(event);
+    if (historySubmit) {
+      await historySubmit;
+      return;
+    }
     if (form.id === 'chat-form') {
       event.preventDefault();
       await sendChatMessage();
@@ -519,6 +618,13 @@ export function bindAppEvents() {
       const target = location.hash;
       history.replaceState(null, '', appState.activityLastHash);
       appState.activityLeaveTarget = target;
+      render();
+      return;
+    }
+    // Stage 7: the back button or a typed address leaving 마음 달력 with an unsaved 마음 돌아보기.
+    const calendar = appState.activityGuardBypass ? '' : studentHistory.holdHash(location.hash);
+    if (calendar) {
+      history.replaceState(null, '', calendar);
       render();
       return;
     }

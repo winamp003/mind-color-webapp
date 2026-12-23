@@ -1,7 +1,20 @@
 import { escapeHtml as esc, formatDate } from '../ui.js';
 import { recordLabel } from '../domain.js';
 import { dateKey } from '../data.js';
-import { buildTeacherDashboard, isDateInTeacherPeriod } from '../teacher-dashboard.js';
+import {
+  buildTeacherDashboard,
+  expressionFlow,
+  isDateInTeacherPeriod,
+} from '../teacher-dashboard.js';
+import {
+  renderColorStrip,
+  renderCountList,
+  renderDayCalendar,
+  renderExpressionFlow,
+} from './expression-charts.js';
+import { renderSavedMindSummary } from './mind-summary.js';
+import { renderTeacherComments } from './feedback-notes.js';
+import { formatFeedbackTime } from '../feedback-notes.js';
 
 export function renderTeacherPeriodControls({ period = 'week', anchor = dateKey() } = {}) {
   return (
@@ -89,7 +102,8 @@ function distributions(model) {
     `<p class="record-meta">실제 색과 학생이 적은 이름·의미만 표시합니다.</p>` +
     `${
       colorTotal
-        ? `<ul class="teacher-distribution-list">` +
+        ? renderColorStrip(model.colorDistribution) +
+          `<ul class="teacher-distribution-list">` +
           `${model.colorDistribution
             .map(
               item =>
@@ -114,6 +128,15 @@ function trend(model) {
       delta === 0 ? '변화 없음' : `${delta > 0 ? '+' : ''}${delta}개`
     }` +
     `</p><p class="record-meta">기록 수의 변화는 감정 상태나 위험 점수가 아닙니다.</p>` +
+    renderDayCalendar({
+      period: model.period,
+      days: model.daily,
+      label: '날짜별 동의한 기록 수',
+    }) +
+    // A month is read on the calendar first; its 28-31 rows open on request. Day and week stay open.
+    (model.period === 'month'
+      ? `<details class="teacher-trend-details"><summary>날짜별 표로 자세히 보기</summary>`
+      : '') +
     `<div class="table-wrap"><table class="data-table teacher-trend-table">` +
     `<caption class="sr-only">현재 조회 기간 날짜별 동의한 기록과 직접 표현</caption><thead><tr>` +
     `<th scope="col">날짜</th><th scope="col">기록</th><th scope="col">학생</th>` +
@@ -140,7 +163,9 @@ function trend(model) {
           `</td></tr>`,
       )
       .join('')}` +
-    `</tbody></table></div></section>`
+    `</tbody></table></div>` +
+    (model.period === 'month' ? '</details>' : '') +
+    `</section>`
   );
 }
 function studentList(model) {
@@ -217,10 +242,15 @@ function copyArticle(copy, selectedId) {
           `</section>`
         : '<p class="record-meta">이 공유 사본에는 사진 설명이 없습니다. 학생의 사진 원본을 조회하지 않습니다.</p>'
     }` +
-    `<section class="teacher-existing-feedback"><h4>저장된 교사 피드백</h4><p>` +
-    `${copy.feedback ? esc(copy.feedback) : '아직 저장된 피드백이 없습니다.'}</p></section>` +
+    renderSavedMindSummary(copy, { audience: 'teacher' }) +
+    `<section class="teacher-existing-feedback"><h4>학생과 소통</h4><p>` +
+    `${
+      copy.feedbackThread.length
+        ? `피드백 ${copy.feedbackThread.length}개 · 마지막 ${esc(formatFeedbackTime(copy.feedbackThread[copy.feedbackThread.length - 1].at))}`
+        : '아직 남긴 피드백이 없습니다.'
+    }</p></section>` +
     `<button type="button" class="button secondary small" data-action="select-record" data-id="${esc(copy.id)}" aria-pressed="${selected}">` +
-    `${selected ? '선택한 피드백 대상' : '이 사본의 피드백 확인'}</button>` +
+    `${selected ? '선택한 피드백 대상' : '이 사본에 피드백 남기기'}</button>` +
     `${
       copy.sourceType === 'submission'
         ? '<p class="record-meta">제출 당시의 내용입니다. 공유 사본의 이후 수정과 별도로 보존합니다.</p>'
@@ -278,6 +308,24 @@ function studentSupport(model, studentId, { alerts = null, demo = false } = {}) 
     `</section>`
   );
 }
+// Stage 7: one student's consented expressions in date order, and the words they used this period
+// next to the previous period. Read-only automatic copies appear in the flow like in the list
+// below, but only copies counted in statistics enter the counts.
+function studentFlow(student, copies) {
+  return (
+    `<section class="panel teacher-student-flow" aria-labelledby="teacher-student-flow-title">` +
+    `<h2 id="teacher-student-flow-title">기간 안 표현의 흐름</h2>` +
+    `<p class="record-meta">학생이 공유·제출한 기록만 날짜순으로 보여요. 같은 기록의 공유·제출은 한 번만 나와요.</p>` +
+    renderExpressionFlow(expressionFlow(copies), '이 기간에 공유·제출된 기록이 없어요.') +
+    `<div class="teacher-flow-compare"><section><h3>이번 기간에 쓴 감정 표현</h3>` +
+    renderCountList(student.emotionCounts || [], '공유된 감정 표현이 없어요.') +
+    `</section><section><h3>이전 같은 기간</h3>` +
+    renderCountList(student.previousEmotionCounts || [], '공유된 감정 표현이 없어요.') +
+    `</section></div>` +
+    `<p class="record-meta">횟수는 학생이 직접 고른 낱말을 기록마다 센 것이에요. 감정 상태, 점수, 순위가 아니에요.</p>` +
+    `</section>`
+  );
+}
 function detail(model, studentId, selectedId, supportOptions) {
   const student = model.students.find(item => item.id === studentId);
   if (!student)
@@ -304,6 +352,7 @@ function detail(model, studentId, selectedId, supportOptions) {
     `</div>` +
     `<button type="button" class="button secondary" data-action="teacher-dashboard-home">학급 현황으로</button>` +
     `</div><p class="principle-note">${model.privacyNote}</p>` +
+    studentFlow(student, copies) +
     `${studentSupport(model, student.id, supportOptions)}` +
     `<div class="teacher-copy-list">` +
     `${
@@ -317,13 +366,7 @@ function detail(model, studentId, selectedId, supportOptions) {
         ? `<section class="panel teacher-detail-feedback"><h2>선택한 사본에 피드백</h2>` +
           `<p class="record-meta">` +
           `${esc(recordLabel(selected))} · ${selected.sourceType === 'submission' ? '제출 사본' : '공유 사본'}` +
-          `</p><form id="feedback-form" data-id="${esc(selected.id)}">` +
-          `<label class="field" for="teacher-feedback"><span>학생에게 전할 피드백</span>` +
-          `<textarea id="teacher-feedback" name="feedback" maxlength="1000" rows="5" required ${selected.feedbackEditable ? '' : 'disabled'}>` +
-          `${esc(selected.feedbackDraft ?? selected.feedback)}</textarea></label>` +
-          `<p class="record-meta">현재 저장된 피드백만 위 이력에 표시합니다. 다른 교사의 피드백은 수정할 수 없습니다.</p>` +
-          `<button class="button primary" type="submit" ${selected.feedbackEditable ? '' : 'disabled'}>` +
-          `${selected.feedback ? '피드백 수정하기' : '피드백 전하기'}</button></form></section>`
+          `</p>${renderTeacherComments(selected)}</section>`
         : ''
     }` +
     `</section>`

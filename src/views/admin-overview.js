@@ -2,11 +2,20 @@ import { escapeHtml as esc, icon } from '../ui.js';
 
 // Administrator menu. Each page keeps the existing sections and controls; only where they appear changes.
 // Change histories stay on their own pages (사용자 → 계정 변경 이력, 학급 → 학급 변경 이력).
-export function adminNav({ classes = true, research = true } = {}) {
+// staff: teacher duties, the paper consent registry and 관리 이력 (docs/ROLES_AND_FIRST_LOGIN_20261220.md),
+// shown only where the staff-duty feature is on.
+export function adminNav({ classes = true, research = true, staff = false } = {}) {
   return [
     ['admin', 'home', '오늘 할 일'],
     ['users', 'users', '사용자'],
     ...(classes ? [['classes', 'book', '학급']] : []),
+    ...(staff
+      ? [
+          ['staff', 'clipboard', '교사 업무'],
+          ['consents', 'lock', '동의서'],
+          ['history', 'refresh', '관리 이력'],
+        ]
+      : []),
     ...(research ? [['research', 'search', '연구 자료']] : []),
   ];
 }

@@ -1,4 +1,4 @@
-import { newDraft, validateDraft } from './domain.js';
+import { newDraft, validateDraft, hasPersistentContent } from './domain.js';
 import { dateKey } from './data.js';
 import { escapeHtml as esc } from './ui.js';
 
@@ -57,6 +57,10 @@ export function activityHasContent(draft, activity) {
   return false;
 }
 
+export const SAVED_RECORD_NEEDS_CONTENT =
+  '저장한 기록에는 색, 감정, 글 중 하나를 남겨 주세요. 사진은 이 탭에만 보관돼요. ' +
+  '기록을 지우고 싶다면 나의 기록에서 삭제할 수 있어요.';
+
 export function validateActivity(draft, activity) {
   if (
     !ACTIVITY_PAGES.includes(activity) ||
@@ -67,6 +71,10 @@ export function validateActivity(draft, activity) {
   // fields. A new record must contain this activity's own expression.
   if (!draft?.id && !activityHasContent(draft, activity))
     return `${labels[activity]}에 남길 내용을 선택하거나 작성해 주세요.`;
+  // A saved record keeps one saveable expression: a photo stays only in this tab, so emptying the
+  // rest cannot be stored. Without this the save path stopped with no message (2026-12-19).
+  if (draft?.id && !draft.temporary && activity !== 'photo' && !hasPersistentContent(draft))
+    return SAVED_RECORD_NEEDS_CONTENT;
   return validateDraft(draft);
 }
 

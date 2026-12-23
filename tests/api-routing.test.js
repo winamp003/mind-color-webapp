@@ -15,6 +15,10 @@ test('API routes use fixed same-origin paths on both hosts including administrat
     'account-management',
     'class-management',
     'class-requests',
+    'staff-admin',
+    'staff-access',
+    'help-requests',
+    'excellence',
     'learning-worksheets',
   ]) {
     assert.equal(apiEndpoint(action, 'netlify'), '/.netlify/functions/' + action);

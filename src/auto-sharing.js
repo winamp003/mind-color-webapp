@@ -1,5 +1,7 @@
 // Automatic sharing has a separate, explicit grant. A teacher toggle alone is never enough.
-// Phase 6 may introduce a student-confirmed summary. Version 1 cannot store or publish one.
+// The summary a student confirms (mindSummary, stage 6) is saved in the private record and travels
+// only inside an individually shared or submitted copy. An automatic copy never carries it
+// (firestore.rules autoFields); FUTURE_SUMMARY is the fixed marker of that rule.
 export const AUTO_SHARE_FIELDS = Object.freeze({
   color: '마음색',
   emotions: '감정',

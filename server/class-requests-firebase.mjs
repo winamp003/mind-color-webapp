@@ -5,6 +5,8 @@ import { firebaseApprovalDependencies } from './user-approval-firebase.mjs';
 import { firebaseClassManagementDependencies } from './class-management-firebase.mjs';
 import { classFail } from './class-management-core.mjs';
 import { currentRole, ownerKey } from './class-requests-core.mjs';
+import { readClasses, readMap } from './staff-firebase.mjs';
+import { MAX_SUBJECTS } from '../src/school-roster.js';
 
 function publicClass(doc) {
   const { name, year, grade, section } = doc.data();
@@ -178,5 +180,90 @@ export function firebaseClassRequestDependencies() {
     });
     return nextOperation;
   }
-  return { authorize, context, rows, find, submit, transition, classes, approval };
+  // Docs/ROLES_AND_FIRST_LOGIN_20261220.md: roster names, subject duties and the approval history
+  // written after a confirmed role grant. All server-only collections.
+  const db = () => classes.services().db;
+  async function saveRoster(uid, role, profile, identity) {
+    await db()
+      .collection('schoolRoster')
+      .doc(uid)
+      .set({
+        uid,
+        role,
+        name: profile.name,
+        ...(role === 'student'
+          ? {
+              entryYear: profile.entryYear,
+              studentNumber: profile.studentNumber,
+              grade: profile.grade,
+              section: profile.section,
+              number: profile.number,
+            }
+          : {}),
+        source: 'approval',
+        updatedAt: Date.now(),
+        updatedBy: identity.uid,
+      });
+  }
+  async function addSubject(uid, subject, identity) {
+    const store = db(),
+      ref = store.collection('staffAssignments').doc(uid);
+    await store.runTransaction(async tx => {
+      await verifyAccountAccess(store, identity, tx);
+      const current = (await tx.get(ref)).data() || {};
+      const subjects = (Array.isArray(current.subjects) ? current.subjects : []).filter(
+        item => item.subject !== subject.subject,
+      );
+      if (subjects.length >= MAX_SUBJECTS) classFail(409, 'SUBJECT_LIMIT');
+      subjects.push({ subject: subject.subject, classIds: [...subject.classIds].sort() });
+      subjects.sort((a, b) => a.subject.localeCompare(b.subject, 'ko'));
+      tx.set(ref, {
+        uid,
+        subjects,
+        subjectClassIds: [...new Set(subjects.flatMap(item => item.classIds))].sort(),
+        counselor: current.counselor === true,
+        tempAdmin: current.tempAdmin || null,
+        version: (Number.isSafeInteger(current.version) ? current.version : 0) + 1,
+        updatedAt: Date.now(),
+        updatedBy: identity.uid,
+      });
+      const log = store.collection('staffChanges').doc();
+      tx.create(log, {
+        id: log.id,
+        type: 'duty',
+        actorUid: identity.uid,
+        targetUid: uid,
+        summary: { kind: 'subjects', source: 'approval', subject: subject.subject },
+        at: Date.now(),
+      });
+    });
+  }
+  async function afterApproval(row, followUps, identity) {
+    const store = db();
+    if (followUps) await requests().doc(row.id).update({ followUps });
+    const log = store.collection('staffChanges').doc();
+    await log.create({
+      id: log.id,
+      type: 'approval',
+      actorUid: identity.uid,
+      targetUid: row.uid,
+      summary: { kind: row.kind, followUps: followUps || null },
+      at: Date.now(),
+    });
+  }
+  return {
+    authorize,
+    context,
+    rows,
+    find,
+    submit,
+    transition,
+    classes,
+    approval,
+    classList: () => readClasses(db()),
+    paperStatus: uids => readMap(db(), 'paperConsents', uids),
+    saveRoster,
+    addSubject,
+    afterApproval,
+  };
 }

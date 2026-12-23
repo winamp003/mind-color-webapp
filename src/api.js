@@ -11,6 +11,10 @@ const actions = new Set([
   'account-management',
   'class-management',
   'class-requests',
+  'staff-admin',
+  'staff-access',
+  'help-requests',
+  'excellence',
   'learning-worksheets',
 ]);
 const providers = new Set(['netlify', 'vercel']);

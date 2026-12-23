@@ -20,6 +20,14 @@ import {
   enableNetwork,
 } from 'firebase/firestore';
 import { encodeRecordContent, decodeRecordContent, compareRecordsNewestFirst } from '../domain.js';
+import {
+  feedbackRecordKey,
+  feedbackThread,
+  homeroomCommentsByRecord,
+  mergeFeedbackThreads,
+  normalizeFeedbackInput,
+} from '../feedback-notes.js';
+import { createFirestoreReflections } from './reflections.js';
 const blankAssignment = () => ({
   id: '',
   title: '등록된 수행평가가 없어요',
@@ -42,6 +50,8 @@ export function createFirebaseRepository({
   onChange = () => {},
   onError = () => {},
   onClassReady = () => {},
+  // Staff duties on: the student also reads homeroom comments on their own records.
+  homeroomComments = false,
 }) {
   if (!db || !uid || !['student', 'teacher', 'admin'].includes(role))
     throw Error('인증된 사용자 정보가 필요합니다.');
@@ -58,12 +68,18 @@ export function createFirebaseRepository({
     shared = new Map(),
     submissions = new Map(),
     activities = new Map(),
-    feedbacks = new Map();
+    feedbacks = new Map(),
+    // Stage 7 add-on 1: later comments under each feedback document (target id → notes).
+    feedbackNotes = new Map(),
+    // Homeroom comments on the student's own records, by record id (not class-scoped).
+    homeroomNotes = new Map();
   let selectedEpoch = 0,
     classOperational = true,
     enrollmentStarted = false;
   let automatic = new Map(),
     memberSince = null;
+  // Stage 7: the student's own "마음 돌아보기" notes; owner-only and never copied (firestore.rules).
+  const reflections = role === 'student' ? createFirestoreReflections({ db, uid }) : null;
   const feed = createTeacherAutoFeed({
     getToken,
     onChange: () => {
@@ -113,7 +129,8 @@ export function createFirebaseRepository({
     selectedEpoch > 0 ? query(reference, where('teacherEpoch', '==', selectedEpoch)) : reference;
   const rootUnsubs = new Set(),
     classUnsubs = new Set(),
-    feedbackUnsubs = new Map();
+    feedbackUnsubs = new Map(),
+    noteUnsubs = new Map();
   const sharedTarget = record => ({
     id: `shared_${record.recordId}`,
     targetType: 'shared',
@@ -159,10 +176,43 @@ export function createFirebaseRepository({
     for (const unsubscribe of group) unsubscribe();
     group.clear();
   }
+  function stopNotes(targetId) {
+    noteUnsubs.get(targetId)?.unsubscribe();
+    noteUnsubs.delete(targetId);
+    feedbackNotes.delete(targetId);
+  }
   function stopFeedback() {
     for (const unsubscribe of feedbackUnsubs.values()) unsubscribe();
     feedbackUnsubs.clear();
     feedbacks.clear();
+    for (const targetId of [...noteUnsubs.keys()]) stopNotes(targetId);
+    feedbackNotes.clear();
+  }
+  // Later comments live under the feedback document that exists for the target. They are
+  // watched only while that document is visible, so a withdrawn copy hides them at once.
+  function watchNotes(target, headerId, version) {
+    if (noteUnsubs.get(target.id)?.headerId === headerId) return;
+    stopNotes(target.id);
+    if (!headerId || stopped || version !== classVersion) return;
+    const unsubscribe = onSnapshot(
+      collection(db, 'classes', selectedClass, 'feedback', headerId, 'notes'),
+      { includeMetadataChanges: true },
+      snapshot => {
+        if (stopped || version !== classVersion || snapshot.metadata.fromCache) return;
+        feedbackNotes.set(
+          target.id,
+          snapshot.docs.map(item => ({ ...item.data({ serverTimestamps: 'none' }), id: item.id })),
+        );
+        notify();
+      },
+      error => {
+        if (stopped || version !== classVersion) return;
+        feedbackNotes.delete(target.id);
+        notify();
+        if (error.code !== 'permission-denied') report(error);
+      },
+    );
+    noteUnsubs.set(target.id, { headerId, unsubscribe });
   }
   // Releases the class load that is waiting for its first snapshots. Its listeners are about to be
   // stopped and ignore anything for an older version, so without this the wait never ended: a
@@ -232,6 +282,7 @@ export function createFirebaseRepository({
         unsubscribe();
         feedbackUnsubs.delete(id);
         feedbacks.delete(id);
+        stopNotes(id);
       }
     }
     const version = classVersion;
@@ -240,9 +291,16 @@ export function createFirebaseRepository({
       const variants = new Map();
       const apply = () => {
         if (stopped || version !== classVersion) return;
-        const value = variants.get(target.id) || variants.get(target.legacyId);
-        if (value) feedbacks.set(target.id, value);
+        const headerId = variants.has(target.id)
+          ? target.id
+          : variants.has(target.legacyId)
+            ? target.legacyId
+            : '';
+        const value = variants.get(headerId);
+        // The document id goes along so the author's own comments can be hidden (decision C1).
+        if (value) feedbacks.set(target.id, { ...value, id: headerId });
         else feedbacks.delete(target.id);
+        watchNotes(target, headerId, version);
         notify();
       };
       const unsubscribers = [target.id, target.legacyId].filter(Boolean).map(id =>
@@ -270,7 +328,38 @@ export function createFirebaseRepository({
     syncFeedback();
     notify();
   }
-  function studentView(record) {
+  // Stage 7 add-on 1: comments belong to the student's record (feedbackRecordKey), not to one
+  // copy. Each consented copy (shared, active submission) is the place a comment is stored and
+  // its consent check; one record's copies show one conversation.
+  function threadParts() {
+    const parts = new Map();
+    const add = (record, source, target) => {
+      const key = feedbackRecordKey(selectedClass, record.authorUid, record.recordId);
+      if (!parts.has(key)) parts.set(key, []);
+      parts.get(key).push({ source, target });
+    };
+    for (const record of shared.values()) add(record, 'shared', sharedTarget(record));
+    for (const record of submissions.values())
+      if (record.active) add(record, 'submission', submissionTarget(record));
+    return parts;
+  }
+  function mergedThread(parts = [], viewerUid = '', recordComments = []) {
+    return mergeFeedbackThreads(
+      parts
+        .map(({ source, target }) => ({
+          source,
+          entries: feedbackThread({
+            header: feedbacks.get(target.id),
+            notes: feedbackNotes.get(target.id),
+            uid: viewerUid,
+            headerId: viewerUid ? feedbacks.get(target.id)?.id || '' : '',
+          }),
+        }))
+        // Homeroom comments on the private record itself (staff-access server), once each.
+        .concat(recordComments.length ? [{ source: 'record', entries: recordComments }] : []),
+    );
+  }
+  function studentView(record, parts = threadParts()) {
     const copies = [...submissions.values()].filter(
       item => item.recordId === record.id && item.active,
     );
@@ -284,6 +373,12 @@ export function createFirebaseRepository({
       const feedback = feedbacks.get(submissionTarget(copy).id);
       if (feedback?.text) messages.push(`[수행평가] ${feedback.text}`);
     }
+    // Every comment of the shared copy and of each active submission copy, oldest first.
+    const thread = mergedThread(
+      parts.get(feedbackRecordKey(selectedClass, uid, record.id)),
+      '',
+      homeroomNotes.get(record.id) || [],
+    );
     const currentShare = Boolean(share) && (share.teacherEpoch || 0) === selectedEpoch;
     const currentSubmission = copies.some(copy => (copy.teacherEpoch || 0) === selectedEpoch);
     return {
@@ -299,16 +394,22 @@ export function createFirebaseRepository({
       needsTeacherConsent:
         (Boolean(share) || copies.length > 0) && !currentShare && !currentSubmission,
       feedback: messages.join('\n\n'),
+      feedbackThread: thread,
       submissionSnapshots: copies.map(decodeRecordContent),
     };
   }
   function studentViews() {
     // Same-day records come newest first, so the home cards open the record the student just saved.
-    return [...originals.values()].map(studentView).sort(compareRecordsNewestFirst);
+    const parts = threadParts();
+    return [...originals.values()]
+      .map(record => studentView(record, parts))
+      .sort(compareRecordsNewestFirst);
   }
   function teacherViews() {
     if (globalThis.navigator?.onLine === false) return [];
+    const parts = threadParts();
     const make = (record, type) => {
+      const recordKey = feedbackRecordKey(selectedClass, record.authorUid, record.recordId);
       const target = type === 'shared' ? sharedTarget(record) : submissionTarget(record);
       const feedback = feedbacks.get(target.id);
       return {
@@ -327,7 +428,10 @@ export function createFirebaseRepository({
         submitted: type === 'submission',
         feedback: feedback?.text || '',
         feedbackAuthorUid: feedback?.authorUid || '',
-        feedbackEditable: !feedback || feedback.authorUid === uid,
+        feedbackRecordKey: recordKey,
+        feedbackThread: mergedThread(parts.get(recordKey), uid),
+        // Comments are never edited; any current teacher of the class may add one.
+        feedbackEditable: true,
       };
     };
     return [...shared.values()]
@@ -646,9 +750,20 @@ export function createFirebaseRepository({
           if (stopped || version !== classVersion) return;
           if (result.data) feedbacks.set(target.id, result.data);
           else feedbacks.delete(target.id);
+          if (!result.data) {
+            feedbackNotes.delete(target.id);
+            return;
+          }
+          const notes = await getDocsFromServer(collection(result.ref, 'notes'));
+          if (stopped || version !== classVersion) return;
+          feedbackNotes.set(
+            target.id,
+            notes.docs.map(item => ({ ...item.data(), id: item.id })),
+          );
         } catch (error) {
           if (stopped || version !== classVersion) return;
           feedbacks.delete(target.id);
+          feedbackNotes.delete(target.id);
           if (error.code !== 'permission-denied') report(error);
         }
       }),
@@ -811,11 +926,13 @@ export function createFirebaseRepository({
     if (version === classVersion) await refresh();
     return { record: studentView(originals.get(recordId) || original), persisted: true };
   }
-  async function feedback(viewId, text) {
+  // Stage 7 add-on 1: a comment is text, one sticker from the fixed set, or both. The first one
+  // creates the feedback document; later ones are new notes under it. Nothing is ever edited.
+  async function feedback(viewId, text, sticker = '') {
     if (stopped || role !== 'teacher' || !selectedClass)
       throw Error('승인된 학급의 교사만 피드백을 작성할 수 있습니다.');
-    const value = typeof text === 'string' ? text.trim() : '';
-    if (!value || value.length > 1000) throw Error('피드백을 1,000자 이내로 적어 주세요.');
+    const input = normalizeFeedbackInput({ text, sticker });
+    if (input.error) throw Error(input.error);
     const record = teacherViews().find(item => item.id === viewId);
     if (!record || record.autoShared)
       throw Error('공유 또는 제출이 유지된 기록에만 피드백을 남길 수 있습니다.');
@@ -823,20 +940,50 @@ export function createFirebaseRepository({
       record.sourceType === 'shared'
         ? sharedTarget({ ...record, recordId: record.sourceId })
         : submissionTarget({ ...record, recordId: record.sourceId });
-    const { ref: reference, data: existing } = await readFeedback(target, selectedClass);
-    if (existing && existing.authorUid !== uid)
-      throw Error('다른 교사가 작성한 피드백은 수정할 수 없습니다.');
-    const now = serverTimestamp();
-    await setDoc(reference, {
-      authorUid: uid,
-      studentUid: record.studentId,
-      targetType: target.targetType,
-      recordId: target.recordId,
-      activityId: target.activityId,
-      text: value,
-      createdAt: existing?.createdAt || now,
-      updatedAt: now,
-    });
+    const classId = selectedClass,
+      version = classVersion;
+    const content = { text: input.text, ...(input.sticker ? { sticker: input.sticker } : {}) };
+    const addNote = reference =>
+      setDoc(
+        doc(
+          db,
+          'classes',
+          classId,
+          'feedback',
+          reference.id,
+          'notes',
+          globalThis.crypto.randomUUID(),
+        ),
+        {
+          authorUid: uid,
+          ...content,
+          createdAt: serverTimestamp(),
+        },
+      );
+    const { ref: reference, data: existing } = await readFeedback(target, classId);
+    if (stopped || version !== classVersion) throw Error('학급 선택이 바뀌었어요.');
+    if (existing) await addNote(reference);
+    else {
+      const now = serverTimestamp();
+      try {
+        await setDoc(reference, {
+          authorUid: uid,
+          studentUid: record.studentId,
+          targetType: target.targetType,
+          recordId: target.recordId,
+          activityId: target.activityId,
+          ...content,
+          createdAt: now,
+          updatedAt: now,
+        });
+      } catch (error) {
+        // Another teacher may have sent the first comment a moment earlier.
+        if (error.code !== 'permission-denied') throw error;
+        const again = await readFeedback(target, classId);
+        if (!again.data || stopped || version !== classVersion) throw error;
+        await addNote(again.ref);
+      }
+    }
     await refresh();
     return true;
   }
@@ -931,6 +1078,32 @@ export function createFirebaseRepository({
             rootUnsubs,
           )
         : Promise.resolve();
+    // Homeroom comments: owner read only (firestore.rules), written by the staff-access server.
+    // Not class-scoped, so comments from an earlier class stay visible to the student. A failure
+    // only hides them; it never blocks the student's own records.
+    if (role === 'student' && homeroomComments) {
+      const unsubscribe = onSnapshot(
+        collection(db, 'homeroomComments', uid, 'items'),
+        { includeMetadataChanges: true },
+        snapshot => {
+          if (stopped || snapshot.metadata.fromCache) return;
+          homeroomNotes = homeroomCommentsByRecord(
+            snapshot.docs.map(item => ({
+              ...item.data({ serverTimestamps: 'none' }),
+              id: item.id,
+            })),
+          );
+          notify();
+        },
+        error => {
+          if (stopped) return;
+          homeroomNotes = new Map();
+          notify();
+          if (error.code !== 'permission-denied') report(error);
+        },
+      );
+      rootUnsubs.add(unsubscribe);
+    }
     await Promise.all([enrollmentsReady, privateReady]);
     if (!stopped && classList.length)
       await loadClass((classList.find(item => item.status === 'active') || classList[0]).id);
@@ -954,6 +1127,9 @@ export function createFirebaseRepository({
     },
     get autoUnavailable() {
       return feed.failed;
+    },
+    get reflections() {
+      return stopped ? null : reflections;
     },
     sharingPlan,
     get consentEpoch() {
@@ -987,15 +1163,18 @@ export function createFirebaseRepository({
         shared.clear();
         submissions.clear();
         feedbacks.clear();
+        feedbackNotes.clear();
         roster = [];
         notify();
       }
     },
     stop() {
       stopped = true;
+      reflections?.stop();
       stopGroup(rootUnsubs);
       clearClass();
       originals.clear();
+      homeroomNotes = new Map();
       classList = [];
       profile = { displayName: '' };
     },

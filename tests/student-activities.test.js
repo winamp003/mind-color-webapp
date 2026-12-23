@@ -155,3 +155,32 @@ test('record-specific activity editing controls keep the original private record
   assert.match(html, /data-id="record&quot;unsafe"/);
   assert.match(html, /SYNTHETIC_SAVED_BODY/);
 });
+// 2026-12-19 regression: a saved record whose last saveable expression was cleared while only a
+// tab-only photo remained passed validation, and the save path then returned without a message.
+test('a saved record cannot be emptied down to a tab-only photo and says why', () => {
+  const photoOnly = {
+    ...mixed,
+    color: '',
+    colorName: '',
+    emotions: [],
+    title: '',
+    body: '',
+    photo: 'data:image/jpeg;base64,synthetic',
+  };
+  for (const activity of ['color', 'emotion', 'write']) {
+    const message = validateActivity(photoOnly, activity);
+    assert.match(message, /저장한 기록에는 색, 감정, 글 중 하나를 남겨 주세요/);
+    assert.match(message, /사진은 이 탭에만 보관돼요/);
+  }
+  // The same check without a photo gives the same clear reason instead of asking for a photo.
+  assert.match(
+    validateActivity({ ...photoOnly, photo: '' }, 'write'),
+    /저장한 기록에는 색, 감정, 글 중 하나를 남겨 주세요/,
+  );
+  // A tab-only photo record and the photo activity itself never touch Firestore and are unchanged.
+  assert.equal(validateActivity({ ...photoOnly, temporary: true }, 'photo'), '');
+  assert.equal(validateActivity(photoOnly, 'photo'), '');
+  // Keeping one saved expression still saves as before.
+  assert.equal(validateActivity({ ...photoOnly, emotions: ['차분해요'] }, 'write'), '');
+  assert.equal(validateActivity({ ...photoOnly, body: '남긴 한 줄' }, 'color'), '');
+});

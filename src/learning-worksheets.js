@@ -1,4 +1,11 @@
 import { apiEndpoint } from './api.js';
+import { ASSIST_ERROR_TEXT, ASSIST_LEVEL_OPS, issueText } from './learning-assist-text.js';
+import {
+  cohortDefaults,
+  cohortErrorText,
+  createCohortFlow,
+  decisionFromDraft,
+} from './learning-cohorts.js';
 const errorText = {
   NOT_CONFIGURED: '실제 AI 설정이나 승인 문서를 확인해 주세요. 모의 결과로 대체하지 않았어요.',
   LEARNING_REQUEST_PENDING: '같은 판본의 AI 요청이 처리 중이에요. 중복 전송하지 않았어요.',
@@ -35,6 +42,20 @@ const errorText = {
   LOCAL_WORKSHEET_UNAVAILABLE: '로컬 학습지 체험 서버를 준비할 수 없어요.',
   REQUEST_CONFLICT: '중복 요청의 내용이 달라 처리를 중단했어요.',
 };
+// AI 도움 단계 messages never replace the existing wording of shared codes.
+for (const [code, text] of Object.entries({ ...ASSIST_ERROR_TEXT, ...cohortErrorText }))
+  if (!Object.hasOwn(errorText, code)) errorText[code] = text;
+function errorMessage(error) {
+  const base = errorText[error.message];
+  const issues = Array.isArray(error.detail?.issues) ? error.detail.issues.slice(0, 4) : [];
+  if (!issues.length) return base;
+  return [
+    ...(error.message === 'ASSIST_EDIT_INVALID' ? [] : [base]),
+    ...issues.map(issue => issueText({ ...issue, itemId: issue.itemId || error.detail.itemId })),
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
 export const worksheetFields = {
   instruction: '활동 안내',
   explanation: '보조 설명',
@@ -73,19 +94,105 @@ export function worksheetFormDefaults() {
     originalConfirmed: false,
   };
 }
+/** Teacher's "AI 도움 단계" form, filled from the saved request (never another student's). */
+export function assistFormFrom(sheet) {
+  const a = sheet?.assist;
+  const ids = sheet?.base?.items?.map(item => item.id) ?? [];
+  return {
+    sheetId: sheet?.id ?? '',
+    purpose: a?.purpose ?? 'unset',
+    purposeConfirmed: a?.purposeConfirmed === true,
+    level: a?.mode === 'adapt' ? a.assistLevel : 'original',
+    targets: a?.mode === 'adapt' ? [...a.targetItemIds] : [...ids],
+    locks: [...(a?.lockedTextItemIds ?? [])],
+    extras: [...(a?.extraOperations ?? [])],
+    tone: a?.options?.tone ?? 'polite',
+    splitSentences: a?.options?.splitSentences === true,
+    empathyLine: a?.options?.empathyLine === true,
+    visualKind: a?.options?.visualKind ?? 'auto',
+    template: a?.options?.template ?? '',
+    lessonMinutes: String(a?.options?.lessonMinutes ?? 45),
+    direction: a?.options?.direction ?? '',
+    includePractice: a?.options?.includePractice === true,
+    accepted: [...(a?.designCriteriaAccepted ?? [])],
+    reviews: Object.fromEntries(
+      ids.map(id => [
+        id,
+        {
+          noHelp: [...(a?.itemReviews?.[id]?.noHelp ?? [])],
+          criteria: a?.itemReviews?.[id]?.criteria ?? '',
+        },
+      ]),
+    ),
+    totalPointsConfirmed: a?.totalPointsConfirmed === true,
+  };
+}
+/** Builds the request. The server recomputes every permission from the saved worksheet. */
+// audience: 'individual', or 'group' / 'class' for a worksheet made from a group or class run.
+export function assistConfigFrom(form, itemIds, audience = 'individual') {
+  const common = {
+    schemaVersion: 2,
+    audience,
+    purpose: form.purpose,
+    purposeConfirmed: form.purpose !== 'unset' && form.purposeConfirmed,
+    itemReviews: Object.fromEntries(
+      Object.entries(form.reviews).map(([id, r]) => [
+        id,
+        { noHelp: [...r.noHelp], criteria: r.criteria.trim() },
+      ]),
+    ),
+    totalPointsConfirmed: form.totalPointsConfirmed,
+  };
+  const order = list => itemIds.filter(id => list.includes(id));
+  if (form.level === 'original')
+    return { ...common, mode: 'original', lockedTextItemIds: order(form.locks) };
+  const level = Number(form.level);
+  const def = ASSIST_LEVEL_OPS[level];
+  const extras = def.extras.filter(op => form.extras.includes(op));
+  const ops = [def.primary, ...extras];
+  const options = {};
+  if (ops.includes('ending') || ops.includes('tone')) options.tone = form.tone;
+  if (ops.includes('tone')) {
+    options.splitSentences = form.splitSentences;
+    options.empathyLine = form.empathyLine;
+  }
+  if (ops.includes('visual')) options.visualKind = form.visualKind;
+  if (level === 5) options.template = form.template;
+  if (level === 6) {
+    options.lessonMinutes = Number(form.lessonMinutes);
+    options.direction = form.direction.trim();
+    options.includePractice = form.includePractice;
+  }
+  return {
+    ...common,
+    mode: 'adapt',
+    assistLevel: level,
+    targetItemIds: order(form.targets),
+    lockedTextItemIds: order(form.locks),
+    extraOperations: extras,
+    options,
+    designCriteriaAccepted: form.accepted.filter(op => ops.includes(op)),
+  };
+}
 export function createLearningWorksheetController({
   canGrantLearning = () => true,
   getToken,
   endpoint = apiEndpoint('learning-worksheets'),
   fetchImpl = (...args) => globalThis.fetch(...args),
   onChange = () => {},
+  // 추가 기능 2: opening the worksheet page from 수업 분위기 (a location hash).
+  navigate = hash => {
+    if (globalThis.location && globalThis.location.hash !== hash) globalThis.location.hash = hash;
+  },
 } = {}) {
   let epoch = 0,
     sourceRead = 0,
     abort = null,
     loaded = '',
     active = false,
-    activePage = '';
+    activePage = '',
+    // The count notice of a group or class run, kept through the list read that follows it.
+    carriedNotice = '';
   const urls = new Set();
   const state = {
     role: '',
@@ -107,13 +214,46 @@ export function createLearningWorksheetController({
     receipt: null,
     selectedDelivery: '',
     basic: false,
+    assistView: null,
+    assistForm: null,
+    assistEditing: false,
+    assistTab: 'student',
+    assistExcluded: [],
+    assistEdits: {},
+    slideView: false,
+    // 추가 기능 2: who the worksheet is for, and the group or class steps (tab memory only).
+    audience: 'individual',
+    cohort: cohortDefaults(),
   };
   const notify = () => onChange();
+  // Moves focus to a result shown next to the button that was pressed.
+  const focusResult = id => {
+    const target = globalThis.document?.getElementById(id);
+    if (!target) return;
+    target.focus({ preventScroll: true });
+    target.scrollIntoView?.({ block: 'nearest' });
+  };
+  // Group and class steps talk to the class chosen there; everything else to the current class.
+  const currentClass = () =>
+    state.role === 'teacher' && state.audience !== 'individual'
+      ? state.cohort.classId
+      : state.classId;
+  const assistReset = () =>
+    Object.assign(state, {
+      assistView: null,
+      assistForm: null,
+      assistEditing: false,
+      assistTab: 'student',
+      assistExcluded: [],
+      assistEdits: {},
+      slideView: false,
+    });
   function reset() {
     epoch++;
     abort?.abort();
     abort = null;
     loaded = '';
+    carriedNotice = '';
     for (const url of urls) URL.revokeObjectURL(url);
     urls.clear();
     Object.assign(state, {
@@ -136,7 +276,10 @@ export function createLearningWorksheetController({
       selectedDelivery: '',
       observation: null,
       researchMode: '',
+      audience: 'individual',
+      cohort: cohortDefaults(),
     });
+    assistReset();
   }
   function context({ role, classId, students = [], sources = [] }) {
     if (state.role !== role || state.classId !== classId) {
@@ -149,6 +292,7 @@ export function createLearningWorksheetController({
     if (
       role === 'teacher' &&
       state.worksheet &&
+      !state.worksheet.cohort &&
       !students.some(v => v.id === state.worksheet.studentId)
     ) {
       epoch++;
@@ -184,6 +328,7 @@ export function createLearningWorksheetController({
     state.basic = false;
     state.editing = false;
     state.form = worksheetFormDefaults();
+    assistReset();
   }
   function setActive(value, page = '') {
     if (active !== value || activePage !== page) {
@@ -192,12 +337,14 @@ export function createLearningWorksheetController({
       abort = null;
       state.busy = false;
       loaded = '';
+      carriedNotice = '';
     }
     active = value;
     activePage = page;
   }
   async function request(action, values = {}, download = false) {
-    if (!active || state.busy || !state.classId) return null;
+    const classId = action === 'cohort-rooms' ? '' : currentClass();
+    if (!active || state.busy || (!classId && action !== 'cohort-rooms')) return null;
     values = structuredClone(values);
     const version = epoch;
     state.busy = true;
@@ -212,13 +359,16 @@ export function createLearningWorksheetController({
         'list',
         'detail',
         'pdf',
+        'pptx',
         'student-list',
         'student-detail',
         'student-pdf',
+        'cohort-rooms',
+        'cohort-detail',
       ].includes(action);
       const body = {
         action,
-        classId: state.classId,
+        ...(classId ? { classId } : {}),
         ...(mutation ? { requestId: crypto.randomUUID() } : {}),
         ...values,
       };
@@ -230,28 +380,36 @@ export function createLearningWorksheetController({
       });
       if (version !== epoch) return null;
       if (download && response.ok) {
-        if (!response.headers.get('content-type')?.startsWith('application/pdf'))
-          throw Error('PDF_FAILED');
+        // PDF and PPTX bytes differ; each must carry the approved public copy's hash.
+        const pptx = download === 'pptx';
+        const failCode = pptx ? 'PPTX_FAILED' : 'PDF_FAILED';
+        const mediaType = pptx
+          ? 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
+          : 'application/pdf';
+        if (!response.headers.get('content-type')?.startsWith(mediaType)) throw Error(failCode);
         const data = await response.arrayBuffer();
         if (version !== epoch) return null;
+        const head = new Uint8Array(data.slice(0, 5));
         if (
           data.byteLength < 8 ||
           data.byteLength > 25000000 ||
-          new TextDecoder().decode(data.slice(0, 5)) !== '%PDF-'
+          (pptx
+            ? !(head[0] === 0x50 && head[1] === 0x4b && head[2] === 3 && head[3] === 4)
+            : new TextDecoder().decode(head) !== '%PDF-')
         )
-          throw Error('PDF_FAILED');
+          throw Error(failCode);
         const hash = response.headers.get('x-worksheet-hash'),
           pdfVersion = response.headers.get('x-worksheet-version');
         if (!/^[a-f0-9]{64}$/.test(hash || '') || !/^\d+$/.test(pdfVersion || ''))
-          throw Error('PDF_FAILED');
+          throw Error(failCode);
         const encoded = response.headers
           .get('content-disposition')
           ?.match(/filename\*=UTF-8''([^;]+)/)?.[1];
-        let filename = '학습지.pdf';
+        let filename = pptx ? '학습지.pptx' : '학습지.pdf';
         try {
           if (encoded) filename = decodeURIComponent(encoded);
         } catch {}
-        const url = URL.createObjectURL(new Blob([data], { type: 'application/pdf' }));
+        const url = URL.createObjectURL(new Blob([data], { type: mediaType }));
         urls.add(url);
         const link = document.createElement('a');
         link.href = url;
@@ -264,18 +422,42 @@ export function createLearningWorksheetController({
           urls.delete(url);
         }, 60000);
         state.receipt = { version: Number(pdfVersion), hash, filename };
-        state.notice = '승인된 PDF를 내려받았어요. 온라인 배포 상태는 바뀌지 않았어요.';
+        state.notice = pptx
+          ? '승인된 판본의 PPTX를 내려받았어요. 온라인 배포 상태는 바뀌지 않았어요.'
+          : '승인된 PDF를 내려받았어요. 온라인 배포 상태는 바뀌지 않았어요.';
         return state.receipt;
       }
       const result = await response.json();
       if (version !== epoch) return null;
-      if (!response.ok) throw Error(result?.code || 'LEARNING_UNAVAILABLE');
+      if (!response.ok) {
+        const failure = Error(result?.code || 'LEARNING_UNAVAILABLE');
+        failure.detail = result?.detail;
+        throw failure;
+      }
       if (result.worksheets) state.worksheets = result.worksheets;
+      if (result.rooms) {
+        state.cohort.rooms = result.rooms;
+        if (!state.cohort.classId && result.rooms.length === 1)
+          state.cohort.classId = result.rooms[0].id;
+      }
+      if (result.cohorts) state.cohort.runs = result.cohorts;
+      if (result.cohort) cohortFlow.setRun(result.cohort, result.roster);
       if (result.deliveries) state.deliveries = result.deliveries;
       if (result.worksheet) {
         state.worksheet = result.worksheet;
         state.publicVersion = result.publicVersion || null;
         if (['create', 'revise', 'detail'].includes(action)) state.editing = false;
+        state.assistView = result.assistView ?? null;
+        if (
+          !state.assistForm ||
+          state.assistForm.sheetId !== result.worksheet.id ||
+          ['detail', 'create', 'revise', 'assist-config'].includes(action)
+        )
+          state.assistForm = assistFormFrom(result.worksheet);
+        if (['detail', 'create', 'revise', 'assist-config'].includes(action))
+          state.assistEditing = false;
+        if (action === 'assist-generate' || action === 'assist-config') state.assistExcluded = [];
+        if (action.startsWith('assist-') || action === 'detail') state.assistEdits = {};
       }
       if (result.asset) {
         state.asset = result.asset;
@@ -301,11 +483,32 @@ export function createLearningWorksheetController({
               : '학습지 활용 동의를 철회했어요.'
             : result.duplicate
               ? '이미 배포된 같은 판본을 확인했어요. 중복 배포하지 않았어요.'
-              : action === 'publish'
-                ? '승인된 이 판본을 대상 학생에게 배포했어요.'
-                : action === 'approve'
-                  ? '교사 최종 승인을 기록했어요. PDF와 온라인 배포를 각각 선택할 수 있어요.'
-                  : '';
+              : action === 'publish' && result.delivered
+                ? '승인된 이 판본을 학생 ' +
+                  result.delivered.count +
+                  '명에게 배포했어요.' +
+                  (result.delivered.skipped
+                    ? ' 지금 받을 수 없는 학생 ' + result.delivered.skipped + '명은 빠졌어요.'
+                    : '') +
+                  // C34: students whose 감정 학습지 활용 consent ended get the original instead.
+                  (result.delivered.original
+                    ? ' ' + result.delivered.original + '명은 기본 학습지(원본)로 받았어요.'
+                    : '')
+                : action === 'cohort-create'
+                  ? '학습지 ' +
+                    (result.cohort?.worksheets?.length ?? 0) +
+                    '개를 만들었어요. 하나씩 열어 확인하고 승인해 주세요.'
+                  : action === 'publish'
+                    ? '승인된 이 판본을 대상 학생에게 배포했어요.'
+                    : action === 'approve'
+                      ? '교사 최종 승인을 기록했어요. PDF와 온라인 배포를 각각 선택할 수 있어요.'
+                      : action === 'assist-config'
+                        ? '단계 설정을 저장하고 변경 계획을 만들었어요. 아직 AI를 부르지 않았어요.'
+                        : action === 'assist-generate'
+                          ? values.stage === 'outline'
+                            ? '구성안을 받았어요. 문항 대응표를 확인해 주세요.'
+                            : '초안을 만들었어요. 항목마다 적용하거나 원문을 유지해 주세요.'
+                          : '';
       return result;
     } catch (error) {
       if (version === epoch && error.name !== 'AbortError') {
@@ -328,7 +531,7 @@ export function createLearningWorksheetController({
           state.deliveries = [];
         }
         state.error =
-          errorText[error.message] ||
+          errorMessage(error) ||
           '요청을 완료하지 못했어요. 원본과 현재 판본을 확인한 뒤 다시 시도해 주세요.';
       }
       return null;
@@ -348,21 +551,58 @@ export function createLearningWorksheetController({
           download,
         )
       : null;
+  const loadKey = () => state.role + ':' + state.audience + ':' + currentClass();
   async function load() {
-    if (!active || !state.classId || state.busy) return;
-    const key = state.role + ':' + state.classId;
+    if (!active || !currentClass() || state.busy) return;
+    const key = loadKey();
+    const carried = carriedNotice;
+    carriedNotice = '';
     clearDetail();
     const result = await request(state.role === 'teacher' ? 'list' : 'student-list');
     loaded = result ? key : '';
+    // Every request clears the notice when it starts. The worksheets a group or class run just
+    // made are in this list now, so the teacher is told again how many were made.
+    if (result && carried && !state.notice && !state.error) {
+      state.notice = carried;
+      if (active) notify();
+    }
   }
   function ensureLoaded() {
-    if (active && state.classId && loaded !== state.role + ':' + state.classId && !state.busy) {
-      loaded = state.role + ':' + state.classId;
+    if (!active || state.busy) return;
+    // Group and class: first the classes this teacher may use (homeroom and subject classes).
+    if (state.role === 'teacher' && state.audience !== 'individual' && !state.cohort.rooms) {
+      if (loaded === 'rooms') return;
+      loaded = 'rooms';
+      void request('cohort-rooms');
+      return;
+    }
+    if (currentClass() && loaded !== loadKey()) {
+      const key = loadKey();
+      loaded = key;
       void load().then(() => {
-        if (state.error) loaded = state.role + ':' + state.classId;
+        if (state.error) loaded = key;
       });
     }
   }
+  const cohortFlow = createCohortFlow({
+    state,
+    request: (...args) => request(...args),
+    notify,
+    clearDetail: () => clearDetail(),
+    focusResult,
+    navigate: hash => navigate(hash),
+    // The list of the newly chosen class is read at the next render. After a group or class run
+    // made its worksheets, keepNotice carries the count notice through that read (see load()).
+    reload: ({ keepNotice = false } = {}) => {
+      carriedNotice = keepNotice ? state.notice : '';
+      loaded = '';
+    },
+  });
+  const cohortCreating = () =>
+    state.role === 'teacher' &&
+    state.audience !== 'individual' &&
+    Boolean(state.cohort.run) &&
+    !state.cohort.run.worksheets?.length;
   function sample() {
     state.form = {
       ...worksheetFormDefaults(),
@@ -407,8 +647,100 @@ export function createLearningWorksheetController({
     state.error = '';
     notify();
   }
+  // Text fields of the AI 도움 단계 form keep their value without a redraw so a
+  // Korean syllable being composed is never cut. Radios and checkboxes use change.
+  function assistInput(t) {
+    const form = state.assistForm;
+    if (!form) return false;
+    if (t.dataset.assistField && ['direction', 'lessonMinutes'].includes(t.dataset.assistField)) {
+      form[t.dataset.assistField] = t.value;
+      return true;
+    }
+    if (t.dataset.assistItem !== undefined && t.dataset.assistKey === 'criteria') {
+      const review = form.reviews[t.dataset.assistItem];
+      if (review) review.criteria = t.value;
+      return true;
+    }
+    return false;
+  }
+  function assistChange(t) {
+    const form = state.assistForm;
+    if (!form) return false;
+    if (t.dataset.assistExclude) {
+      const id = t.dataset.assistExclude;
+      state.assistExcluded = t.checked
+        ? [...new Set([...state.assistExcluded, id])]
+        : state.assistExcluded.filter(v => v !== id);
+      return true;
+    }
+    if (assistInput(t)) return true;
+    if (t.dataset.assistField) {
+      const field = t.dataset.assistField;
+      if (t.type === 'checkbox') form[field] = t.checked;
+      else if (field === 'level')
+        form.level = t.value === 'original' ? 'original' : Number(t.value);
+      else form[field] = t.value;
+      if (field === 'level') {
+        // Extras and criteria belong to one level; another level starts clean.
+        form.extras = [];
+        if (form.level !== 'original' && !form.targets.length)
+          form.targets = (state.worksheet?.base.items ?? []).map(item => item.id);
+      }
+      if (['level', 'purpose', 'template'].includes(field) || t.type === 'radio') notify();
+      return true;
+    }
+    if (t.dataset.assistExtra) {
+      const op = t.dataset.assistExtra;
+      form.extras = form.extras.filter(v => v !== op);
+      if (t.checked) {
+        // Ending rules and tone rewriting cannot be combined.
+        if (op === 'ending') form.extras = form.extras.filter(v => v !== 'tone');
+        if (op === 'tone') form.extras = form.extras.filter(v => v !== 'ending');
+        form.extras.push(op);
+      }
+      notify();
+      return true;
+    }
+    if (t.dataset.assistCriteria) {
+      const op = t.dataset.assistCriteria;
+      form.accepted = t.checked
+        ? [...new Set([...form.accepted, op])]
+        : form.accepted.filter(v => v !== op);
+      return true;
+    }
+    if (t.dataset.assistItem !== undefined) {
+      const id = t.dataset.assistItem,
+        key = t.dataset.assistKey;
+      if (key === 'target' || key === 'lock') {
+        const list = key === 'target' ? 'targets' : 'locks';
+        form[list] = t.checked
+          ? [...new Set([...form[list], id])]
+          : form[list].filter(v => v !== id);
+      } else if (key === 'noHelp' && form.reviews[id]) {
+        const review = form.reviews[id];
+        review.noHelp = t.checked
+          ? [...new Set([...review.noHelp, t.value])]
+          : review.noHelp.filter(v => v !== t.value);
+      }
+      return true;
+    }
+    return false;
+  }
   function input(event) {
     const t = event.target;
+    if (cohortFlow.input(t)) return true;
+    if (t.dataset.assistEdit || t.dataset.assistPartEdit) {
+      state.assistEdits[t.dataset.assistEdit || 'part:' + t.dataset.assistPartEdit] = t.value;
+      return true;
+    }
+    if (
+      t.dataset.assistField ||
+      t.dataset.assistItem !== undefined ||
+      t.dataset.assistExtra ||
+      t.dataset.assistCriteria ||
+      t.dataset.assistExclude
+    )
+      return t.type === 'checkbox' || t.type === 'radio' ? true : assistInput(t);
     if (t.dataset.wsField) {
       state.form[t.dataset.wsField] = t.type === 'checkbox' ? t.checked : t.value;
       return true;
@@ -474,6 +806,8 @@ export function createLearningWorksheetController({
       notify();
       return true;
     }
+    if (cohortFlow.change(t)) return true;
+    if (assistChange(t)) return true;
     return input(event);
   }
   async function submit(form) {
@@ -520,6 +854,27 @@ export function createLearningWorksheetController({
           ...(f.useEmotion ? { emotionSourceId: f.emotionSourceId } : {}),
         },
       };
+      if (cohortCreating() && !state.worksheet) {
+        // A group or class run: one worksheet per decided group (or the class) from this original.
+        const run = state.cohort.run;
+        const result = await request('cohort-create', {
+          runId: run.id,
+          revision: run.revision,
+          decision: decisionFromDraft(run, state.cohort.draft),
+          base,
+        });
+        if (result) {
+          state.editing = false;
+          state.asset = null;
+          state.form = worksheetFormDefaults();
+          // The class list is read again; the count notice stays through that read (load()).
+          carriedNotice = state.notice;
+          loaded = '';
+          notify();
+          focusResult('cohort-sheets');
+        }
+        return true;
+      }
       if (state.worksheet) await sheetRequest('revise', values);
       else await request('create', { studentId: f.studentId, ...values });
       return true;
@@ -541,6 +896,41 @@ export function createLearningWorksheetController({
       await sheetRequest('plan', { changes });
       return true;
     }
+    if (form.id === 'worksheet-assist-form') {
+      const f = state.assistForm;
+      if (!f || !state.worksheet) return true;
+      const ids = state.worksheet.base.items.map(item => item.id);
+      const local =
+        f.level !== 'original' && !f.targets.length
+          ? '바꿀 문항을 하나 이상 골라 주세요.'
+          : f.level === 5 && !f.template
+            ? '학습지 유형을 먼저 골라 주세요.'
+            : f.level === 6 &&
+                (!/^\d+$/.test(String(f.lessonMinutes)) ||
+                  Number(f.lessonMinutes) < 10 ||
+                  Number(f.lessonMinutes) > 200)
+              ? '수업 시간은 10분에서 200분 사이로 적어 주세요.'
+              : '';
+      if (local) {
+        state.error = local;
+        notify();
+        return true;
+      }
+      await sheetRequest('assist-config', {
+        assist: assistConfigFrom(f, ids, state.worksheet.cohort?.kind ?? 'individual'),
+      });
+      return true;
+    }
+    if (form.id === 'worksheet-assist-approve-form') {
+      const checks = Object.fromEntries(
+        ['curriculum', 'correctness', 'units', 'figures', 'noAnswerLeak', 'equivalence'].map(k => [
+          k,
+          Boolean(form.elements[k]?.checked),
+        ]),
+      );
+      await sheetRequest('approve', { checks });
+      return true;
+    }
     if (form.id === 'worksheet-approve-form') {
       const checks = Object.fromEntries(
         ['curriculum', 'correctness', 'units', 'figures', 'noAnswerLeak'].map(k => [
@@ -556,6 +946,7 @@ export function createLearningWorksheetController({
   async function click(action, button) {
     if (!action.startsWith('worksheet-')) return false;
     if (state.busy) return true;
+    if (state.role === 'teacher' && (await cohortFlow.click(action, button))) return true;
     if (action === 'worksheet-refresh') {
       await load();
       return true;
@@ -635,6 +1026,68 @@ export function createLearningWorksheetController({
         text: '서버에 보존한 원본입니다. 고정 내용을 변경하려면 새 원본을 등록해 주세요.',
         status: 'review-required',
       };
+      notify();
+      return true;
+    }
+    if (action === 'worksheet-assist-setup') {
+      state.assistEditing = true;
+      state.assistForm = assistFormFrom(state.worksheet);
+      notify();
+      return true;
+    }
+    if (action === 'worksheet-assist-cancel') {
+      state.assistEditing = false;
+      state.assistForm = assistFormFrom(state.worksheet);
+      notify();
+      return true;
+    }
+    if (action === 'worksheet-assist-tab') {
+      state.assistTab = ['original', 'student', 'slides'].includes(button.dataset.tab)
+        ? button.dataset.tab
+        : 'student';
+      notify();
+      return true;
+    }
+    if (action === 'worksheet-assist-generate') {
+      const stage = button.dataset.stage;
+      await sheetRequest('assist-generate', {
+        ...(stage ? { stage } : {}),
+        ...(stage === 'body' ? {} : { excludedOperationIds: [...state.assistExcluded] }),
+      });
+      return true;
+    }
+    if (action === 'worksheet-assist-outline') {
+      await sheetRequest('assist-outline', { decision: button.dataset.decision });
+      return true;
+    }
+    if (action === 'worksheet-assist-review') {
+      const part = button.dataset.part;
+      const decision = button.dataset.decision;
+      const key = part ? 'part:' + part : button.dataset.op;
+      // The typed text is kept in state on input; the field is only read as a fallback.
+      const source =
+        decision === 'edit' && state.assistEdits[key] === undefined
+          ? document.querySelector(
+              part
+                ? '[data-assist-part-edit="' + CSS.escape(part) + '"]'
+                : '[data-assist-edit="' + CSS.escape(button.dataset.op) + '"]',
+            )
+          : null;
+      const text = state.assistEdits[key] ?? source?.value;
+      await sheetRequest('assist-review', {
+        operationId: button.dataset.op,
+        decision,
+        ...(part ? { partId: part } : {}),
+        ...(decision === 'edit' ? { text: text ?? '' } : {}),
+      });
+      return true;
+    }
+    if (action === 'worksheet-pptx') {
+      await sheetRequest('pptx', {}, 'pptx');
+      return true;
+    }
+    if (action === 'worksheet-slide-view') {
+      state.slideView = button.dataset.on === 'true';
       notify();
       return true;
     }

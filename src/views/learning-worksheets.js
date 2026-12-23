@@ -1,5 +1,17 @@
 import { escapeHtml as esc } from '../ui.js';
 import { worksheetFields, fixedWorksheetFields } from '../learning-worksheets.js';
+import {
+  renderAssistPanel,
+  assistSheet,
+  assistSlides,
+  assistListLabel,
+} from './learning-assist.js';
+import {
+  renderAudienceChoice,
+  renderCohortSteps,
+  cohortListLabel,
+  cohortTarget,
+} from './learning-cohorts.js';
 const statuses = {
   draft: '검토 중',
   approved: '최종 승인',
@@ -98,9 +110,11 @@ function publicSheet(value) {
 }
 function registration(s) {
   const f = s.form;
+  // 추가 기능 2: the original of a group or class run has no single student and no support text.
+  const cohortBase = s.role === 'teacher' && s.audience !== 'individual' && !s.worksheet;
   return (
-    `<section class="panel worksheet-registration"><div class="panel-heading">` +
-    `<h2>기본 학습지 등록</h2>${button('가상 샘플 채우기', 'sample')}</div>` +
+    `<section class="panel worksheet-registration" id="worksheet-registration" tabindex="-1"><div class="panel-heading">` +
+    `<h2>${cohortBase ? '바탕이 될 원본 등록' : '기본 학습지 등록'}</h2>${button('가상 샘플 채우기', 'sample')}</div>` +
     `<p class="muted">원본을 먼저 보존하고, 문항과 고정 항목을 대조해 확인해 주세요. 학생 이름·감정·상담 내용은 원본에 넣지 마세요.</p>` +
     `<label class="field" for="worksheet-upload">` +
     `<span>PDF·DOCX 원본 선택 · 256KB 이하</span>` +
@@ -132,16 +146,21 @@ function registration(s) {
       f.subject,
       'required maxlength="80"',
     )}${field('단원', 'unit', f.unit, 'required maxlength="100"')}` +
-    `<label class="field"><span>대상 학생</span>` +
-    `<select data-ws-field="studentId" required><option value="">학생 선택</option>` +
-    `${s.students
-      .map(
-        student =>
-          `<option value="${esc(student.id)}" ${f.studentId === student.id ? 'selected' : ''}>` +
-          `${esc(student.name)}</option>`,
-      )
-      .join('')}` +
-    `</select></label></div><h3>서버에서 고정하는 내용</h3>` +
+    `${
+      cohortBase
+        ? ''
+        : `<label class="field"><span>대상 학생</span>` +
+          `<select data-ws-field="studentId" required><option value="">학생 선택</option>` +
+          `${s.students
+            .map(
+              student =>
+                `<option value="${esc(student.id)}" ${f.studentId === student.id ? 'selected' : ''}>` +
+                `${esc(student.name)}</option>`,
+            )
+            .join('')}` +
+          `</select></label>`
+    }` +
+    `</div><h3>서버에서 고정하는 내용</h3>` +
     `<div class="worksheet-fields-grid">` +
     `${Object.entries(fixedWorksheetFields)
       .map(
@@ -188,7 +207,21 @@ function registration(s) {
           `${esc(label)}</option>`,
       )
       .join('')}` +
-    `</select></label><h3>학습 지원 요구 · 감정 제공은 선택</h3>` +
+    `</select></label>` +
+    (cohortBase ? cohortSubmit() : supportSection(s, f)) +
+    `</form></section>`
+  );
+}
+// The submit of a group or class original: one worksheet per group (or the class) is made.
+function cohortSubmit() {
+  return (
+    `<p class="principle-note">문항, 배점, 학습목표는 모든 그룹에서 같아요. 말투와 형태만 그룹마다 달라져요.</p>` +
+    `<button class="button primary" type="submit">원본을 확인했어요. 학습지 만들기</button>`
+  );
+}
+function supportSection(s, f) {
+  return (
+    `<h3>학습 지원 요구 · 감정 제공은 선택</h3>` +
     `${area('교사가 확인한 지원 요구', 'teacherNeeds', f.teacherNeeds, 'maxlength="2000"')}${area(
       '교사가 별도로 확인한 학습 수준 · 감정에서 추정하지 않음',
       'learningLevel',
@@ -221,8 +254,7 @@ function registration(s) {
     }` +
     `<p class="principle-note">감정 정보가 없어도 기본 학습지를 사용할 수 있어요. 교사 지원 요구를 감정이나 개인 이야기로부터 자동 추정하지 않습니다.</p>` +
     `<button class="button primary" type="submit">` +
-    `${s.worksheet ? '수정 저장 · 기존 승인 해제' : '원본·고정 항목 확인하고 등록'}</button></form>` +
-    `</section>`
+    `${s.worksheet ? '수정 저장 · 기존 승인 해제' : '원본·고정 항목 확인하고 등록'}</button>`
   );
 }
 function evidence(s) {
@@ -477,6 +509,27 @@ function review(s) {
     `</section>`
   );
 }
+// Students only ever see the approved copy they were given: no level, reasons or basis.
+function studentSheet(s) {
+  const value = s.publicVersion;
+  if (value?.schemaVersion !== 2) return publicSheet(value);
+  const slides = Boolean(value.slides?.slides?.length);
+  return (
+    `${
+      slides
+        ? `<div class="worksheet-actions assist-view-switch">` +
+          `${button(s.slideView ? '학습지로 보기' : '슬라이드로 보기', 'slide-view', `data-on="${!s.slideView}" aria-pressed="${Boolean(s.slideView)}"`)}</div>`
+        : ''
+    }` +
+    `${slides && s.slideView ? `<h2>${esc(value.title)}</h2>${assistSlides(value)}` : assistSheet(value)}`
+  );
+}
+function legacyDivider(s) {
+  return s.worksheet.assist
+    ? ''
+    : `<p class="assist-legacy-divider" role="note"><strong>기존 방식 · 근거 기반 보조 안내 추가</strong>` +
+        `AI 도움 단계를 저장하면 이 방식 대신 단계별 변경 계획을 씁니다.</p>`;
+}
 function renderWorksheetContent(s, { demo = false } = {}) {
   const notice = demo
     ? '<p class="access-note">개발용 가상 학습지 체험 · 이 탭의 로컬 서버 메모리(최대 30분) · 모의 검색/생성 · 실제 Firebase/AI 연결 없음. 사전 승인 예시는 가상 교사·학생의 절차 검증 자료입니다.</p>'
@@ -486,7 +539,7 @@ function renderWorksheetContent(s, { demo = false } = {}) {
   }${
     s.notice ? `<p class="access-note" role="status">${esc(s.notice)}</p>` : ''
   }${s.busy ? '<p role="status">현재 권한과 판본을 확인하고 있어요.</p>' : ''}`;
-  if (!s.classId)
+  if (!s.classId && s.role === 'student')
     return (
       `${notice}<section class="panel"><h1>내 학습지</h1>` +
       `<p>현재 승인된 학급 배정을 확인해 주세요. 다른 학급 자료에는 접근할 수 없습니다.</p></section>`
@@ -517,7 +570,7 @@ function renderWorksheetContent(s, { demo = false } = {}) {
       `${
         s.publicVersion
           ? `<section class="panel">` +
-            `${publicSheet(s.publicVersion)}${button('승인된 PDF로 내려받아 인쇄', 'student-pdf')}` +
+            `${studentSheet(s)}${button('승인된 PDF로 내려받아 인쇄', 'student-pdf')}` +
             `<p class="record-meta">다운로드한 실제 PDF를 열어 인쇄할 수 있어요.</p></section>`
           : ''
       }` +
@@ -529,14 +582,35 @@ function renderWorksheetContent(s, { demo = false } = {}) {
     `<div class="worksheet-workspace" aria-busy="${s.busy}">${notice}` +
     `<div class="page-heading"><div><h1>맞춤 학습지 제작과 검토</h1>` +
     `<p>원본과 학습목표를 유지하며 교사가 허용한 지원만 검토합니다.</p></div><div class="worksheet-actions">` +
-    `${button('목록 새로 확인', 'refresh')}${button('새 학습지 등록', 'new')}</div></div>` +
-    `${alerts}<section class="panel"><h2>내가 관리하는 학습지</h2>` +
+    `${button('목록 새로 확인', 'refresh')}${
+      s.audience === 'individual' && s.classId ? button('새 학습지 등록', 'new') : ''
+    }</div></div>` +
+    `${alerts}${renderAudienceChoice(s)}` +
+    `${teacherBody(s)}</div>`
+  );
+}
+// 추가 기능 2: an individual worksheet needs the homeroom class; group and class worksheets
+// start from the classes this teacher may use (homeroom and subject classes).
+function teacherBody(s) {
+  if (s.audience === 'individual' && !s.classId)
+    return (
+      `<section class="panel"><p>개인 학습지는 담임 학급에서 만들 수 있어요. ` +
+      `수업 학급이라면 그룹이나 학급을 골라 주세요.</p></section>`
+    );
+  const cohort = s.audience !== 'individual';
+  if (cohort && !s.cohort.classId) return renderCohortSteps(s);
+  // The original of a group or class run is registered right under step 3.
+  const original = cohort && s.editing && !s.worksheet ? registration(s) : '';
+  return (
+    `${cohort ? renderCohortSteps(s, original) : ''}` +
+    `<section class="panel"><h2>${cohort ? '이 학급에서 만든 학습지' : '내가 관리하는 학습지'}</h2>` +
     `${
       s.worksheets
         .map(
           w =>
             `<div class="worksheet-list-row"><strong>${esc(w.title)}</strong><span>` +
-            `${esc(statuses[w.status])} · 판본 ${w.revision}</span>` +
+            `${w.cohort ? esc(cohortListLabel(w)) + ' · ' : ''}` +
+            `${esc(statuses[w.status])} · 판본 ${w.revision} · ${esc(assistListLabel(w.assist))}</span>` +
             `${button('열기', 'open', `data-id="${esc(w.id)}"`)}</div>`,
         )
         .join('') || '<p class="empty-note">등록한 학습지가 없습니다. 원본부터 등록해 주세요.</p>'
@@ -544,23 +618,30 @@ function renderWorksheetContent(s, { demo = false } = {}) {
     `</section>` +
     `${
       s.worksheet
-        ? `<section class="panel"><div class="panel-heading"><h2>` +
+        ? `<section class="panel" id="worksheet-detail" tabindex="-1"><div class="panel-heading"><h2>` +
           `${esc(s.worksheet.base.title)}</h2><span class="tag">` +
           `${esc(statuses[s.worksheet.status])} · 판본 ${s.worksheet.revision}</span></div>` +
           `<p>대상: ${esc(
-            s.students.find(v => v.id === s.worksheet.studentId)?.name || '현재 학급의 대상 학생',
+            s.worksheet.cohort
+              ? cohortTarget(s.worksheet)
+              : s.students.find(v => v.id === s.worksheet.studentId)?.name ||
+                  '현재 학급의 대상 학생',
           )}` +
           `</p><p class="record-meta">고정 항목 해시 <code>${esc(s.worksheet.fixedHash)}</code>` +
-          `</p>${button('원본·지원 요구 수정', 'edit')}</section>` +
-          `${evidence(s)}${plan(s)}${review(s)}`
+          `</p>${
+            s.worksheet.cohort
+              ? '<p class="record-meta">그룹 이름과 나눈 까닭은 학생에게 보이지 않아요. 원본을 바꾸려면 새로 시작해 주세요.</p>'
+              : button('원본·지원 요구 수정', 'edit')
+          }</section>` +
+          `${renderAssistPanel(s)}${legacyDivider(s)}${evidence(s)}` +
+          `${s.worksheet.assist ? '' : plan(s) + review(s)}`
         : ''
-    }${!s.worksheet || s.editing ? registration(s) : ''}${
+    }${!cohort && (!s.worksheet || s.editing) ? registration(s) : ''}${
       s.receipt
         ? `<p class="access-note">다운로드 판본 ${s.receipt.version} · <code>` +
           `${esc(s.receipt.hash)}</code>. 배포 여부는 별도로 확인합니다.</p>`
         : ''
-    }` +
-    `</div>`
+    }`
   );
 }
 

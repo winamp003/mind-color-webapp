@@ -94,3 +94,30 @@ test('a second teacher assignment does not send a replacement source and a doubl
     [{ action: 'submit', kind: 'teacher-assign', toClassId: next.id }],
   );
 });
+// Right after an administrator signs in, several lists finish loading and each one redraws the page.
+// The redraw keeps the keyboard focus only on elements with an id (renderPreservingFocus), so the
+// refresh button has one in every state; otherwise an Enter pressed on it could land on the page.
+test('the refresh button keeps one element id while idle, busy and loaded', async () => {
+  const { promise, resolve } = Promise.withResolvers();
+  const c = controller(async () => promise);
+  const refreshButton = () => {
+    const html = renderClassRequests(c.state);
+    const buttons = html.match(/<button[^>]*data-request-action="refresh"[^>]*>/g) || [];
+    assert.equal(buttons.length, 1);
+    assert.equal(html.split('id="class-request-refresh"').length, 2);
+    return buttons[0];
+  };
+  for (const role of ['pending', 'student', 'teacher']) {
+    c.reset(role);
+    assert.match(refreshButton(), /^<button type="button" id="class-request-refresh" /);
+  }
+  c.reset('admin');
+  assert.doesNotMatch(refreshButton(), / disabled/);
+  const pending = c.act('refresh');
+  assert.match(refreshButton(), /id="class-request-refresh".* disabled/);
+  resolve(Response.json({ role: 'admin', requests: [], classes: [] }));
+  await pending;
+  assert.equal(c.state.loaded, true);
+  assert.doesNotMatch(refreshButton(), / disabled/);
+  assert.match(refreshButton(), /id="class-request-refresh"/);
+});

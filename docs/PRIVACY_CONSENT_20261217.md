@@ -20,6 +20,7 @@ Firestore Rules는 개인 기록 저장과 새 공유에, Netlify와 Vercel은 �
 - [개인정보 보호법 제15조](https://www.law.go.kr/LSW/lsLinkCommonInfo.do?lsJoLnkSeq=1029334879) 및 [제22조](https://www.law.go.kr/LSW/lsLinkCommonInfo.do?chrClsCd=010202&lsJoLnkSeq=1029331641)를 참고해 항목별 처리 근거, 필수 여부, 거부 시 영향과 사전 서면 동의의 실제 범위를 대조합니다. 종이 동의는 자동 입력하지 않습니다.
 - [제22조의2](https://www.law.go.kr/lsLinkCommonInfo.do?chrClsCd=010202&lsJoLnkSeq=1029331669)에 따라 만 14세 미만에게 동의가 필요한 처리를 한다면 법정대리인 동의와 확인 방법을 정합니다. [제23조](https://www.law.go.kr/lsLinkCommonInfo.do?lsJoLnkSeq=1029331097)에 따라 건강 정보 등 민감정보가 포함되는 경우의 처리 근거를 별도로 검토합니다.
 - Firebase와 OpenAI의 실제 처리 위치·위탁·제공 조건, [국외 이전 요건](https://www.law.go.kr/lsLinkCommonInfo.do?chrClsCd=010202&lsJoLnkSeq=1029334743), [처리방침](https://www.law.go.kr/lsLinkCommonInfo.do?chrClsCd=010202&lsJoLnkSeq=1027191265), [철회와 처리정지](https://www.law.go.kr/lsLinkCommonInfo.do?chrClsCd=010202&lsJoLnkSeq=1033216171), 보관·파기 기한, 문의 담당자를 학교에서 확정해야 합니다. 교육자료 선정 대상이면 [초·중등교육법 제29조의2](https://law.go.kr/lsLinkCommonInfo.do?chrClsCd=010202&lsJoLnkSeq=1029394711) 적용 여부도 확인합니다.
+- 2026-12-22 작업본(7~10단계와 함께 배포 예정)에서 "가상 계정 전용" 표시를 지우고 보관·국외 처리·문의처를 학교 동의서 안내로 돌렸습니다. 버전은 사용자 결정으로 v1 그대로입니다. 아래 줄은 그 전 기록입니다.
 - 현재 문구와 기간은 가상 계정 검증용입니다. 실제 학교의 법적 동의 절차를 완료했다는 증빙으로 쓰지 않습니다. 운영 전 확정 문구와 버전을 맞추고, 구버전과 혼용할 때 기록 저장이 막히거나 기존 서버가 새 동의를 누락하지 않도록 Rules와 웹앱·서버를 함께 전환해야 합니다.
 
 ## 검증 기록

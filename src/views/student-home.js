@@ -109,7 +109,10 @@ function renderWeekColors(records, day) {
   return (
     `<section class="week-colors" aria-labelledby="week-colors-title">` +
     `<h2 id="week-colors-title">이번 주 나의 마음색</h2><ol class="week-color-list">${days}` +
-    `</ol><p class="week-colors-note">직접 고른 색만 모여요. 비어 있는 날도 괜찮아요.</p></section>`
+    `</ol><p class="week-colors-note">직접 고른 색만 모여요. 비어 있는 날도 괜찮아요.</p>` +
+    // Stage 7: the whole month and past weeks are on the 마음 달력 screen.
+    `<a class="text-link week-colors-link" href="#/student/history">마음 달력에서 돌아보기${icon('chevron')}</a>` +
+    `</section>`
   );
 }
 
@@ -127,6 +130,8 @@ export function renderStudentHome({
   day = dateKey(),
   chatCompleted = false,
   expressionDrafts = {},
+  // Stage 8: 'open' | 'closed' | undefined (see renderHelpContacts).
+  helpRequests,
 } = {}) {
   const mine = ownRecords(records, studentId);
   const today = mine.filter(record => record.date === day);
@@ -178,6 +183,7 @@ export function renderStudentHome({
     `${dateLabel ? `<p class="activity-date">${dateLabel}</p>` : ''}` +
     `<h1 id="activity-home-title">오늘은 어떤 방식으로 ${titleAccent}을 표현하고 싶나요?</h1>` +
     `<p>하고 싶은 활동만 선택해도 괜찮아요.</p></div>${renderWeekColors(mine, day)}</div>` +
-    `<div class="activity-grid">${cards}</div>${renderHelpContacts()}</section>`
+    `<div class="activity-grid">${cards}</div>` +
+    `${renderHelpContacts({ requests: helpRequests })}</section>`
   );
 }

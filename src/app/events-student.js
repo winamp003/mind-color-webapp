@@ -28,9 +28,21 @@ import {
   renderPreservingFocus,
   restoreSelectionFocus,
 } from './render.js';
-import { aiConsent, noticePreference, photoAnalysis, chat, research } from './controllers.js';
+import {
+  aiConsent,
+  noticePreference,
+  photoAnalysis,
+  chat,
+  research,
+  studentHistory,
+} from './controllers.js';
 import { CONTINUE } from './events.js';
 export async function handleStudentClick(button, action) {
+  // Stage 7: 마음 달력 (period, step, day) and "마음 돌아보기" buttons.
+  if (action.startsWith('history-') && appState.session.role === 'student') {
+    await studentHistory.click(action, button);
+    return;
+  }
   if (
     action === 'research-toggle' &&
     appState.session.role === 'student' &&

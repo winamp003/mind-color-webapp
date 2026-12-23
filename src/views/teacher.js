@@ -2,6 +2,7 @@ import { escapeHtml as esc, icon, formatDate } from '../ui.js';
 import { canTeacherRead, recordLabel } from '../domain.js';
 import { buildTeacherDashboard } from '../teacher-dashboard.js';
 import { renderSavedMindSummary } from './mind-summary.js';
+import { renderTeacherComments } from './feedback-notes.js';
 import {
   renderAutomaticCopy,
   renderTeacherDashboard,
@@ -36,7 +37,8 @@ export function renderTeacher({
   const permitted = records.filter(canTeacherRead);
   const studentFor = record =>
     students.find(student => student.id === record.studentId) || { name: '학생', number: '' };
-  const hasFeedback = record => Boolean((record.persistedFeedback ?? record.feedback)?.trim());
+  // A sent comment (text or sticker) counts; an unsent draft in the form does not.
+  const hasFeedback = record => record.hasFeedback === true;
   const shared = permitted.filter(record => record.shared);
   const submitted = permitted.filter(record => record.submitted);
   const heading = (label, title, description, extra = '') =>
@@ -177,14 +179,8 @@ export function renderTeacher({
             : ''
         }` +
         `<p class="principle-note">색과 감정의 의미는 학생이 직접 선택한 표현입니다. 사진이나 색만으로 감정을 해석하지 않아요.</p>` +
-        `<form id="feedback-form" data-id="${esc(selected.id)}">` +
-        `<label class="field" for="teacher-feedback"><span>학생에게 전할 피드백</span>` +
-        `<textarea ${selected.feedbackEditable === false ? 'disabled' : ''} id="teacher-feedback" name="feedback" required maxlength="1000" rows="5" placeholder="표현에서 발견한 점과 더 나누고 싶은 질문을 적어 주세요.">` +
-        `${esc(selected.feedback)}</textarea></label>` +
-        `<p class="record-meta">이 기록의 학생에게만 전달됩니다. 최대 1,000자. 다른 교사가 작성한 피드백은 수정할 수 없어요.</p>` +
-        `<button class="button primary" type="submit" ${selected.feedbackEditable === false ? 'disabled' : ''}>` +
-        `${icon('chat')}${hasFeedback(selected) ? '피드백 수정하기' : '피드백 전하기'}</button>` +
-        `</form></article>`
+        renderTeacherComments(selected) +
+        `</article>`
       : `<section class="panel detail-panel"><div class="empty-state">${icon('leaf')}` +
         `<h2>기록을 기다리고 있어요</h2><p class="muted">공유 또는 제출된 기록을 선택하면 여기에 표시됩니다.</p></div>` +
         `</section>`;

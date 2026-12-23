@@ -1,4 +1,5 @@
 import { escapeHtml as esc, icon, brandMark } from '../ui.js';
+import { privacyText } from '../privacy-text.js';
 export function renderAuth({
   status,
   error = '',
@@ -49,7 +50,7 @@ export function renderAuth({
     `<h1 id="auth-intro-heading">오늘의 마음을<br>편하게 표현해 보세요.</h1>` +
     `<p class="muted">색, 감정, 사진, 글, 대화 중<br>지금 나에게 맞는 방법을 선택해요.</p>` +
     `<ul class="auth-features"><li>${icon('check')}<span>원하는 활동만, 부담 없이</span></li>` +
-    `<li>${icon('lock')}<span>나의 기록은 기본 비공개</span></li><li>${icon('share')}` +
+    `<li>${icon('lock')}<span>${privacyText().loginBullet}</span></li><li>${icon('share')}` +
     `<span>내가 선택한 내용만 공유</span></li></ul></section>` +
     `<section class="panel auth-panel"><span class="tiny-icon">${icon('lock')}` +
     `</span><h2>` +
@@ -112,7 +113,7 @@ export function renderAuth({
     `<div class="auth-principles">${icon('heart')}` +
     `<p>사진과 색으로 감정을 판단하지 않아요.<br>학생이 자신의 표현과 공유 여부를 직접 선택해요.</p></div></section>` +
     `</main>` +
-    `<footer class="auth-footer">실제 학생 개인정보 대신 테스트 계정과 가상 데이터만 사용하세요.</footer>` +
+    `<footer class="auth-footer">개인정보는 학교에서 받은 동의서 안내에 따라 처리해요.</footer>` +
     `</div>`
   );
 }

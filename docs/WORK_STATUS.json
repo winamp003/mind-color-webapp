@@ -1,4 +1,332 @@
 {
+  "worksheetHumanReview20261223": {
+    "date": "2026-12-23",
+    "status": "live-run-and-review-done-problems-found",
+    "request": "학습지 AI 문장 사람 검토 실제로 돌려 줘 (A8, 최대 6회·USD 0.03·1회)",
+    "record": "test-results/human-review-worksheet/review-20261222T203935Z/ (ratings.json, worksheet/live-.../summary.json; 코드·숫자만)",
+    "calls": 5,
+    "reportedTokenUsd": 0.001036225,
+    "reservedUsd": 0.0080203125,
+    "automaticRetries": 0,
+    "server": {
+      "toneAccepted": "4/4 (보류 0)",
+      "solarOutline": "AI_HELD / MEANING_RISK (모델 자체 보류), 본문 안 보냄",
+      "ohmOutline": "PROPOSED",
+      "ohmBody": "INVALID_AI_OUTPUT (502)",
+      "preservationAllTrue": true
+    },
+    "review": {
+      "verdict": "PROBLEMS_FOUND",
+      "toneSolar1": "모두 맞음",
+      "toneSolar2": "모두 맞음",
+      "toneOhm1": "W2 아님(힌트), W1·W4·OK 애매함",
+      "toneOhm2": "모두 맞음",
+      "outlineOhm": "W6 아님(구성), W3·W5·OK 애매함"
+    },
+    "reviewerExplanation": "옴의 법칙 1번 W2 아님은 검토자 실수(힌트 없음, ratings.json은 그대로 둠). 구성안 W6 아님의 까닭은 '절대 만지지 마시오.'가 그대로 남은 딱딱한 말투",
+    "userDecisionC40": "안전·금지 문장 끝말만 허용(마시오→마세요·마십시오, 하시오→하세요·하십시오). 사용자가 서버 검사 약화를 알고 확인함",
+    "change": {
+      "server": "server/learning-assist-rules.mjs SAFETY_ENDING_SWAPS + safetyVariants: 안전 문장은 원문 또는 끝말만 바꾼 형태가 있어야 함. NEGATION은 마세요·마십시오를 원문의 마시오 개수만큼만 인정",
+      "guidance": "server/learning-generation-live.mjs: 끝말만 마세요·하세요(두 말투 모두), 절대·부정어·다른 말 그대로, 다른 끝말 금지. 지침 길이는 예전보다 39바이트 김, 실제 확인 도구 입력 상한 안(최소 여유 281바이트)",
+      "notChanged": "1단계 로컬 규칙, 서버의 다른 검사, 실제 확인 도구 상한",
+      "tests": "tests/learning-assist-levels.test.js: 고정 기대값 갱신(마세요 바꿈 → 위반 없음) + 허용 5·거부 8 사례 테스트"
+    },
+    "verification": "npm test 1122/1122, format 통과, worksheet 도구 preflight 통과, Rules 65/65, Emulator 통합 240/240, DEV 체험 59/59, 운영 빌드 검사 1/1, 빌드 통과, Rules 해시 01a07e53… 변경 없음",
+    "next": "바뀐 지침·검사의 실제 확인은 새 승인 필요(이 도구의 잠금이 있어 다시 실행하려면 잠금 처리도 정해야 함)",
+    "dryRunRefresh": "docs/DEPLOY_DRYRUN_7_10_20261223.md 7절: 막는 문제 없음, 커밋될 파일 538"
+  },
+  "overnightWork20261223": {
+    "date": "2026-12-23",
+    "status": "completed-local",
+    "request": "잠자는 사이 승인 없이 할 수 있는 작업 계속, 승인·질문은 모아 두기",
+    "controlFocusFix": {
+      "cause": "우리 반 기록에서 '우리 반 한눈에' 통계가 늦게 와 화면을 다시 그리면 id 없는 '기록 보기' 버튼의 포커스가 body로 빠짐(재현함). homeroom-comments.spec.js 간헐 실패의 원인",
+      "fix": "src/app/render.js renderPreservingFocus({ keepControl }): 같은 태그·같은 data-* 속성의 요소가 하나뿐이면 그 요소로 포커스를 되돌림. src/app/controllers.js의 교사 업무·우수작·도움 요청에서 결과 위치(hint)가 없는 다시 그리기에만 켬",
+      "tests": "homeroom-comments.spec.js에 늦은 한눈에 응답 테스트 1개(고치기 전 연결에서 실패 확인)",
+      "notDone": "학급 데이터 구독 같은 다른 늦은 응답은 그대로(C39로 사용자에게 물음)"
+    },
+    "devDemoFocusFix": {
+      "fix": "src/demo-activities-main.js renderPreservingFocus: 위쪽 메뉴·앱 이름 링크를 같은 위치·같은 href로 되돌림",
+      "tests": "tests/e2e/nav-focus.spec.js 2개(360·1440px, 고치기 전 코드에서 2개 모두 실패 확인)"
+    },
+    "teacherDashboardTestWait": {
+      "cause": "DEV 체험 teacher-dashboard.spec.js가 '학급 현황으로' 뒤 #teacher-dashboard만 기다림. 이 id는 학생 상세도 감싸 전환 전에 이미 보여, 주소 변경 이벤트(약 14ms 뒤) 전에 메뉴 링크에 Enter를 누를 수 있었음. 앱 버그 아님",
+      "fix": "테스트만: 주소 #/teacher/overview, 학생 상세 사라짐, #main-content 포커스를 먼저 기다림. 확인 항목 삭제 없음",
+      "evidence": "고치기 전 6회 반복 48개 중 1개 실패, 고친 뒤 10회 반복 80/80"
+    },
+    "uiSweep": {
+      "doc": "docs/UI_SWEEP_20261223.md",
+      "method": "DEV 체험 학생 5·교사 8·관리자 6 화면 × 360·768·1440px 스크린샷 57장, 가로 넘침·작은 컨트롤 자동 수집, 하단 탭 글자 간격 측정",
+      "result": "가로 넘침 0",
+      "fixes": [
+        "우리 반 기록 '학생이 고른 색'에 색 견본(renderColorCountList): 같은 이름의 다른 색이 똑같은 줄로 보이던 문제",
+        "교사 하단 탭 8개(360px) 글자 붙음: 탭 안쪽 여백 3px로 두 줄 처리, 최소 간격 약 2px → 8.5px",
+        "날짜 칸 안 달력 단추에 키보드가 가면 칸 테두리가 사라짐: input[type=date]:focus-within에 같은 테두리"
+      ],
+      "keyboard": "학생·교사·관리자 메뉴 화면 × 360·1440px Tab 최대 60번: body로 빠짐 0, 크기 0 0, 테두리 없음은 날짜 칸 달력 단추뿐(고침)",
+      "tests": "단위 1개(teacher-dashboard-stage7), e2e 4개(ui-preview 'eight teacher tabs' 3개: 고치기 전 CSS에서 360px 실패 확인, 'date field keeps its focus ring' 1개: 고치기 전과 같은 상태에서 실패 확인)"
+    },
+    "worksheetHumanReviewTool": "scripts/human-review-worksheet.mjs 만듦(실행 안 함, A8 승인 대상). docs/HUMAN_REVIEW_20261219.md 12절",
+    "deployDryRun": "docs/DEPLOY_DRYRUN_7_10_20261223.md: 막는 문제 없음(별도 실험 폴더, 운영 변경 없음)",
+    "verification": {
+      "note": "화면·키보드 점검 수정까지 모두 담은 뒤 다시 실행(2026-12-23 01:40~02:00 KST)",
+      "unit": "1121/1121",
+      "format": "통과",
+      "rules": "65/65",
+      "emulatorIntegration": "240/240",
+      "e2e": "59/59",
+      "production": "1/1",
+      "build": "통과",
+      "rulesSha": "01a07e53…6435 변경 없음",
+      "earlier": "화면 점검 전 실행: e2e 첫 실행 54/55(teacher-dashboard 테스트 기다림), 수정 뒤 55/55"
+    },
+    "collectedForUser": [
+      "A6 7~10단계 배포",
+      "A8 학습지 AI 문장 사람 검토 실제 실행(A7 포함)",
+      "A4 대화 재확인",
+      "C38 명단 채우기 관리자 화면",
+      "C39 포커스 되돌리기를 다른 늦은 응답에도 넓히기",
+      "B1·B2·B3·B4·C35 학교 결정"
+    ]
+  },
+  "parallelWork20261222Night": {
+    "date": "2026-12-22",
+    "status": "completed-local",
+    "request": "승인·질문은 모아 두고 승인 없이 할 수 있는 작업은 병렬로 계속",
+    "navFocusFix": {
+      "cause": "교사 로그인 직후 늦은 응답마다 renderPreservingFocus가 #app 전체를 다시 그림(약 0.8초에 6~8번). id 없는 위쪽 메뉴·앱 이름 링크의 포커스가 body로 빠져 Enter가 사라짐(재현함). group-class-worksheets.spec.js:491 간헐 실패의 원인",
+      "fix": "src/app/render.js renderPreservingFocus: 포커스가 .main-nav a 또는 a.brand에 있었으면 같은 위치·같은 href 링크로 되돌림. HTML 변경 없음",
+      "tests": "tests/firebase-e2e/nav-focus.spec.js 3개(수정 전 코드에서 3개 모두 실패 확인)",
+      "doc": "docs/FLAKY_NAV_FOCUS_20261222.md",
+      "notDone": "DEV 체험(src/demo-activities-main.js)의 같은 함수는 그대로"
+    },
+    "oldTabCompat": {
+      "doc": "docs/OLD_TAB_COMPAT_7_10_20261222.md",
+      "result": "위험 없음. 서버 함수 삭제·이름 변경 없음. 운영과 다른 서버 코드는 학습지·학급 요청·학급 삭제 조건뿐",
+      "caution": "옛 관리자 탭으로 첫 로그인 승인 시 schoolRoster·학급 배정·교과 등록이 빠짐(명단을 나중에 채울 화면 없음) → 관리자 먼저 새로고침 안내를 DEPLOY_PREP_7_10 4절에 추가",
+      "method": "정적 분석과 메모리 안 실행. 옛 화면+새 서버 Emulator 실행은 안 함"
+    },
+    "finalVerification": {
+      "unit": "1111/1111",
+      "format": "통과",
+      "rules": "65/65",
+      "emulatorIntegration": "239/239",
+      "e2e": "53/53",
+      "production": "1/1",
+      "build": "통과",
+      "rulesSha": "01a07e53…6435 변경 없음"
+    },
+    "collectedForUser": [
+      "A6 7~10단계 배포",
+      "A7 학습지 2·6단계 실제 재확인",
+      "A4 대화 재확인",
+      "A8 학습지 AI 문장 사람 검토 방법",
+      "B1·B2·B3·B4·C35 학교 결정"
+    ]
+  },
+  "worksheetAssistLive20261222": {
+    "date": "2026-12-22",
+    "status": "live-run-done-guidance-updated-local",
+    "request": "학습지 실제 AI 확인 돌려 줘 (A3, 사용자 승인: 6회·한도 USD 0.03·1회 실행)",
+    "liveRun": {
+      "startedKst": "2026-12-22 23:14",
+      "record": "test-results/worksheet-assist-live/live-20261222T141452Z/summary.json (코드·숫자만)",
+      "calls": 5,
+      "planned": 6,
+      "notSent": "solar-L6-body (구성안 미완성: NUMBER_ADDED)",
+      "reportedTokenUsd": 0.001042,
+      "reservedMaxUsd": 0.00775,
+      "timeouts": 0,
+      "retries": 0,
+      "preservation": "5/5 통과",
+      "serverHeld": [
+        "ohm-L2 Q1 REQUIREMENT_CHANGED (NEGATION_CHANGED, SAFETY_CHANGED)",
+        "solar-L6-outline Q1 NUMBER_ADDED"
+      ],
+      "accepted": "solar-L2 2/2, ohm-L2 1/2, ohm-L6 outline 완성, ohm-L6 body 받아들여짐 (교사 확인 대기)",
+      "humanReview": "안 함 (응답 원문을 남기지 않음)"
+    },
+    "guidance": {
+      "file": "server/learning-generation-live.mjs assistInstructions",
+      "added": [
+        "안전·금지 문장 끝말까지 그대로, 마시오→마세요 금지, 부정 낱말 유지",
+        "문항 문장에 적힌 숫자만, 표·자료 값 옮기지 않기, 활동·단계 숫자 번호 금지"
+      ],
+      "serverChecks": "변경 없음",
+      "tests": "tests/learning-assist-levels.test.js에 지침 문장·서버 검출 고정, assist+live 40/40",
+      "preflight": "PREFLIGHT_OFFLINE_PASSED (lockAbsent false → readyForLive false)",
+      "liveRecheck": "안 함 (새 승인과 잠금 처리 필요)"
+    },
+    "incident": "지침 편집 중 작은따옴표로 server/learning-generation-live.mjs 문법 오류 약 2분(23:19–23:21 KST). 고침. 병렬 작업 2곳에 알림"
+  },
+  "assistSwitch20261222": {
+    "date": "2026-12-22",
+    "status": "completed-local",
+    "request": "철회 처리는 그대로 두고, 학습지 AI 전용 스위치 만들어 줘",
+    "c34": "사용자 확인: 추천안 그대로 유지 (코드 변경 없음, 문서만 '결정됨'으로)",
+    "c36AssistSwitch": {
+      "name": "LEARNING_ASSIST_AI_ENABLED (서버 전용, 기본 꺼짐, 운영 미등록)",
+      "behavior": [
+        "학습지 AI 도움 2·6단계는 LEARNING_GENERATION_ENABLED와 LEARNING_ASSIST_AI_ENABLED가 모두 'true'일 때만 실제 호출",
+        "꺼져 있으면 하루 예산 예약 없음, OpenAI 호출 없음, 변경은 PROVIDER_REQUIRED로 보류(교사 화면: 실제 생성 연결이 꺼져 있어 만들지 않았어요)",
+        "1·3·4·5단계와 기존 방식 맞춤 생성은 영향 없음. Emulator·DEV 체험 모의 생성도 그대로",
+        "실제 확인 도구(A3)는 자기 프로세스 안에서만 두 스위치를 켬"
+      ],
+      "changed": [
+        "server/learning-generation-live.mjs (assistConfigured, provider.ready)",
+        "server/learning-worksheet-firebase.mjs (liveProvider.assistReady)",
+        "server/learning-worksheet-core.mjs (live 판단에 assistReady === true 추가)",
+        "scripts/verify-worksheet-assist-live.mjs, scripts/lib/worksheet-assist-live.mjs (도구 내부 스위치)",
+        "tests/fixtures/assist-worksheets.mjs (live 옵션), tests/learning-assist-levels.test.js (+2), tests/learning-worksheet.test.js (+1)",
+        "AGENTS.md §9, docs/PENDING_USER_DECISIONS_20261220.md, docs/DEPLOY_PREP_7_10_20261222.md, docs/STAGE9_AI_ASSIST_LEVELS_20261219.md, docs/GUIDE_ADMIN.md, docs/SYSTEM_OVERVIEW_20261222.md, docs/GROUP_CLASS_WORKSHEETS_20261220.md"
+      ]
+    },
+    "verification": {
+      "unit": "npm test 1111/1111",
+      "format": "format:check 통과",
+      "rules": "65/65",
+      "emulatorIntegration": "235/236. 실패 1: group-class-worksheets.spec.js:491 openWorksheets에서 메뉴 Enter 뒤 학습지 화면이 5초 안에 안 뜸(화면은 학급 현황에 머묾). 화면 코드 변경 없음. 같은 파일 5회 반복 15/15 통과 → 타이밍 문제로 판단, 원인 확정 아님. failed 백업 mind-color-worksheet-assist-switch-e2e-flake-failed-20261222-225308-972-KST-dffd8f",
+      "e2e": "53/53",
+      "production": "1/1",
+      "build": "통과. 새 스위치 이름은 dist에 없음",
+      "preflight": "verify-worksheet-assist-live --preflight PREFLIGHT_OFFLINE_PASSED, 요청 6개, 예행 6/6, 네트워크 0, 잠금 파일 없음",
+      "rulesSha": "변경 없음 (01a07e53…6435)"
+    },
+    "notVerified": [
+      "실제 OpenAI 호출(A3)",
+      "운영 Netlify 등록·배포"
+    ],
+    "c37": "사용자 결정(2026-12-22): 마음 돌아보기 꺼짐 문장 그대로, 코드 변경 없음",
+    "next": "7~10단계 배포(승인 필요), A3 실제 확인(승인 필요), A4 대화 재확인(승인 필요)"
+  },
+  "awayWork20261222": {
+    "date": "2026-12-22",
+    "status": "completed-local",
+    "request": "운동 중 승인 없이 할 수 있는 작업 계속, 병렬로 (사용자 부재)",
+    "c34CohortWithdrawal": {
+      "status": "implemented-local (추천안, 사용자 확인 필요)",
+      "behavior": [
+        "이미 받은 그룹 학습지는 그대로",
+        "아직 안 받았으면 late에 넣고 그 실행의 다음 배포 때 원본(id는 실행 id 해시)",
+        "동의서 저장 트랜잭션에서 memberUids array-contains로 실행을 찾아 그룹·AI 제안·학습지 명단에서 제거",
+        "저장 없이 만료된 동의는 배포 때 같은 처리"
+      ],
+      "changed": [
+        "server/learning-cohort.mjs (withdrawFromRun, withdrawFromSheet, cohortLateDeliveryId)",
+        "server/learning-worksheet-core.mjs (memberUids, cohortLateStudents, publish)",
+        "server/learning-worksheet-firebase.mjs, server/learning-worksheet-memory.mjs (lapsed, activeStudents)",
+        "server/staff-firebase.mjs (cohortWithdrawals in saveConsents transaction)",
+        "src/learning-worksheets.js (배포 안내 \"N명은 기본 학습지(원본)로 받았어요\")",
+        "tests/cohort-withdrawal.test.js (5), tests/firebase-e2e/first-login-approval.spec.js, tests/firebase-e2e/group-class-worksheets.spec.js"
+      ],
+      "verification": {
+        "unit": "cohort-withdrawal 5/5 + group-class-worksheets 12/12",
+        "emulator": "first-login-approval 4/4, group-class-worksheets 3/3 (C34 케이스 포함)",
+        "caughtByExistingTest": "원본 사본 id에 cohort- 실행 id가 들어감 → 해시 id로 수정"
+      },
+      "notIncluded": "DEV 체험 동의서 저장은 정리하지 않음"
+    },
+    "transitionCompat": {
+      "lab": "C:/Dev/mind-color-compat-1to6-20261222 (git archive bfc8562 + 작업본 Rules·인덱스)",
+      "rules": "54/54",
+      "browser": "211/213",
+      "failures": [
+        "app.spec.js:435 교사 피드백 수정 — 새 Rules가 수정 금지(의도)",
+        "user-approval.spec.js:259 — 복사본에 .env/.admin 없음(환경 차이)"
+      ],
+      "meaning": "학생 저장이 막히는 구간 없음"
+    },
+    "deployPrep": {
+      "doc": "docs/DEPLOY_PREP_7_10_20261222.md (에이전트 작성, 5절 전환 결과는 직접 기록)",
+      "gapFixed": "docs/DEPLOY_READINESS_20261219.md 25행을 2f8efc4 판으로 (다른 차이 없음 확인)",
+      "flagged": [
+        "학습지 AI 도움 2·6단계는 LEARNING_GENERATION_ENABLED를 따름 → 운영에 켜져 있으면 배포 직후 실제 호출",
+        "마음 돌아보기 꺼짐 문장 \"나와 담임 선생님만\" (결정 필요, 고치지 않음)",
+        "승인 때 schoolRoster(이름·학번) 저장은 스위치와 무관 → 보관 기간 B1·C35와 함께"
+      ]
+    },
+    "backupBefore": "C:/Dev/mind-color-backups/mind-color-staff-switch-plan-completed-20261222-174848-651-KST-ee3135 (이후 변경 없음에서 시작)",
+    "worksheetAssistLiveTool": {
+      "files": [
+        "scripts/verify-worksheet-assist-live.mjs",
+        "scripts/lib/worksheet-assist-live.mjs",
+        "tests/fixtures/worksheet-assist-live-scenarios.mjs",
+        "tests/worksheet-assist-live.test.js",
+        "docs/STAGE9_AI_ASSIST_LEVELS_20261219.md §5"
+      ],
+      "preflight": "PREFLIGHT_OFFLINE_PASSED, network 0, 6 calls planned, cap USD 0.03 (listed prices ~0.0105, worst ~0.0206)",
+      "tests": "11/11",
+      "liveRun": "not run (approval A3 needed); no lock file"
+    },
+    "newDecisions": [
+      "C36 학습지 AI 도움 2·6단계 전용 스위치",
+      "C37 마음 돌아보기 꺼짐 문장과 켠 뒤 소급 열람"
+    ],
+    "finalVerification": {
+      "unit": "1108/1108",
+      "formatCheck": "pass",
+      "rules": "65/65 (test:firebase 안)",
+      "firebaseIntegration": "236/236 (9.9m)",
+      "e2e": "53/53",
+      "production": "1/1",
+      "build": "pass",
+      "rulesSha256": "01a07e535bf6ff1c1b31221eb1698a9e06cae145df822dc70c7c256e56756435 (변경 없음)"
+    },
+    "notVerified": [
+      "실제 OpenAI 호출",
+      "운영 로그인 흐름",
+      "DEV 체험 동의서 저장의 그룹 정리(구현 안 함)"
+    ],
+    "production": "변경 없음",
+    "labs": [
+      "C:/Dev/mind-color-fixlab",
+      "C:/Dev/mind-color-compat-1to6-20261222 (남겨 둠)"
+    ]
+  },
+  "staffSwitchPlan20261222": {
+    "date": "2026-12-22",
+    "decision": "나눠서 켜고, Netlify 등록은 내가 직접 할게",
+    "plan": [
+      "7~10단계를 STAFF_DUTIES 스위치 꺼진 채로 배포·확인(Rules·푸시는 각각 승인)",
+      "학교: 종이 동의서 받기, 보호자 안내(담임 열람, 임시 관리자 전체 열람)",
+      "사용자가 Netlify에 VITE_STAFF_DUTIES_ENABLED(Builds)·STAFF_DUTIES_ENABLED(Functions) = true, Production 등록",
+      "새 배포 후 관리자 메뉴 확인 → 동의서 등록·교과 배정·임시 관리자 기간"
+    ],
+    "doc": "docs/GUIDE_ADMIN.md §11",
+    "production": "변경 없음"
+  },
+  "consentWording20261222": {
+    "date": "2026-12-22",
+    "status": "completed-local",
+    "request": "동의 화면 문구부터 바꿔 줘",
+    "decisions": {
+      "C33": "가상 계정 문구 삭제, 보관·파기 기간·국외 처리·문의처는 \"학교에서 받은 동의서 안내를 따라요\" (사용자 선택)",
+      "C25": "다시 묻지 않음: CONSENT_VERSION v1 유지, \"개인 마음 기록 저장\" 문장 그대로 (사용자 선택)"
+    },
+    "changed": [
+      "src/views/consent.js (동의 시작 줄의 \"가상 계정 전용\" 삭제, 처리 안내 제목·보관 문장·마지막 문장)",
+      "src/views/auth.js (로그인 화면 아래 문구)",
+      "src/views/app-layout.js (이용 안내 창 제목과 \"실제 학생 정보는 입력하지 마세요\" 삭제)",
+      "src/privacy-text.js (nameNote: 꺼짐은 예전 문장, 켜짐은 승인 뒤 맡은 선생님도 볼 수 있음)",
+      "src/views/first-login.js (이름 안내를 privacyText().nameNote로)",
+      "tests/consent-wording.test.js (새 테스트 4개)",
+      "docs/PENDING_USER_DECISIONS_20261220.md, docs/HOMEROOM_COMMENTS_PRIVACY_TEXT_20261220.md, docs/DEPLOY_PREP_20261219.md, docs/PRIVACY_CONSENT_20261217.md, AGENTS.md"
+    ],
+    "verification": {
+      "unit": "1092/1092",
+      "formatCheck": "pass",
+      "e2e": "53/53",
+      "emulatorSpecs": "student-consent, first-login-approval, class-requests 14/14",
+      "build": "pass",
+      "production": "1/1"
+    },
+    "notVerified": [
+      "전체 test:firebase 재실행",
+      "운영 반영(7~10단계와 함께, 별도 승인)"
+    ],
+    "production": "변경 없음. 운영(1~6단계)은 예전 문구 그대로",
+    "backupBefore": "C:/Dev/mind-color-backups/mind-color-consent-wording-before-20261222-173335-416-KST-d01ce6"
+  },
   "productionDeploy20261222": {
     "date": "2026-12-22",
     "approval": "동의는 사용자가 따로 받음, 공감 지침 그대로, 인덱스·Rules는 사용자가 CLI로, 오늘 바로 / \"응, 커밋하고 푸시까지 진행해 줘\" (2026-12-22)",
@@ -53,6 +381,7 @@
       "운영 실제 OpenAI 호출(0회)"
     ],
     "rollback": "Netlify 6b1c248dc88d32e17bbc7082 + Rules 88a25058…a323 (승인 필요)",
+    "mainTreeNote": "작업본 main 브랜치는 1e89525 그대로(작업 파일 미변경). 브랜치 맞추기는 사용자 승인 뒤",
     "hotfix": {
       "commit": "bfc8562",
       "push": "f4d642d..bfc8562 (15:38:29 KST)",
@@ -70,6 +399,178 @@
         "real teacher account class switch on production"
       ]
     }
+  },
+  "stage7to10Parallel": {
+    "stage": "stage7-10-parallel-wave1-2",
+    "status": "stage 10 integration verified locally (browser/emulator); not deployed",
+    "startedAt": "2026-12-19T23:14:30+09:00",
+    "specs": [
+      "docs/ROADMAP_7_10_20261219.md",
+      "docs/AI_ASSIST_LEVELS_SPEC_20261219.md"
+    ],
+    "decisions": "docs/ROADMAP_7_10_20261219.md 결정 기록 D1~D4(담임·임시관리자 비공개 기록 열람, 숫자 순위+동의한 글만 AI, 교과담임 학생별 감정, 감정 학습지 AI 제안·교사 결정; 동의는 종이)",
+    "tracks": {
+      "deployPrep": {
+        "status": "완료(문서)",
+        "doc": "docs/DEPLOY_PREP_20261219.md"
+      },
+      "stage7Student": {
+        "status": "진행 중(23:50 사용 한도로 멈춘 뒤 00:12 재개)",
+        "doc": "docs/STAGE7_STUDENT_HISTORY_20261219.md"
+      },
+      "stage7TeacherAndComments": {
+        "status": "진행 중(같은 이유로 재개)",
+        "doc": "docs/STAGE7_TEACHER_DASHBOARD_FEEDBACK_20261219.md"
+      },
+      "stage9AssistLevels": {
+        "status": "completed-local-unit",
+        "doc": "docs/STAGE9_AI_ASSIST_LEVELS_20261219.md",
+        "unit": "npm test 950/950"
+      },
+      "rolesFirstLoginConsent": {
+        "status": "진행 중(00:13 시작)",
+        "doc": "docs/ROLES_AND_FIRST_LOGIN_20261220.md"
+      },
+      "next": [
+        "추가기능3 임시 관리자 우수작 선정",
+        "8단계 도움 요청(상담 담당 역할 사용)",
+        "추가기능2 그룹·학급 학습지",
+        "대시보드·코멘트에 담임 비공개 기록 연결",
+        "10단계 통합 검증"
+      ],
+      "rolesFirstLogin": {
+        "status": "completed-local-unit",
+        "doc": "docs/ROLES_AND_FIRST_LOGIN_20261220.md",
+        "unit": "npm test 948/950 (2 failures in learning-assist-client while stage 9 mid-edit)",
+        "notRun": [
+          "test:e2e",
+          "test:firebase",
+          "test:production",
+          "build",
+          "DOM snapshots",
+          "360/768/1440 browser"
+        ]
+      },
+      "wave2": {
+        "status": "in-progress",
+        "started": "2026-12-20T07:32:08+09:00",
+        "agents": [
+          "feature3 excellence selection",
+          "stage8 help requests",
+          "homeroom comments + privacy wording"
+        ],
+        "docsDue": [
+          "docs/EXCELLENCE_SELECTION_20261220.md",
+          "docs/HELP_REQUESTS_20261220.md",
+          "docs/HOMEROOM_COMMENTS_PRIVACY_TEXT_20261220.md"
+        ],
+        "note": "usage limit 2026-12-20 ~12:08 (weekly); resumed 2026-12-22 06:50"
+      },
+      "feature2GroupClass": {
+        "status": "in-progress",
+        "docDue": "docs/GROUP_CLASS_WORKSHEETS_20261220.md"
+      },
+      "stage8HelpRequests": {
+        "status": "completed-local-unit",
+        "doc": "docs/HELP_REQUESTS_20261220.md",
+        "unit": "help-requests-core 12/12, help-requests-client 14/14; npm test 980/987 (7 failures in other in-progress areas)",
+        "delivery": "OFF by default; Emulator/DEV only"
+      }
+    },
+    "parallelRules": "한 작업 폴더에서 파일 담당을 나눔. 브라우저·Emulator·빌드·백업은 조정자만 실행",
+    "backupBefore": "C:/Dev/mind-color-backups/mind-color-stage7-10-wave1-before-20261219-231430-938-KST-1a4b99",
+    "updatedAt": "2026-12-22T07:00:12+09:00",
+    "coordinatorRuns": [
+      {
+        "at": "2026-12-20T07:32:08+09:00",
+        "cmd": "npm run test:rules",
+        "result": "61/61 pass"
+      },
+      {
+        "at": "2026-12-22 12:10-13:00 KST",
+        "backup": "C:/Dev/mind-color-backups/mind-color-stage7-10-bugs-ab-fixed-in-progress-20261222-121014-919-KST-8ed28d (515 files, verified)",
+        "npmTest": "1077/1077",
+        "formatCheck": "pass",
+        "testRules": "65/65",
+        "testE2e": "53/53",
+        "testFirebaseRun1": {
+          "result": "stopped at test 140/236 with about 70 failures",
+          "cause": "src/app/events.js submit listener awaited studentHistory.submit(event) before the preventDefault of later forms; forms sent by requestSubmit() from script (chat Enter key, tests) navigated natively (GET ?email=...). Native user clicks happened to work because the microtask checkpoint runs before the default action.",
+          "fix": "studentHistory.submit answers other forms synchronously (src/student-history-controller.js); events.js checks it without await first; unit test added (tests/student-history.test.js)",
+          "npmTestAfterFix": "1078/1078"
+        },
+        "testFirebaseRun2": {
+          "result": "217 passed, 19 failed (45.3m)",
+          "failures": {
+            "teacherDutyRequest": "7 existing specs (auto-sharing x2, main-safety-net, teacher-dashboard x4) flagged the new same-origin staff-access {action:mine} read on teacher pages; specs now allow exactly that request (tests/firebase-e2e/helpers/teacher-duty-read.js), everything else still blocked",
+            "groupClassNotice": "app bug: the count notice was wiped by the list reload after creating worksheets; carriedNotice in src/learning-worksheets.js, src/learning-cohorts.js + unit tests",
+            "helpRequestKeys": "spec key order only (same 17 keys)",
+            "adminHistoryNav": "app bug: activeNavPage mapped admin history to records; student-only mapping in src/app/routes.js and src/demo-activities-main.js + unit test",
+            "excellenceFits": "app CSS bug: .excellence-table-wrap lacked position:relative, sr-only labels widened the 360px page; src/theme.css + unit test",
+            "bulkApprovalRefresh": "likely focus race on the id-less refresh button; id class-request-refresh added (src/views/class-requests.js) + unit test; needs browser confirmation",
+            "homeroomCommentsFixture": "spec fixture wrote membership after records (read window: records after joining only); memberships dated 3 days back, class-move test now checks a record written after the move",
+            "studentHistoryForceClick": "spec clicked an aria-disabled button (Playwright waits for enabled); click forced",
+            "mainSafetyNetSetupHang": "one test hung 27.4m setting up page (environment?); rerun"
+          },
+          "extraFixes": [
+            "submit listener: if (form.method !== dialog) event.preventDefault() first (src/app/events.js) + guard test",
+            "homeroom overview period buttons and duty reload keep focus (src/staff-access.js, src/views/homeroom-duty.js, src/views/staff-duties.js, tests/duty-focus.test.js)"
+          ],
+          "labCopy": "C:/Dev/mind-color-fixlab (fixes made there while the suite ran, 24 files copied back)"
+        },
+        "npmTestAfterSync": "1084/1084",
+        "backup2": "C:/Dev/mind-color-backups/mind-color-stage7-10-integration-fixes-in-progress-20261222-135156-863-KST-c26180 (518 files, verified)",
+        "testFirebaseRun3": "234/236; excellence (limitToLast descending key scan refused by Firestore; 360px grid/fieldset overflow) fixed; teacher-dashboard intermittent stuck loading",
+        "classWaitBug": "repository loadClass awaited first snapshots of listeners that a newer class load stopped; start() never finished (4-6 of 20 runs). releaseClassWait + Promise.race in src/firebase/repository.js; 20/20 after; guard test tests/repository-class-wait.test.js. Same code in production 69c3cef -> hotfix approved (if deploy copy passes)",
+        "finalVerification": {
+          "at": "2026-12-22 ~15:10 KST",
+          "npmTest": "1088/1088",
+          "formatCheck": "pass",
+          "testRules": "65/65 (earlier same day, Rules unchanged since)",
+          "testE2e": "53/53 (before the last two server/CSS/repository fixes)",
+          "testFirebase": "236/236 (13.2m)",
+          "testProduction": "1/1",
+          "build": "pass"
+        }
+      }
+    ],
+    "backups": [
+      {
+        "at": "2026-12-20T07:32:08+09:00",
+        "path": "C:/Dev/mind-color-backups/mind-color-stage7-10-roles-done-in-progress-20261220-072910-006-KST-efaa06",
+        "files": 454,
+        "verified": true,
+        "status": "in-progress"
+      }
+    ],
+    "next": "wait wave2 + stage9; then full sequential verification (npm test, test:e2e, test:firebase incl. class-requests spec update, test:production, format:check, build, snapshots); then F2 group/class worksheets; stage 10 docs",
+    "deployCandidate1to6": {
+      "worktree": "C:/Dev/mind-color-deploy-1to6",
+      "branch": "deploy-stage1-6 (local, no commit)",
+      "source": "backup mind-color-stage7-10-wave1-before-20261219-231430-938-KST-1a4b99 (401 files, all sourceSha256 matched; WORK_STATUS original rebuilt and hash-matched)",
+      "rulesSha256": "756083c0dbe13e0a55663a9163c821cf709cc22078edf553d14710003c404149",
+      "lockfile": "identical to main",
+      "verification": {
+        "npm test": "832/832 (first run 831/832: .tools local research file missing in copy; fixed by linking .tools)",
+        "format:check": "pass",
+        "test:rules": "54/54",
+        "test:e2e": "52/52",
+        "test:firebase": "212/213; the 1 failure is environment-only: copy has no .env.local/.admin-* files so Vite answers index.html fallback; probe with empty placeholders shows 403 for all 4 paths (placeholders removed). First run 2026-12-20 had 7 failures: 5 Windows 0xC0000142 worker-start errors at session end, 1 same Vite case, 1 chat-quality flake that passed on rerun",
+        "test:production": "1/1",
+        "build": "pass"
+      },
+      "remaining": [
+        "port staff-OFF wording fixes for deploy-prep mismatches (from homeroom/wording agent doc)",
+        "add DEPLOY_PREP doc and refresh stale empathy status in AGENTS/DEPLOY_READINESS of the copy",
+        "re-run affected suites",
+        "user approval: commit, indexes, rules (update .tools deploy tool hash), push"
+      ]
+    },
+    "bugFixes": [
+      "A bulk approval of same-class students (src/class-requests.js, tests/bulk-approval.test.js 5/5)",
+      "B duty screen focus (src/staff-access.js focusDutyResult, tests/duty-focus.test.js 4/4)",
+      "C late preventDefault in app submit listener (2026-12-22)"
+    ]
   },
   "empathyAndLeaveGuard": {
     "date": "2026-12-19",

@@ -43,8 +43,13 @@ import {
   classRequests,
   research,
   studentStart,
+  staffAdmin,
+  staffAccess,
+  helpRequests,
+  excellence,
   accountManagementAvailable,
   classManagementAvailable,
+  staffDutiesAvailable,
 } from './controllers.js';
 export const getStudentToken = async () => {
   if (!appState.session.user || appState.session.role !== 'student')
@@ -73,6 +78,11 @@ function clearSessionData() {
   accountManagement.reset();
   classManagement.reset();
   classRequests.reset();
+  staffAdmin.reset();
+  staffAccess.reset();
+  excellence.reset();
+  // Stage 8: help request drafts and lists are forgotten; late answers are dropped.
+  helpRequests.reset();
   studentStart.reset();
   admin.reset();
   research.reset();
@@ -139,10 +149,22 @@ async function acceptSession(next) {
   appState.loginError = next.error || '';
   if (!next.user || !next.role) {
     render();
+    // First login: the request list (and the self-report form) opens without an extra click.
+    if (next.user && next.status === 'unapproved' && classManagementAvailable())
+      void classRequests.act('refresh', undefined, undefined, { silent: true });
     return;
   }
   if (next.role === 'admin') {
-    if (!['#/admin/users', '#/admin/classes', '#/admin/research'].includes(location.hash))
+    if (
+      ![
+        '#/admin/users',
+        '#/admin/classes',
+        '#/admin/research',
+        '#/admin/staff',
+        '#/admin/consents',
+        '#/admin/history',
+      ].includes(location.hash)
+    )
       history.replaceState(null, '', '#/admin');
     render();
     void admin.load();
@@ -167,6 +189,8 @@ async function acceptSession(next) {
     role: next.role,
     getToken: () => next.user.getIdToken(),
     getConsent: () => aiConsent.state,
+    // Homeroom comments on private records exist only where the staff duties are on.
+    homeroomComments: staffDutiesAvailable(),
     onChange: () => {
       if (
         version !== appState.sessionVersion ||

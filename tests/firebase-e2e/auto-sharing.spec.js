@@ -4,6 +4,7 @@ import { getAuth } from 'firebase-admin/auth';
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 import { studentConsentFixture } from '../fixtures/student-consent.js';
 import handler from '../../netlify/functions/auto-sharing.mjs';
+import { isTeacherDutyRead } from './helpers/teacher-duty-read.js';
 
 test.use({ trace: 'off', video: 'off', screenshot: 'off' });
 const projectId = 'demo-mind-color',
@@ -85,6 +86,8 @@ async function login(page, uid, role, forbiddenClass = '') {
   page.on('pageerror', () => errors.push('browser exception'));
   await page.route('**/*', route => {
     const url = new URL(route.request().url());
+    // A teacher's page reads the duties it may show (stages 7–10); nothing else is allowed.
+    if (role === 'teacher' && isTeacherDutyRead(route.request(), origin)) return route.continue();
     if (
       !['127.0.0.1', 'localhost'].includes(url.hostname) ||
       /^\/(?:\.netlify\/functions|api)\//.test(url.pathname)

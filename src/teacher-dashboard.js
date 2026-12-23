@@ -1,4 +1,6 @@
 import { dateKey } from './data.js';
+import { copyFeedbackThread, isFeedbackSticker } from './feedback-notes.js';
+import { mindSummaryError } from './mind-summary.js';
 
 const periods = new Set(['day', 'week', 'month']);
 const text = (value, limit = 2000) =>
@@ -146,6 +148,10 @@ function projectedCopy(source, ids) {
       feedbackEditable: false,
     };
   }
+  const persistedFeedback = Object.hasOwn(source, 'persistedFeedback')
+    ? source.persistedFeedback
+    : source.feedback;
+  const feedbackThread = copyFeedbackThread(source, persistedFeedback);
   return {
     id,
     sourceId,
@@ -159,16 +165,29 @@ function projectedCopy(source, ids) {
     shared: source.shared === true,
     submitted: source.submitted === true,
     sourceType: source.sourceType || (source.submitted && !source.shared ? 'submission' : 'shared'),
-    feedback: text(
-      Object.hasOwn(source, 'persistedFeedback') ? source.persistedFeedback : source.feedback,
-      1000,
-    ),
-    feedbackDraft: Object.hasOwn(source, 'persistedFeedback')
-      ? typeof source.feedback === 'string'
-        ? source.feedback.slice(0, 1000)
+    feedback: text(persistedFeedback, 1000),
+    // Stage 7 add-on 1: every sent comment (text and/or sticker), oldest first. A comment is
+    // never edited, so the form below the list always starts a new one (feedbackInput).
+    feedbackThread,
+    hasFeedback: feedbackThread.length > 0,
+    feedbackDraft: Object.hasOwn(source, 'feedbackInput')
+      ? typeof source.feedbackInput === 'string'
+        ? source.feedbackInput.slice(0, 1000)
         : ''
-      : undefined,
+      : Object.hasOwn(source, 'persistedFeedback')
+        ? typeof source.feedback === 'string'
+          ? source.feedback.slice(0, 1000)
+          : ''
+        : undefined,
+    feedbackStickerDraft: isFeedbackSticker(source.feedbackStickerInput)
+      ? source.feedbackStickerInput
+      : '',
     feedbackEditable: source.feedbackEditable !== false,
+    // The summary the student confirmed travels only inside an individually shared or
+    // submitted copy (never in automatic copies, which return above). Not aggregated.
+    ...(source.mindSummary !== undefined && !mindSummaryError(source.mindSummary)
+      ? { mindSummary: source.mindSummary }
+      : {}),
     // Only a field already present on the consented copy is displayed. Photo
     // bytes, filenames, private originals and AI conversation fields are omitted.
     photoDescription: Object.hasOwn(source, 'photoDescription')
@@ -199,13 +218,52 @@ function groupCopies(copies) {
         key,
         shared: ordered.some(copy => copy.shared),
         submitted: ordered.some(copy => copy.submitted),
-        feedbackPending: ordered.some(copy => !copy.autoShared && !copy.feedback),
+        feedbackPending: ordered.some(copy => !copy.autoShared && !copy.hasFeedback),
         copies: ordered,
       };
     })
     .sort((a, b) => b.date.localeCompare(a.date) || a.key.localeCompare(b.key));
 }
 
+// Stage 7: data-source-agnostic helpers. Each takes record-like objects
+// ({studentId, sourceId, date, color, colorName, emotions, mindSummary?}) that the caller is already
+// allowed to show, so later permitted sources can reuse them. Today the caller is
+// buildTeacherDashboard with the teacher's consented copies, deduplicated per student record.
+export function expressionDistributions(records = []) {
+  return distributions(Array.isArray(records) ? records : []);
+}
+// One entry per calendar day of the range, including days without records.
+export function dailyExpressions(records = [], range) {
+  const list = Array.isArray(records) ? records : [],
+    days = [];
+  if (!range?.valid) return days;
+  for (let day = calendarDate(range.start); iso(day) <= range.end; day = shifted(day, 1)) {
+    const key = iso(day),
+      own = list.filter(record => record.date === key);
+    days.push({
+      date: key,
+      recordCount: own.length,
+      participantCount: new Set(own.map(record => record.studentId)).size,
+      ...distributions(own),
+    });
+  }
+  return days;
+}
+// One student's records in date order, each student record once even when it was both shared
+// and submitted.
+export function expressionFlow(records = []) {
+  const seen = new Set(),
+    flow = [];
+  for (const record of [...(Array.isArray(records) ? records : [])].sort(
+    (a, b) => a.date.localeCompare(b.date) || String(a.id).localeCompare(String(b.id)),
+  )) {
+    const key = JSON.stringify([record.studentId, record.sourceId || record.id]);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    flow.push(record);
+  }
+  return flow;
+}
 function distributions(records) {
   const emotions = new Map(),
     colors = new Map();
@@ -267,7 +325,8 @@ export function buildTeacherDashboard({
       )
     : null;
   const rows = roster.map(student => {
-    const own = current.filter(record => record.studentId === student.id);
+    const own = current.filter(record => record.studentId === student.id),
+      before = previous.filter(record => record.studentId === student.id);
     return {
       ...student,
       recordCount: own.length,
@@ -277,21 +336,15 @@ export function buildTeacherDashboard({
       lastRecordDate: own[0]?.date || '',
       records: own,
       status: own.length ? 'shared-records' : 'no-shared-records',
+      // Stage 7: the student's own words this period and the previous one, counted per record.
+      // Counts of expressions, not a mood score; a student without shared records gets empty lists.
+      emotionCounts: distributions(own).emotions,
+      previousEmotionCounts: distributions(before).emotions,
+      previousRecordCount: before.length,
     };
   });
   const distribution = distributions(current),
-    daily = [];
-  if (range.valid)
-    for (let day = calendarDate(range.start); iso(day) <= range.end; day = shifted(day, 1)) {
-      const key = iso(day),
-        own = current.filter(record => record.date === key);
-      daily.push({
-        date: key,
-        recordCount: own.length,
-        participantCount: new Set(own.map(record => record.studentId)).size,
-        ...distributions(own),
-      });
-    }
+    daily = dailyExpressions(current, range);
   return {
     period: range.period,
     anchor: range.anchor,

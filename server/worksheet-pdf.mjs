@@ -9,6 +9,9 @@ import {
   worksheetHash,
   WorksheetError,
   WORKSHEET_EDITABLE_FIELDS,
+  diagramLayout,
+  isAssistPublicVersion,
+  validateAssistPublicVersion,
 } from './learning-worksheet-core.mjs';
 
 export const WORKSHEET_PDF_FONT = Object.freeze({
@@ -74,6 +77,8 @@ async function loadFont() {
   return fontBytes;
 }
 function validate(version) {
+  // schemaVersion 2 (AI 도움 단계) public copies use the shared strict check.
+  if (isAssistPublicVersion(version)) return validateAssistPublicVersion(version, 'PDF');
   only(version, [
     'id',
     'version',
@@ -308,6 +313,53 @@ async function imageFor(pdf, block) {
   return { embedded, width: width * scale, height: height * scale, pixels: width * height };
 }
 
+export const TEMPLATE_LABELS = Object.freeze({
+  'compare-table': '비교·정리표형',
+  'activity-card': '활동 카드형',
+  mission: '미션 수행형',
+  'observation-log': '관찰·기록형',
+  'case-analysis': '사례 분석형',
+});
+function assistTexts(version) {
+  return [
+    version.title,
+    version.subject,
+    version.unit,
+    ...Object.values(version.fixed),
+    version.studentAssessment || '',
+    version.intro?.title ?? '',
+    version.intro?.text ?? '',
+    ...version.activities.flatMap(a => [a.title, a.text]),
+    version.closing ?? '',
+    version.practice?.title ?? '',
+    version.practice?.text ?? '',
+    ...version.items.flatMap(item => [
+      item.prompt,
+      ...item.blocks.flatMap(block =>
+        block.type === 'table'
+          ? [...block.headers, ...block.rows.flat()]
+          : [block.text || block.alt || ''],
+      ),
+      ...item.visuals.flatMap(v => [
+        v.alt,
+        ...(v.headers ?? []),
+        ...(v.rows ?? []).flat().map(c => c.text),
+        ...(v.nodes ?? []).map(c => c.text),
+        v.root?.text ?? '',
+        ...(v.children ?? []).map(c => c.text),
+      ]),
+      ...(item.template
+        ? [
+            ...item.template.fields.map(f => f.label),
+            ...(item.template.recordTable
+              ? [...item.template.recordTable.headers, ...item.template.recordTable.rows.flat()]
+              : []),
+            ...item.template.selfCheck,
+          ]
+        : []),
+    ]),
+  ];
+}
 export async function renderWorksheetPdf(input) {
   const version = validate(input),
     pdf = await PDFDocument.create({ updateMetadata: false });
@@ -339,26 +391,30 @@ export async function renderWorksheetPdf(input) {
     activityMode: '활동 방법',
     preparation: '준비 활동',
   };
-  const allText = [
-    version.title,
-    version.subject,
-    version.unit,
-    ...Object.values(version.fixed),
-    version.studentAssessment || '',
-    ...version.items.flatMap(item => [
-      item.prompt,
-      ...Object.values(item.support ?? {}),
-      ...(item.blocks ?? []).flatMap(block =>
-        block.type === 'table'
-          ? [...block.headers, ...block.rows.flat()]
-          : [block.text || block.alt || ''],
-      ),
-    ]),
-  ];
+  const allText = isAssistPublicVersion(version)
+    ? assistTexts(version)
+    : [
+        version.title,
+        version.subject,
+        version.unit,
+        ...Object.values(version.fixed),
+        version.studentAssessment || '',
+        ...version.items.flatMap(item => [
+          item.prompt,
+          ...Object.values(item.support ?? {}),
+          ...(item.blocks ?? []).flatMap(block =>
+            block.type === 'table'
+              ? [...block.headers, ...block.rows.flat()]
+              : [block.text || block.alt || ''],
+          ),
+        ]),
+      ];
   for (const value of allText) check(text(value, 5000, true));
   check(
     '학년 반 번호 이름 학습지 학습목표 성취기준 핵심내용 필수과제 학습도달기준 평가안내 총배점 답안작성 계속 교과 단원 문항 점 페이지 ' +
-      Object.values(labels).join(' '),
+      Object.values(labels).join(' ') +
+      ' 활동 틀 그림 설명 선택 연습 배점 없음 마무리 □ → — · ' +
+      Object.values(TEMPLATE_LABELS).join(' '),
   );
   const images = new Map();
   let pixels = 0;
@@ -511,6 +567,118 @@ export async function renderWorksheetPdf(input) {
       lines(block.alt, { size: 9, height: 14, gap: 12 });
     }
   }
+  function answerArea(label, count) {
+    if (!count) return;
+    ensure(40);
+    lines(label, { size: 9, height: 14, gap: 2 });
+    for (let row = 0; row < count; row++) {
+      if (y - 20 < BOTTOM + 16) {
+        next();
+        lines(label + ' (계속)', { size: 9, height: 14, gap: 2 });
+      }
+      page.drawLine({
+        start: { x: MARGIN, y: y - 16 },
+        end: { x: A4[0] - MARGIN, y: y - 16 },
+        thickness: 0.45,
+        color: lineColor,
+      });
+      y -= 20;
+    }
+  }
+  function arrow(x1, y1, x2, y2) {
+    page.drawLine({ start: { x: x1, y: y1 }, end: { x: x2, y: y2 }, thickness: 1, color: black });
+    const angle = Math.atan2(y2 - y1, x2 - x1);
+    for (const side of [-0.45, 0.45])
+      page.drawLine({
+        start: { x: x2, y: y2 },
+        end: { x: x2 - 6 * Math.cos(angle + side), y: y2 - 6 * Math.sin(angle + side) },
+        thickness: 1,
+        color: black,
+      });
+  }
+  // Boxes and arrows drawn as vector shapes from the shared layout; the alt text
+  // is printed below so the picture also reads in black and white.
+  function diagram(visual) {
+    const shape =
+      visual.kind === 'flow'
+        ? { kind: 'flow', nodes: visual.nodes.map(n => n.text) }
+        : { kind: 'structure', root: visual.root.text, nodes: visual.children.map(n => n.text) };
+    const widthIn = Math.min(WIDTH / 72, 4.6);
+    const layout = diagramLayout(shape, widthIn, 10);
+    const height = layout.height * 72 + 8;
+    ensure(height + measure('그림 설명: ' + visual.alt, 9, 14, 12));
+    const top = y;
+    for (const box of layout.boxes) {
+      const bx = MARGIN + box.x * 72,
+        by = top - box.y * 72;
+      page.drawRectangle({
+        x: bx,
+        y: by - box.h * 72,
+        width: box.w * 72,
+        height: box.h * 72,
+        borderWidth: 0.9,
+        borderColor: black,
+      });
+      const values = wrap(box.text, 10, box.w * 72 - 10);
+      const start = by - (box.h * 72 - values.length * 13) / 2;
+      values.forEach((line, i) =>
+        page.drawText(line, {
+          x: bx + (box.w * 72 - font.widthOfTextAtSize(line, 10)) / 2,
+          y: start - 10 - i * 13,
+          font,
+          size: 10,
+          color: black,
+        }),
+      );
+    }
+    for (const a of layout.arrows)
+      arrow(MARGIN + a.x1 * 72, top - a.y1 * 72, MARGIN + a.x2 * 72, top - a.y2 * 72);
+    y -= height;
+    lines('그림 설명: ' + visual.alt, { size: 9, height: 14, gap: 12 });
+  }
+  function drawAssistBody() {
+    if (version.intro) {
+      lines(version.intro.title, { size: 14, height: 20, gap: 6 });
+      lines(version.intro.text, { gap: 12 });
+    }
+    version.items.forEach((item, index) => {
+      const activity = item.activity ? version.activities.find(a => a.id === item.activity) : null;
+      if (activity && version.items.findIndex(i => i.activity === activity.id) === index) {
+        ensure(60);
+        lines(activity.title, { size: 13, height: 19, gap: 4 });
+        if (activity.text) lines(activity.text, { gap: 10 });
+      }
+      const heading = index + 1 + '. ' + item.prompt + ' (' + item.points + '점)';
+      if (measure(heading, 11, 17, 9) > PAGE_CAPACITY) fail('PDF_QUESTION_TOO_LONG');
+      ensure(Math.min(120, measure(heading, 11, 17, 9) + 40));
+      lines(heading, { size: 11, height: 17, gap: 9 });
+      for (const block of item.blocks) drawBlock(block);
+      for (const visual of item.visuals) {
+        if (visual.kind === 'table' || visual.kind === 'blank-table')
+          table({ headers: visual.headers, rows: visual.rows.map(row => row.map(c => c.text)) });
+        else diagram(visual);
+      }
+      if (item.template) {
+        lines('활동 틀: ' + TEMPLATE_LABELS[item.template.kind], { size: 9.5, height: 14, gap: 6 });
+        if (item.template.recordTable) table(item.template.recordTable);
+        for (const field of item.template.fields) {
+          if (field.mode === 'write') answerArea(field.label, field.lines);
+          else lines('□ ' + field.label, { size: 10, height: 16, gap: 4 });
+        }
+        for (const value of item.template.selfCheck)
+          lines('□ ' + value, { size: 10, height: 16, gap: 4 });
+      } else answerArea('답안 작성', item.answerLines);
+      y -= 16;
+    });
+    if (version.closing) {
+      lines('마무리', { size: 12, height: 18, gap: 4 });
+      lines(version.closing, { gap: 12 });
+    }
+    if (version.practice) {
+      lines(version.practice.title + ' (선택 연습 · 배점 없음)', { size: 12, height: 18, gap: 4 });
+      lines(version.practice.text, { gap: 12 });
+    }
+  }
   next();
   lines(version.title, { size: 18, height: 26, gap: 12 });
   lines('교과: ' + version.subject + ' / 단원: ' + version.unit, { size: 10, height: 15, gap: 8 });
@@ -531,42 +699,44 @@ export async function renderWorksheetPdf(input) {
     lines(label + ': ' + version.fixed[key], { size: 10, height: 15, gap: 7 });
   if (version.studentAssessment)
     lines('평가 안내: ' + version.studentAssessment, { size: 10, height: 15, gap: 10 });
-  version.items.forEach((item, index) => {
-    const heading = index + 1 + '. ' + item.prompt + ' (' + item.points + '점)',
-      support = Object.entries(item.support ?? {}).map(
-        ([key, value]) => labels[key] + ': ' + value,
-      );
-    const height =
-      measure(heading, 11, 17, 9) +
-      support.reduce((sum, value) => sum + measure(value), 0) +
-      (item.blocks ?? []).reduce((sum, block) => sum + blockHeight(block), 0) +
-      (item.answerLines ? 22 + item.answerLines * 20 : 0) +
-      16;
-    if (measure(heading, 11, 17, 9) > PAGE_CAPACITY) fail('PDF_QUESTION_TOO_LONG');
-    if (height < PAGE_CAPACITY) ensure(height);
-    else ensure(Math.min(80, measure(heading, 11, 17, 9)));
-    lines(heading, { size: 11, height: 17, gap: 9 });
-    for (const value of support) lines(value);
-    for (const block of item.blocks ?? []) drawBlock(block);
-    if (item.answerLines) {
-      ensure(40);
-      lines('답안 작성', { size: 9, height: 14, gap: 2 });
-      for (let row = 0; row < item.answerLines; row++) {
-        if (y - 20 < BOTTOM + 16) {
-          next();
-          lines('답안 작성 (계속)', { size: 9, height: 14, gap: 2 });
+  if (isAssistPublicVersion(version)) drawAssistBody();
+  else
+    version.items.forEach((item, index) => {
+      const heading = index + 1 + '. ' + item.prompt + ' (' + item.points + '점)',
+        support = Object.entries(item.support ?? {}).map(
+          ([key, value]) => labels[key] + ': ' + value,
+        );
+      const height =
+        measure(heading, 11, 17, 9) +
+        support.reduce((sum, value) => sum + measure(value), 0) +
+        (item.blocks ?? []).reduce((sum, block) => sum + blockHeight(block), 0) +
+        (item.answerLines ? 22 + item.answerLines * 20 : 0) +
+        16;
+      if (measure(heading, 11, 17, 9) > PAGE_CAPACITY) fail('PDF_QUESTION_TOO_LONG');
+      if (height < PAGE_CAPACITY) ensure(height);
+      else ensure(Math.min(80, measure(heading, 11, 17, 9)));
+      lines(heading, { size: 11, height: 17, gap: 9 });
+      for (const value of support) lines(value);
+      for (const block of item.blocks ?? []) drawBlock(block);
+      if (item.answerLines) {
+        ensure(40);
+        lines('답안 작성', { size: 9, height: 14, gap: 2 });
+        for (let row = 0; row < item.answerLines; row++) {
+          if (y - 20 < BOTTOM + 16) {
+            next();
+            lines('답안 작성 (계속)', { size: 9, height: 14, gap: 2 });
+          }
+          page.drawLine({
+            start: { x: MARGIN, y: y - 16 },
+            end: { x: A4[0] - MARGIN, y: y - 16 },
+            thickness: 0.45,
+            color: lineColor,
+          });
+          y -= 20;
         }
-        page.drawLine({
-          start: { x: MARGIN, y: y - 16 },
-          end: { x: A4[0] - MARGIN, y: y - 16 },
-          thickness: 0.45,
-          color: lineColor,
-        });
-        y -= 20;
       }
-    }
-    y -= 16;
-  });
+      y -= 16;
+    });
   pages.forEach((sheet, index) => {
     sheet.drawLine({
       start: { x: MARGIN, y: 35 },

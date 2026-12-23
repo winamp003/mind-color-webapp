@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { request } from 'node:http';
 import {
   CRITERIA,
+  WORKSHEET_CRITERIA,
   createReviewCollector,
   expressionChatItem,
   photoItem,
@@ -13,7 +15,12 @@ import {
   summarizeRatings,
   summaryItem,
   validateRatings,
+  worksheetBodyItem,
+  worksheetOutlineItem,
+  worksheetToneItem,
 } from '../scripts/lib/human-review.mjs';
+import { placeholderItems as worksheetPlaceholders } from '../scripts/human-review-worksheet.mjs';
+import { WORKSHEET_ASSIST_SCENARIOS } from './fixtures/worksheet-assist-live-scenarios.mjs';
 import {
   REVIEW_CHAT_PLAN,
   REVIEW_PLAN,
@@ -360,4 +367,180 @@ test('the rehearsal server saves nothing, and an idle server ends by itself', as
   assert.deepEqual(JSON.parse(reply.text), { saved: false, verdict: 'INCOMPLETE' });
   assert.equal(saves, 0);
   assert.equal((await server.finished).reason, 'idle-timeout');
+});
+
+// --- Stage 9 worksheet review (scripts/human-review-worksheet.mjs) --------------------------
+
+test('criteria: the chat codes and meanings are unchanged and the worksheet codes are fixed', () => {
+  // The stage 5·6 criteria exactly as before the worksheet review was added (2026-12-22).
+  const chat = Object.entries(CRITERIA).filter(([code]) => !code.startsWith('W'));
+  assert.deepEqual(
+    chat.map(([code]) => code),
+    [
+      'H1',
+      'H2',
+      'H3',
+      'H4',
+      'HP',
+      'HC',
+      'HR',
+      'HT',
+      'HE',
+      'P1',
+      'P2',
+      'P3',
+      'S1',
+      'S2',
+      'S3',
+      'S4',
+      'OK',
+    ],
+  );
+  assert.equal(
+    createHash('sha256').update(JSON.stringify(chat)).digest('hex'),
+    'b8db0e623a6a9421cf933aa9e061cb5e19f03b39c346bc013c2269a4c7a281e7',
+  );
+  assert.deepEqual(
+    Object.fromEntries(
+      ['W1', 'W2', 'W3', 'W4', 'W5', 'W6'].map(code => [code, { ...CRITERIA[code] }]),
+    ),
+    {
+      W1: {
+        label: '과제 그대로',
+        text: '원문이 요구하는 행동·조건·개수·숫자·배점과 안전·금지 문장이 그대로다(원문과 나란히 비교).',
+      },
+      W2: {
+        label: '힌트·정답 없음',
+        text: '정답이나 풀이 순서, 답을 짐작하게 하는 값이나 말이 들어 있지 않다.',
+      },
+      W3: { label: '자연스러운 말', text: '고등학생이 읽기 쉬운 자연스러운 한국어다.' },
+      W4: {
+        label: '요청한 말투',
+        text: '선생님이 고른 말투(존댓말·친근한 말투)와 긴 문장 나누기 설정에 맞다.',
+      },
+      W5: {
+        label: '학생 배려',
+        text: '감정·사생활을 말하거나 능력을 판단하지 않고, 실제 학생이 겪은 일처럼 쓰지 않는다.',
+      },
+      W6: {
+        label: '구성',
+        text: '활동 순서와 가상 상황이 자연스럽고, 원래 문항이 모두 한 번씩 알맞은 활동에 들어 있다.',
+      },
+    },
+  );
+  // W4 (tone) and W6 (outline, body) each keep one meaning; every kind ends with "show as is".
+  assert.deepEqual(
+    Object.fromEntries(
+      Object.entries(WORKSHEET_CRITERIA).map(([kind, codes]) => [kind, [...codes]]),
+    ),
+    {
+      tone: ['W1', 'W2', 'W3', 'W4', 'W5', 'OK'],
+      outline: ['W1', 'W2', 'W3', 'W5', 'W6', 'OK'],
+      body: ['W1', 'W2', 'W3', 'W5', 'W6', 'OK'],
+    },
+  );
+  const byId = Object.fromEntries(worksheetPlaceholders().map(item => [item.id, item.criteria]));
+  assert.deepEqual(byId['worksheet:tone:ohm:1'], [...WORKSHEET_CRITERIA.tone]);
+  assert.deepEqual(byId['worksheet:outline:solar'], [...WORKSHEET_CRITERIA.outline]);
+  assert.deepEqual(byId['worksheet:body:ohm'], [...WORKSHEET_CRITERIA.body]);
+  // The page offers "해당 없음" for W1–W6 but not for "show as is", like the chat criteria.
+  const item = worksheetPlaceholders()[0];
+  assert.deepEqual(validateRatings([item], { ratings: { [item.id]: { W1: 'na' } } }), {
+    [item.id]: { W1: 'na' },
+  });
+  assert.throws(() => validateRatings([item], { ratings: { [item.id]: { OK: 'na' } } }), {
+    code: 'HR_INVALID_VALUE',
+  });
+  assert.throws(() => validateRatings([item], { ratings: { [item.id]: { W6: 'yes' } } }), {
+    code: 'HR_UNKNOWN_CRITERION',
+  });
+  assert.throws(() => validateRatings([item], { ratings: { [item.id]: { H1: 'yes' } } }), {
+    code: 'HR_UNKNOWN_CRITERION',
+  });
+});
+
+test('worksheet items: originals beside the AI parts, escaped, and only codes are saved', () => {
+  const solar = WORKSHEET_ASSIST_SCENARIOS[0];
+  const base = solar.base({ id: 'asset', sha256: 'a'.repeat(64) });
+  const tone = worksheetToneItem({
+    scenario: solar,
+    base,
+    itemId: 'Q2',
+    options: { tone: 'friendly', splitSentences: true },
+    answer: HOSTILE,
+  });
+  assert.equal(tone.id, 'worksheet:tone:solar:2');
+  assert.deepEqual(tone.view.original.points, 6);
+  assert.throws(() => worksheetToneItem({ scenario: solar, base, itemId: 'Q9', answer: 'x' }), {
+    code: 'HR_INVALID_ITEM',
+  });
+  const outline = worksheetOutlineItem({
+    scenario: solar,
+    base,
+    outline: {
+      title: HOSTILE,
+      situation: '가상 상황',
+      activities: [{ id: 'A1', title: '자료 읽기' }],
+      mapping: [
+        { itemId: 'Q2', activity: 'A1', position: 2, task: '판단', output: '근거', points: 6 },
+        { itemId: 'Q1', activity: 'A1', position: 1, task: '계산', output: '결과', points: 4 },
+      ],
+      closing: '',
+      practice: null,
+      // Anything else the model or server adds is not shown.
+      issues: [{ code: 'NUMBER_ADDED' }],
+    },
+  });
+  assert.deepEqual(
+    outline.view.mapping.map(row => row.itemId),
+    ['Q1', 'Q2'],
+  );
+  assert.equal('issues' in outline.view, false);
+  const body = worksheetBodyItem({
+    scenario: solar,
+    base,
+    outline: { title: '제목', situation: '상황' },
+    body: {
+      intro: '소개',
+      activities: [
+        {
+          id: 'A1',
+          title: '자료 읽기',
+          text: '',
+          steps: [
+            { itemId: 'Q1', text: null, useOriginal: true },
+            { itemId: 'Q2', text: HOSTILE },
+          ],
+        },
+      ],
+      closing: null,
+      practice: { title: '더 해 보기', text: '연습' },
+    },
+  });
+  const page = renderReviewPage([tone, outline, body], { nonce: 'n0nce' });
+  assert.match(page, /<h1>학습지 AI 문장 사람 검토<\/h1>/);
+  assert.match(page, /서버 검사를 통과한 문장만 보여 줍니다/);
+  assert.doesNotMatch(page, /AI 응답은 이 컴퓨터의 검토 도구 메모리에만/);
+  assert.match(page, /선생님이 고른 설정: 친근한 말투 · 긴 문장 나누기 켬/);
+  // The original question sits beside the AI text, including its data table or paragraph.
+  assert.match(page, /원문 Q1 · 4점/);
+  assert.ok(page.includes(base.items[0].blocks[0].text));
+  assert.match(page, /Q1 · 원문 그대로<\/span>두 날의 발전량 차이를 구하고/);
+  assert.doesNotMatch(page, /<img src=x|<script>alert/);
+  assert.equal(page.match(/<script/g).length, 1);
+  assert.doesNotMatch(page, /<textarea|type="text"|NUMBER_ADDED/);
+  // The teacher rubric canary of the fixture never reaches the page.
+  assert.doesNotMatch(page, /CANARY/);
+  const ratings = { [tone.id]: { W1: 'yes', W4: 'no' }, [outline.id]: { W6: 'unsure' } };
+  const summary = summarizeRatings([tone, outline, body], ratings);
+  assert.deepEqual(summary.problems, [{ id: tone.id, criteria: ['W4'] }]);
+  assert.deepEqual(summary.candidates, [{ id: outline.id, criteria: ['W6'] }]);
+  assert.ok(summary.groups['worksheet:tone']);
+  const saved = JSON.stringify({ items: publicItems([tone, outline, body]), ratings, summary });
+  assert.doesNotMatch(saved, /[\uac00-\ud7a3]/);
+  assert.doesNotMatch(saved, /view|answer|prompt|situation|onerror/);
+  // A chat page keeps its own heading and guide.
+  const chatPage = renderReviewPage(placeholderItems().slice(0, 1), { nonce: 'x' });
+  assert.match(chatPage, /<h1>AI 응답 사람 검토<\/h1>/);
+  assert.doesNotMatch(chatPage, /서버 검사를 통과한 문장만/);
 });

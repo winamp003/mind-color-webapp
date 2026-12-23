@@ -236,6 +236,8 @@ test('worksheet originals, plans, research reviews and operations remain server-
     'learningWorksheets/private-review',
     'learningWorksheetAssets/private-original',
     'learningWorksheetOperations/private-operation',
+    // 추가 기능 2: group and class runs (counts, teacher's groups, AI proposal) are server-only.
+    'learningCohorts/private-run',
   ];
   await env.withSecurityRulesDisabled(async context => {
     for (const path of paths)
@@ -585,6 +587,174 @@ test('동의 철회 후 기존 피드백 조회와 새 피드백 작성을 모�
   await assertFails(
     setDoc(doc(db, feedbackPath('shared_private-only')), { ...value, recordId: 'private-only' }),
   );
+});
+// Stage 7 add-on 1: the first comment may carry one sticker from the fixed set; later comments are
+// notes below it. Every comment is final once sent and closes with the student's consent.
+const submissionFeedbackId = `submission-v2_${AID}|private-a`;
+const notePath = (nid = randomUUID(), fid = 'shared_private-a', cid = CID) =>
+  `${feedbackPath(fid, cid)}/notes/${nid}`;
+const notesOf = (db, fid = 'shared_private-a') => collection(db, `${feedbackPath(fid)}/notes`);
+const firstComment = (fields = {}) => ({
+  authorUid: 'teacher-approved',
+  studentUid: 'student-a',
+  targetType: 'shared',
+  recordId: 'private-a',
+  activityId: '',
+  text: '',
+  sticker: 'best',
+  createdAt: serverTimestamp(),
+  updatedAt: serverTimestamp(),
+  ...fields,
+});
+const submissionComment = (fields = {}) =>
+  firstComment({ targetType: 'submission', activityId: AID, ...fields });
+const laterComment = (fields = {}) => ({
+  authorUid: 'teacher-approved',
+  text: '다음 이야기도 궁금해요.',
+  createdAt: serverTimestamp(),
+  ...fields,
+});
+test('a first comment may be one sticker from the fixed set and is never edited or deleted', async () => {
+  const db = teacher();
+  for (const fields of [
+    { sticker: 'sad' },
+    { sticker: '' },
+    { sticker: 1 },
+    { text: 'x'.repeat(1001) },
+    { mood: 'calm' },
+  ])
+    await assertFails(setDoc(doc(db, feedbackPath()), firstComment(fields)));
+  const { sticker: _unused, ...empty } = firstComment();
+  await assertFails(setDoc(doc(db, feedbackPath()), empty));
+  await assertFails(
+    setDoc(doc(a(), feedbackPath()), firstComment({ authorUid: 'student-a', sticker: 'cheer' })),
+  );
+  await assertSucceeds(setDoc(doc(db, feedbackPath()), firstComment()));
+  const sent = await assertSucceeds(getDoc(doc(a(), feedbackPath())));
+  assert.equal(sent.data().sticker, 'best');
+  await assertFails(getDoc(doc(b(), feedbackPath())));
+  // Even the author cannot rewrite, swap the sticker of, or remove a sent comment.
+  await assertFails(
+    updateDoc(doc(db, feedbackPath()), { text: '고친 문장', updatedAt: serverTimestamp() }),
+  );
+  await assertFails(
+    updateDoc(doc(db, feedbackPath()), { sticker: 'cheer', updatedAt: serverTimestamp() }),
+  );
+  await assertFails(setDoc(doc(db, feedbackPath()), firstComment({ sticker: 'cheer' })));
+  await assertFails(deleteDoc(doc(db, feedbackPath())));
+  await assertFails(deleteDoc(doc(a(), feedbackPath())));
+  // Text with a sticker and text alone still work, here on an active submission.
+  await assertSucceeds(
+    setDoc(
+      doc(db, feedbackPath(submissionFeedbackId)),
+      submissionComment({ text: '제출 잘 받았어요.', sticker: 'thanks' }),
+    ),
+  );
+  const { sticker: _none, ...textOnly } = submissionComment({ text: '글로만 남긴 피드백' });
+  await assertSucceeds(setDoc(doc(db, feedbackPath('submission_' + AID + '_private-a')), textOnly));
+});
+test('later comments are notes by an active class teacher with a server time and a random id', async () => {
+  // No note without a first comment.
+  await assertFails(setDoc(doc(teacher(), notePath()), laterComment()));
+  await assertSucceeds(setDoc(doc(teacher(), feedbackPath()), firstComment()));
+  for (const [db, fields] of [
+    [a(), { authorUid: 'student-a' }],
+    [dbFor('teacher-unapproved', 'teacher'), { authorUid: 'teacher-unapproved' }],
+    [dbFor('teacher-other', 'teacher'), { authorUid: 'teacher-other' }],
+    [teacher(), { authorUid: 'teacher-other' }],
+    [teacher(), { createdAt: Timestamp.fromMillis(1) }],
+    [teacher(), { studentUid: 'student-a' }],
+    [teacher(), { sticker: 'sad' }],
+    [teacher(), { text: '' }],
+    [teacher(), { text: 'x'.repeat(1001) }],
+  ])
+    await assertFails(setDoc(doc(db, notePath()), laterComment(fields)));
+  for (const nid of ['note-1', randomUUID().toUpperCase(), randomUUID() + '0'])
+    await assertFails(setDoc(doc(teacher(), notePath(nid)), laterComment()));
+  const textNote = randomUUID(),
+    stickerNote = randomUUID();
+  await assertSucceeds(setDoc(doc(teacher(), notePath(textNote)), laterComment()));
+  await assertSucceeds(
+    setDoc(doc(teacher(), notePath(stickerNote)), laterComment({ text: '', sticker: 'cheer' })),
+  );
+  // The student and the class teacher read the thread; nobody else does.
+  assert.equal((await assertSucceeds(getDocs(notesOf(a())))).size, 2);
+  assert.equal((await assertSucceeds(getDocs(notesOf(teacher())))).size, 2);
+  await assertSucceeds(getDoc(doc(a(), notePath(stickerNote))));
+  await assertFails(getDoc(doc(b(), notePath(textNote))));
+  await assertFails(getDocs(notesOf(b())));
+  await assertFails(getDocs(notesOf(dbFor('teacher-unapproved', 'teacher'))));
+  await assertFails(getDocs(notesOf(dbFor('teacher-other', 'teacher'))));
+  await assertFails(getDocs(notesOf(dbFor('admin', 'admin'))));
+  // A sent note is final.
+  await assertFails(updateDoc(doc(teacher(), notePath(textNote)), { text: '고친 문장' }));
+  await assertFails(setDoc(doc(teacher(), notePath(textNote)), laterComment({ text: '덮어쓰기' })));
+  await assertFails(deleteDoc(doc(teacher(), notePath(textNote))));
+  await assertFails(deleteDoc(doc(a(), notePath(stickerNote))));
+});
+test('withdrawing a share or a submission closes its notes for reading and writing and keeps them', async () => {
+  const sharedNote = randomUUID(),
+    submittedNote = randomUUID();
+  await assertSucceeds(setDoc(doc(teacher(), feedbackPath()), firstComment()));
+  await assertSucceeds(setDoc(doc(teacher(), notePath(sharedNote)), laterComment()));
+  await assertSucceeds(
+    setDoc(doc(teacher(), feedbackPath(submissionFeedbackId)), submissionComment()),
+  );
+  await assertSucceeds(
+    setDoc(
+      doc(teacher(), notePath(submittedNote, submissionFeedbackId)),
+      laterComment({ sticker: 'read' }),
+    ),
+  );
+  await assertSucceeds(deleteDoc(doc(a(), sharePath())));
+  for (const db of [teacher(), a()]) {
+    await assertFails(getDoc(doc(db, notePath(sharedNote))));
+    await assertFails(getDocs(notesOf(db)));
+  }
+  await assertFails(setDoc(doc(teacher(), notePath()), laterComment()));
+  // The submitted copy is a separate consent and stays open until it is cancelled.
+  await assertSucceeds(getDocs(notesOf(teacher(), submissionFeedbackId)));
+  await assertSucceeds(
+    updateDoc(doc(a(), submissionPath()), { active: false, updatedAt: serverTimestamp() }),
+  );
+  for (const db of [teacher(), a()]) {
+    await assertFails(getDoc(doc(db, notePath(submittedNote, submissionFeedbackId))));
+    await assertFails(getDocs(notesOf(db, submissionFeedbackId)));
+  }
+  await assertFails(
+    setDoc(doc(teacher(), notePath(randomUUID(), submissionFeedbackId)), laterComment()),
+  );
+  // Nothing was deleted: submitting again shows the same thread again.
+  await assertSucceeds(
+    updateDoc(doc(a(), submissionPath()), { active: true, updatedAt: serverTimestamp() }),
+  );
+  const again = await assertSucceeds(getDocs(notesOf(a(), submissionFeedbackId)));
+  assert.deepEqual(
+    again.docs.map(item => item.id),
+    [submittedNote],
+  );
+  await env.withSecurityRulesDisabled(async ctx => {
+    const kept = await getDocs(collection(ctx.firestore(), `${feedbackPath()}/notes`));
+    assert.equal(kept.size, 1);
+  });
+});
+test('a new consent epoch hides notes from the teacher until the student confirms the copy again', async () => {
+  const nid = randomUUID();
+  await assertSucceeds(setDoc(doc(teacher(), feedbackPath()), firstComment()));
+  await assertSucceeds(setDoc(doc(teacher(), notePath(nid)), laterComment()));
+  await env.withSecurityRulesDisabled(async ctx =>
+    updateDoc(doc(ctx.firestore(), `classes/${CID}`), { consentEpoch: 2, status: 'active' }),
+  );
+  await assertFails(getDocs(notesOf(teacher())));
+  await assertFails(getDoc(doc(teacher(), notePath(nid))));
+  await assertFails(setDoc(doc(teacher(), notePath()), laterComment()));
+  // The student still sees what was said on the shared copy (their own record).
+  await assertSucceeds(getDocs(notesOf(a())));
+  await assertSucceeds(
+    updateDoc(doc(a(), sharePath()), { teacherEpoch: 2, updatedAt: serverTimestamp() }),
+  );
+  assert.equal((await assertSucceeds(getDocs(notesOf(teacher())))).size, 1);
+  await assertSucceeds(setDoc(doc(teacher(), notePath()), laterComment({ sticker: 'pat' })));
 });
 test('운영자도 브라우저에서 역할을 부여하거나 개인 기록을 읽을 수 없다', async () => {
   const db = dbFor('admin', 'admin');
@@ -1454,4 +1624,459 @@ test('a confirmed mind summary is validated, stays private by default and is cop
     }),
   );
   await assertFails(getDoc(doc(b(), sharePath(rid))));
+});
+
+// Stage 7: "마음 돌아보기" is the student's own note about one week or one month. Only its owner
+// reads or writes it, it follows the record-saving consent and it can never ride on a copy.
+const reflectionPath = (uid, id = 'month_2026-12') => `studentReflections/${uid}/periods/${id}`;
+const reflection = (uid = 'student-a', fields = {}) => ({
+  authorUid: uid,
+  period: 'month',
+  periodKey: '2026-12',
+  text: '이번 달에는 조용한 색을 자주 골랐어요.',
+  createdAt: serverTimestamp(),
+  updatedAt: serverTimestamp(),
+  ...fields,
+});
+test('a student reflection is owner-only, shape-checked and server-timed', async () => {
+  const db = a(),
+    ref = doc(db, reflectionPath('student-a'));
+  await assertSucceeds(setDoc(ref, reflection()));
+  await assertSucceeds(getDoc(ref));
+  await assertSucceeds(getDocs(collection(db, 'studentReflections/student-a/periods')));
+  await assertSucceeds(updateDoc(ref, { text: '고쳐 쓴 돌아보기', updatedAt: serverTimestamp() }));
+  await assertSucceeds(
+    setDoc(
+      doc(db, reflectionPath('student-a', 'week_2026-12-14')),
+      reflection('student-a', { period: 'week', periodKey: '2026-12-14' }),
+    ),
+  );
+  // The author, the first creation time, the period and the server time cannot be changed.
+  for (const patch of [
+    { authorUid: 'student-b' },
+    { createdAt: serverTimestamp() },
+    { updatedAt: Timestamp.fromMillis(1) },
+    { period: 'week', periodKey: '2026-12-14' },
+    { periodKey: '2026-11' },
+    { text: '' },
+    { text: 'x'.repeat(1001) },
+    { shared: true },
+  ])
+    await assertFails(updateDoc(ref, { updatedAt: serverTimestamp(), ...patch }));
+  // A new note must match its id, carry only the allowed keys and use the server time.
+  const fresh = fields => reflection('student-a', { periodKey: '2026-10', ...fields });
+  const { text: _text, ...withoutText } = fresh();
+  for (const [id, value] of [
+    ['month_2026-10', withoutText],
+    ['month_2026-10', fresh({ text: '' })],
+    ['month_2026-10', fresh({ text: 'x'.repeat(1001) })],
+    ['month_2026-10', fresh({ text: 3 })],
+    ['month_2026-10', fresh({ recordId: 'private-a' })],
+    ['month_2026-10', fresh({ mindSummary: confirmedSummary() })],
+    ['month_2026-10', fresh({ authorUid: 'student-b' })],
+    ['month_2026-10', fresh({ createdAt: Timestamp.fromMillis(1) })],
+    ['month_2026-10', fresh({ updatedAt: Timestamp.fromMillis(1) })],
+    ['month_2026-11', fresh()],
+    ['month_2026-13', fresh({ periodKey: '2026-13' })],
+    ['day_2026-10-01', fresh({ period: 'day', periodKey: '2026-10-01' })],
+    ['week_2026-10', fresh({ period: 'week' })],
+    ['week_2026-10-05', fresh({ period: 'week', periodKey: '2026-10' })],
+  ])
+    await assertFails(setDoc(doc(db, reflectionPath('student-a', id)), value));
+  await assertSucceeds(setDoc(doc(db, reflectionPath('student-a', 'month_2026-10')), fresh()));
+  // Nobody else reads, lists, writes or removes it: another student, a teacher of the class, an
+  // administrator, a signed-out visitor, or the same account without the student role claim.
+  for (const other of [
+    b(),
+    teacher(),
+    dbFor('admin', 'admin'),
+    dbFor('student-a'),
+    dbFor('student-a', 'teacher'),
+    env.unauthenticatedContext().firestore(),
+  ]) {
+    await assertFails(getDoc(doc(other, reflectionPath('student-a'))));
+    await assertFails(getDocs(collection(other, 'studentReflections/student-a/periods')));
+    await assertFails(
+      setDoc(
+        doc(other, reflectionPath('student-a', 'month_2026-09')),
+        reflection('student-a', { periodKey: '2026-09' }),
+      ),
+    );
+    await assertFails(
+      updateDoc(doc(other, reflectionPath('student-a')), {
+        text: '가로챈 글',
+        updatedAt: serverTimestamp(),
+      }),
+    );
+    await assertFails(deleteDoc(doc(other, reflectionPath('student-a'))));
+  }
+  await assertFails(
+    setDoc(
+      doc(b(), reflectionPath('student-a', 'month_2026-08')),
+      reflection('student-b', { periodKey: '2026-08' }),
+    ),
+  );
+});
+test('a reflection follows record-saving consent and never rides on a share or submission copy', async () => {
+  const db = a(),
+    uid = 'student-a',
+    ref = doc(db, reflectionPath(uid));
+  await assertSucceeds(setDoc(ref, reflection()));
+  // A copy of a private record can never carry the note (copies equal their source exactly).
+  const copy = { ...fresh({ title: '나만의 비공개' }), recordId: 'private-only' };
+  await assertFails(
+    setDoc(doc(db, sharePath('private-only')), { ...copy, reflection: '이번 달 돌아보기' }),
+  );
+  await assertFails(
+    setDoc(doc(db, submissionPath('private-only')), {
+      ...copy,
+      active: true,
+      reflection: '이번 달 돌아보기',
+    }),
+  );
+  // Withdrawing record saving stops new and changed notes but keeps reading and removal.
+  await assertSucceeds(consentBatch(db, uid, schoolConsent(2, { service: false })).commit());
+  await assertFails(
+    setDoc(
+      doc(db, reflectionPath(uid, 'month_2026-07')),
+      reflection(uid, { periodKey: '2026-07' }),
+    ),
+  );
+  await assertFails(updateDoc(ref, { text: '동의 없이 고침', updatedAt: serverTimestamp() }));
+  await assertSucceeds(getDoc(ref));
+  await assertSucceeds(deleteDoc(ref));
+});
+// Teacher duties, the school roster, the paper consent registry and the access log
+// (docs/ROLES_AND_FIRST_LOGIN_20261220.md) are written and read only by the staff servers with
+// the Admin SDK. No Rules change: the default deny covers them. The homeroom and temporary
+// administrator reading of private records and notes goes through the server, never through Rules.
+test('staff duty, roster, paper consent and access log documents stay server-only for every browser role', async () => {
+  const paths = [
+    'staffAssignments/teacher-approved',
+    'staffIndex/tempAdmins',
+    'staffChanges/change-1',
+    'staffAccessLogs/log-1',
+    'paperConsents/student-a',
+    'schoolRoster/student-a',
+  ];
+  await env.withSecurityRulesDisabled(async context => {
+    const db = context.firestore();
+    for (const path of paths) await setDoc(doc(db, path), { uid: 'student-a', version: 1 });
+    await setDoc(doc(db, privatePath('student-a', 'homeroom-check')), {
+      ...content('student-a'),
+      createdAt: Timestamp.now(),
+      updatedAt: Timestamp.now(),
+    });
+    await setDoc(doc(db, 'studentReflections/student-a/periods/month_2026-12'), {
+      authorUid: 'student-a',
+      period: 'month',
+      periodKey: '2026-12',
+      text: '가상 돌아보기',
+      createdAt: Timestamp.now(),
+      updatedAt: Timestamp.now(),
+    });
+  });
+  const browsers = [
+    env.unauthenticatedContext().firestore(),
+    a(),
+    teacher(),
+    dbFor('admin', 'admin'),
+  ];
+  for (const db of browsers) {
+    for (const path of paths) {
+      await assertFails(getDoc(doc(db, path)));
+      await assertFails(setDoc(doc(db, path), { uid: 'student-a', forged: true }));
+      await assertFails(deleteDoc(doc(db, path)));
+    }
+    for (const name of new Set(paths.map(path => path.split('/')[0])))
+      await assertFails(getDocs(collection(db, name)));
+  }
+  // A student cannot record their own paper consent or roster entry either.
+  await assertFails(
+    setDoc(doc(a(), 'paperConsents/student-a'), {
+      uid: 'student-a',
+      schoolYear: 2026,
+      receivedOn: '2026-03-05',
+      items: { homeroomRead: true },
+    }),
+  );
+  // A homeroom teacher (or an administrator) still cannot read private records or notes directly.
+  for (const db of [teacher(), dbFor('admin', 'admin')]) {
+    await assertFails(getDoc(doc(db, privatePath('student-a', 'homeroom-check'))));
+    await assertFails(getDoc(doc(db, 'studentReflections/student-a/periods/month_2026-12')));
+    await assertFails(getDocs(collection(db, 'studentReflections/student-a/periods')));
+  }
+});
+// Stage 8 help requests (docs/HELP_REQUESTS_20261220.md) are written and read only by the help
+// request server with the Admin SDK. No Rules change: the default deny covers both collections.
+// A student cannot read their own request directly either; the server shows the status.
+test('help requests and their per-student index stay server-only for every browser role', async () => {
+  const id = '00000000-0000-4000-8000-000000000001';
+  const request = {
+    id,
+    studentUid: 'student-a',
+    type: 'urgent',
+    classId: CID,
+    homeroom: true,
+    counselor: true,
+    message: '가상 도움 요청',
+    presets: [],
+    notes: [],
+    status: 'open',
+    stateKey: 'open',
+    createdAt: 1,
+    updatedAt: 1,
+    history: [],
+    staffNotes: [],
+    version: 1,
+  };
+  await env.withSecurityRulesDisabled(async context => {
+    const db = context.firestore();
+    await setDoc(doc(db, 'helpRequests/' + id), request);
+    await setDoc(doc(db, 'helpRequestIndex/student-a'), {
+      uid: 'student-a',
+      open: { homeroom: null, counselor: null, urgent: id },
+      recent: [id],
+      creates: [1],
+      version: 1,
+    });
+  });
+  const browsers = [
+    env.unauthenticatedContext().firestore(),
+    a(),
+    b(),
+    teacher(),
+    dbFor('teacher-counsel', 'teacher'),
+    dbFor('admin', 'admin'),
+  ];
+  for (const db of browsers) {
+    for (const path of ['helpRequests/' + id, 'helpRequestIndex/student-a']) {
+      await assertFails(getDoc(doc(db, path)));
+      await assertFails(updateDoc(doc(db, path), { status: 'closed' }));
+      await assertFails(deleteDoc(doc(db, path)));
+    }
+    await assertFails(getDocs(collection(db, 'helpRequests')));
+    await assertFails(getDocs(collection(db, 'helpRequestIndex')));
+    await assertFails(
+      getDocs(query(collection(db, 'helpRequests'), where('studentUid', '==', 'student-a'))),
+    );
+    await assertFails(
+      getDocs(query(collection(db, 'helpRequests'), where('counselor', '==', true))),
+    );
+  }
+  // A student cannot create a request (or forge one for someone else) without the server.
+  await assertFails(
+    setDoc(doc(a(), 'helpRequests/00000000-0000-4000-8000-000000000002'), {
+      ...request,
+      id: '00000000-0000-4000-8000-000000000002',
+    }),
+  );
+  await assertFails(
+    setDoc(doc(b(), 'helpRequests/00000000-0000-4000-8000-000000000003'), {
+      ...request,
+      id: '00000000-0000-4000-8000-000000000003',
+    }),
+  );
+  await assertFails(setDoc(doc(a(), 'helpRequestIndex/student-a'), { uid: 'student-a', open: {} }));
+});
+// 우수작 선정 (docs/EXCELLENCE_SELECTION_20261220.md): the temporary administrator's selections and
+// the daily AI run counter are written and read only by the excellence server with the Admin SDK.
+// No Rules change: the default deny covers both collections and the selection items below them.
+test('excellence selections and the AI run counter stay server-only for every browser role', async () => {
+  const paths = [
+    'excellenceSelections/2026-2',
+    'excellenceSelections/2026-2/items/student_student-a',
+    'excellenceSelections/2026-2/items/class_' + CID,
+    'excellenceUsage/2026-12-20',
+  ];
+  await env.withSecurityRulesDisabled(async context => {
+    const db = context.firestore();
+    for (const path of paths)
+      await setDoc(doc(db, path), {
+        kind: 'student',
+        classId: CID,
+        uid: 'student-a',
+        note: '가상 메모',
+        selectedBy: 'teacher-approved',
+        selectedAt: 1,
+      });
+  });
+  const browsers = [
+    env.unauthenticatedContext().firestore(),
+    a(),
+    b(),
+    teacher(),
+    dbFor('admin', 'admin'),
+  ];
+  for (const db of browsers) {
+    for (const path of paths) {
+      await assertFails(getDoc(doc(db, path)));
+      await assertFails(setDoc(doc(db, path), { kind: 'class', classId: CID, forged: true }));
+      await assertFails(updateDoc(doc(db, path), { note: '고침' }));
+      await assertFails(deleteDoc(doc(db, path)));
+    }
+    await assertFails(getDocs(collection(db, 'excellenceSelections')));
+    await assertFails(getDocs(collection(db, 'excellenceSelections/2026-2/items')));
+    await assertFails(getDocs(collection(db, 'excellenceUsage')));
+  }
+  // A student cannot select themselves, and a teacher cannot add a selection without the server.
+  await assertFails(
+    setDoc(doc(a(), 'excellenceSelections/2026-2/items/student_student-a-self'), {
+      kind: 'student',
+      classId: CID,
+      uid: 'student-a',
+    }),
+  );
+  await assertFails(
+    setDoc(doc(teacher(), 'excellenceSelections/2026-2/items/class_forged'), {
+      kind: 'class',
+      classId: CID,
+    }),
+  );
+});
+// 담임 소통 (docs/HOMEROOM_COMMENTS_PRIVACY_TEXT_20261220.md): comments on records the staff-access
+// server let the homeroom teacher read. Only that server writes them; the student reads their own.
+const homeroomCommentPath = (uid = 'student-a', id = '0b0c8a52-1d2e-4c3f-9a4b-5c6d7e8f9a01') =>
+  `homeroomComments/${uid}/items/${id}`;
+const homeroomComment = (fields = {}) => ({
+  classId: CID,
+  recordId: 'private-a',
+  authorUid: 'teacher-approved',
+  epoch: 0,
+  text: '오늘 기록 잘 읽었어요.',
+  sticker: 'read',
+  hidden: false,
+  createdAt: Timestamp.fromMillis(1),
+  ...fields,
+});
+test('homeroom comments are readable only by their student and never written by a browser', async () => {
+  await env.withSecurityRulesDisabled(async ctx => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, homeroomCommentPath()), homeroomComment());
+    await setDoc(
+      doc(db, homeroomCommentPath('student-b', '0b0c8a52-1d2e-4c3f-9a4b-5c6d7e8f9a02')),
+      homeroomComment({ recordId: 'private-b' }),
+    );
+  });
+  const own = await assertSucceeds(getDoc(doc(a(), homeroomCommentPath())));
+  assert.equal(own.data().text, '오늘 기록 잘 읽었어요.');
+  assert.equal(
+    (await assertSucceeds(getDocs(collection(a(), 'homeroomComments/student-a/items')))).size,
+    1,
+  );
+  // Another student, every teacher (the author and the class teacher included), an administrator
+  // and a signed-out visitor read nothing, not even with a query on the other student's path.
+  for (const db of [
+    b(),
+    teacher(),
+    dbFor('teacher-other', 'teacher'),
+    dbFor('admin', 'admin'),
+    dbFor('student-a'),
+    env.unauthenticatedContext().firestore(),
+  ]) {
+    await assertFails(getDoc(doc(db, homeroomCommentPath())));
+    await assertFails(getDocs(collection(db, 'homeroomComments/student-a/items')));
+  }
+  await assertFails(getDocs(collection(a(), 'homeroomComments/student-b/items')));
+  // No browser creates, edits, hides or deletes a comment: the server checks role, membership and
+  // the paper consent first.
+  for (const db of [a(), b(), teacher(), dbFor('admin', 'admin')]) {
+    await assertFails(
+      setDoc(
+        doc(db, homeroomCommentPath('student-a', '0b0c8a52-1d2e-4c3f-9a4b-5c6d7e8f9a03')),
+        homeroomComment(),
+      ),
+    );
+    await assertFails(updateDoc(doc(db, homeroomCommentPath()), { text: '고친 문장' }));
+    await assertFails(
+      updateDoc(doc(db, homeroomCommentPath()), { hidden: true, text: '', sticker: 'pat' }),
+    );
+    await assertFails(deleteDoc(doc(db, homeroomCommentPath())));
+  }
+});
+test('a hidden comment leaves no text or sticker for the student and its archive is server-only', async () => {
+  const nid = randomUUID();
+  await assertSucceeds(setDoc(doc(teacher(), feedbackPath()), firstComment({ text: '첫 소통' })));
+  await assertSucceeds(
+    setDoc(doc(teacher(), notePath(nid)), laterComment({ text: '잘못 보낸 소통' })),
+  );
+  // A browser cannot hide, even the author: hiding goes through the staff-access server.
+  await assertFails(
+    updateDoc(doc(teacher(), feedbackPath()), {
+      text: '',
+      hidden: true,
+      updatedAt: serverTimestamp(),
+    }),
+  );
+  await assertFails(updateDoc(doc(teacher(), notePath(nid)), { text: '', hidden: true }));
+  await assertFails(
+    setDoc(
+      doc(teacher(), notePath()),
+      laterComment({ hidden: true, hiddenBy: 'teacher-approved' }),
+    ),
+  );
+  // What the server does (server/homeroom-comments-firebase.mjs): archive, then an empty marker.
+  await env.withSecurityRulesDisabled(async ctx => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, homeroomCommentPath()), homeroomComment());
+    const marker = {
+      text: '',
+      hidden: true,
+      hiddenAt: Timestamp.fromMillis(2),
+      hiddenBy: 'teacher-approved',
+    };
+    const { sticker: _header, ...header } = firstComment({ text: '' });
+    await setDoc(doc(db, feedbackPath()), {
+      ...header,
+      ...marker,
+      createdAt: Timestamp.fromMillis(1),
+      updatedAt: Timestamp.fromMillis(1),
+    });
+    await setDoc(doc(db, notePath(nid)), {
+      authorUid: 'teacher-approved',
+      createdAt: Timestamp.fromMillis(1),
+      ...marker,
+    });
+    const { sticker: _comment, ...comment } = homeroomComment();
+    await setDoc(doc(db, homeroomCommentPath()), { ...comment, ...marker });
+    for (const [id, text] of [
+      ['archive-1', '첫 소통'],
+      ['archive-2', '잘못 보낸 소통'],
+      ['archive-3', '오늘 기록 잘 읽었어요.'],
+    ])
+      await setDoc(doc(db, `hiddenComments/${id}`), {
+        id,
+        kind: 'shared',
+        classId: CID,
+        studentUid: 'student-a',
+        authorUid: 'teacher-approved',
+        text,
+        sticker: 'read',
+      });
+  });
+  // The student still reads the documents (they anchor the thread), but nothing that was said.
+  for (const path of [feedbackPath(), notePath(nid), homeroomCommentPath()]) {
+    const shown = (await assertSucceeds(getDoc(doc(a(), path)))).data();
+    assert.equal(shown.text, '');
+    assert.equal(shown.sticker ?? null, null);
+    assert.equal(shown.hidden, true);
+  }
+  // The archive is closed to every browser role, for reading and for writing.
+  for (const db of [
+    a(),
+    b(),
+    teacher(),
+    dbFor('teacher-other', 'teacher'),
+    dbFor('admin', 'admin'),
+    env.unauthenticatedContext().firestore(),
+  ]) {
+    await assertFails(getDoc(doc(db, 'hiddenComments/archive-1')));
+    await assertFails(getDocs(collection(db, 'hiddenComments')));
+    await assertFails(
+      getDocs(query(collection(db, 'hiddenComments'), where('studentUid', '==', 'student-a'))),
+    );
+    await assertFails(setDoc(doc(db, 'hiddenComments/forged'), { text: '위조' }));
+    await assertFails(updateDoc(doc(db, 'hiddenComments/archive-1'), { text: '고침' }));
+    await assertFails(deleteDoc(doc(db, 'hiddenComments/archive-1')));
+  }
 });

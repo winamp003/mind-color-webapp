@@ -36,9 +36,12 @@ for (const width of [360, 768, 1440])
         .locator('#teacher-feedback')
         .fill('가상 피드백을 작성하고 자신의 표현을 다시 살펴보세요.');
       await page.locator('#feedback-form button[type="submit"]').click();
-      await expect(page.locator('#teacher-feedback')).toHaveValue(
+      // Stage 7: a sent comment joins the conversation above the form and the form is cleared
+      // for the next one (comments are final, not an editable single field).
+      await expect(page.locator('.teacher-talk .feedback-thread')).toContainText(
         '가상 피드백을 작성하고 자신의 표현을 다시 살펴보세요.',
       );
+      await expect(page.locator('#teacher-feedback')).toHaveValue('');
       await expect(page.locator('#toast')).toContainText('가상 체험');
       await expectNoOverflow(page);
       safety.assertSafe();

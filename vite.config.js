@@ -58,6 +58,10 @@ export default defineConfig(({ command, mode }) => {
                       '/.netlify/functions/account-management',
                       '/.netlify/functions/class-management',
                       '/.netlify/functions/class-requests',
+                      '/.netlify/functions/staff-admin',
+                      '/.netlify/functions/staff-access',
+                      '/.netlify/functions/help-requests',
+                      '/.netlify/functions/excellence',
                       '/.netlify/functions/learning-worksheets',
                     ].includes(endpoint)
                   )
@@ -96,9 +100,17 @@ export default defineConfig(({ command, mode }) => {
                                   ? await import('./netlify/functions/class-management.mjs')
                                   : endpoint === '/.netlify/functions/class-requests'
                                     ? await import('./netlify/functions/class-requests.mjs')
-                                    : endpoint === '/.netlify/functions/auto-sharing'
-                                      ? await import('./netlify/functions/auto-sharing.mjs')
-                                      : await import('./netlify/functions/record-delete.mjs')
+                                    : endpoint === '/.netlify/functions/staff-admin'
+                                      ? await import('./netlify/functions/staff-admin.mjs')
+                                      : endpoint === '/.netlify/functions/staff-access'
+                                        ? await import('./netlify/functions/staff-access.mjs')
+                                        : endpoint === '/.netlify/functions/help-requests'
+                                          ? await import('./netlify/functions/help-requests.mjs')
+                                          : endpoint === '/.netlify/functions/auto-sharing'
+                                            ? await import('./netlify/functions/auto-sharing.mjs')
+                                            : endpoint === '/.netlify/functions/excellence'
+                                              ? await import('./netlify/functions/excellence.mjs')
+                                              : await import('./netlify/functions/record-delete.mjs')
                     ).default;
                     const headers = new Headers();
                     for (const [key, value] of Object.entries(req.headers)) {

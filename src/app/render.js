@@ -38,6 +38,17 @@ import {
 } from '../views/admin-overview.js';
 import { adminOverviewState } from './admin-pages.js';
 import { renderClassRequests } from '../views/class-requests.js';
+import {
+  renderStaffDuties,
+  renderPaperConsents,
+  renderStaffHistory,
+} from '../views/staff-admin.js';
+import { renderDutyPage } from '../views/staff-duties.js';
+import { DUTY_PAGES } from '../staff-access.js';
+import { setHelpRequestsMode, setStaffDutiesMode } from '../privacy-text.js';
+import { renderExcellence, renderExcellenceAdmin } from '../views/excellence.js';
+import { EXCELLENCE_PAGE } from '../excellence.js';
+import { renderStudentHelp, renderHelpInbox } from '../views/help-requests.js';
 import { renderExpressionSwitch } from '../views/expression-switch.js';
 import { renderStudent } from '../views/student.js';
 import { renderTeacher } from '../views/teacher.js';
@@ -59,8 +70,15 @@ import {
   classComposition,
   research,
   studentStart,
+  studentHistory,
+  staffAdmin,
+  staffAccess,
+  helpRequests,
+  excellence,
+  helpRequestsAvailable,
   accountManagementAvailable,
   classManagementAvailable,
+  staffDutiesAvailable,
 } from './controllers.js';
 const emptyAssignment = {
   id: '',
@@ -96,6 +114,33 @@ function renderAdminPage(page) {
         '학급을 만들고, 담당 교사와 학생을 배정하고, 학년이 끝나면 정리해요.',
       ) + renderClassManagement(classManagement.state)
     );
+  // <staff-admin-pages> Teacher duties, paper consent registry, 관리 이력 (ROLES_AND_FIRST_LOGIN).
+  if (staffDutiesAvailable() && ['staff', 'consents', 'history'].includes(page)) {
+    staffAdmin.ensure(page);
+    if (page === 'staff')
+      return (
+        renderAdminPageHeading(
+          '교사 업무',
+          '담임·교과·상담·임시 관리자 업무를 정해요. 교사 역할은 그대로예요.',
+        ) + renderStaffDuties(staffAdmin.state)
+      );
+    if (page === 'consents')
+      return (
+        renderAdminPageHeading('동의서', '학생에게 받은 종이 동의서를 학급별로 기록해요.') +
+        renderPaperConsents(staffAdmin.state)
+      );
+    // 우수작 선정 결과, read-only for the administrator (추가 기능 3).
+    excellence.ensureAdmin();
+    return (
+      renderAdminPageHeading(
+        '관리 이력',
+        '업무 배정, 동의서, 가입 승인, 기록 열람 이력을 확인해요.',
+      ) +
+      renderStaffHistory(staffAdmin.state) +
+      renderExcellenceAdmin(excellence.state)
+    );
+  }
+  // </staff-admin-pages>
   if (page === 'research')
     return (
       renderAdminPageHeading('연구 자료', '학생에게 보여줄 논문 근거를 확인하고 관리해요.') +
@@ -116,6 +161,7 @@ function renderAdminPage(page) {
 export function route() {
   return resolveRoute(location.hash, appState.session.role, {
     classes: classManagementAvailable(),
+    staff: staffDutiesAvailable(),
   });
 }
 export function go(path) {
@@ -153,6 +199,9 @@ export function syncMutationLock() {
   }
 }
 export function render(focusMain = false) {
+  // Student-facing privacy wording follows the staff-duty switch (src/privacy-text.js).
+  setStaffDutiesMode(staffDutiesAvailable());
+  setHelpRequestsMode(helpRequestsAvailable());
   if (classComposition.deferRender()) return false;
   if (appState.firebase.status !== 'ready' || !appState.session.user || !appState.session.role) {
     const status =
@@ -199,6 +248,23 @@ export function render(focusMain = false) {
   });
   worksheets.setActive(route().page === 'worksheets' || route().page === 'settings', route().page);
   if (route().page === 'worksheets') worksheets.ensureLoaded();
+  if (route().page === 'history' && appState.session.role === 'student')
+    studentHistory.ensureLoaded();
+  if (appState.session.role === 'student') studentHistory.visit(route().page, route().id);
+  // Teacher duties decide the duty menus; a duty page loads its own data (ROLES_AND_FIRST_LOGIN).
+  if (appState.session.role === 'teacher' && staffDutiesAvailable())
+    staffAccess.ensure(route().page);
+  // 우수작 선정 loads only while the temporary administrator duty runs (the server checks again).
+  if (
+    appState.session.role === 'teacher' &&
+    staffDutiesAvailable() &&
+    route().page === EXCELLENCE_PAGE &&
+    staffAccess.state.duties?.tempAdmin?.active
+  )
+    excellence.ensure();
+  // Stage 8: the student help page and the teacher help list load their own data.
+  if (['student', 'teacher'].includes(appState.session.role) && helpRequestsAvailable())
+    helpRequests.ensure(route().page);
   const students = appState.repository?.students || [];
   const assignment = appState.repository?.assignment?.id
     ? appState.repository.assignment
@@ -232,7 +298,23 @@ export function render(focusMain = false) {
           ? renderPrivacyNotice({ role, page, noticeRead: noticePreference.state.noticeRead })
           : '')
       : '';
-  const nav = appNav({ role, classes: classManagementAvailable() });
+  const nav = appNav({
+    role,
+    classes: classManagementAvailable(),
+    staff: staffDutiesAvailable(),
+    duties: staffAccess.state.duties,
+    help: helpRequestsAvailable(),
+  });
+  // A duty page works without a homeroom class (a subject teacher may have none).
+  const dutyContent =
+    isTeacher && staffDutiesAvailable() && DUTY_PAGES.includes(page)
+      ? renderDutyPage(page, staffAccess.state)
+      : isTeacher && staffDutiesAvailable() && page === EXCELLENCE_PAGE
+        ? renderExcellence(excellence.state, { duty: staffAccess.state })
+        : // Stage 8: the help list too (a counselor may have no homeroom class).
+          isTeacher && page === 'alerts' && helpRequestsAvailable()
+          ? renderHelpInbox(helpRequests.state.staff)
+          : '';
   const activePage = activeNavPage(role, page);
   const teacherContent = !isTeacher
     ? ''
@@ -300,59 +382,66 @@ export function render(focusMain = false) {
               target: chat.state.summary ? summaryTargetDraft() : null,
             }),
             summaryAvailable: true,
+            helpRequests: helpRequestsAvailable() ? 'open' : 'closed',
           })
-        : role === 'student' && page === 'settings'
-          ? renderAccountConsent(consent) +
-            renderAutomaticSettings(consent, appState.repository?.autoScope) +
-            renderLearningConsent(worksheets.state, consent.learning)
-          : page === 'worksheets' && ['teacher', 'student'].includes(role)
-            ? renderLearningWorksheets(worksheets.state)
-            : isAdmin
-              ? appState.adminDirectoryDenied
-                ? renderAdminAccessDenied({
-                    error: adminDirectory.state.error,
-                    loading: adminDirectory.state.loading,
-                  })
-                : renderAdminPage(page)
-              : appState.dataLoading ||
-                  (isTeacher && appState.teacherClassRequest && !appState.dataError)
-                ? renderRecordsLoading()
-                : isTeacher && !appState.repository?.classId
-                  ? renderNoTeacherClass()
-                  : isTeacher
-                    ? teacherContent
-                    : renderStudent({
-                        page,
-                        records,
-                        draft: appState.draft,
-                        expressionDrafts: appState.expressionDrafts,
-                        expressionSwitch: renderExpressionSwitch(
-                          appState.activityPage,
-                          appState.expressionDrafts,
-                        ),
-                        recordId: id,
-                        recordFilter: appState.recordFilter,
-                        recordQuery: appState.recordQuery,
-                        studentId: appState.session.user.uid,
-                        studentName: profileName,
-                        assignment,
-                        canShare: Boolean(appState.repository?.canShare),
-                        error: appState.draftError,
-                        assistContent:
-                          page === 'assist'
-                            ? renderChat(chat.state, {
-                                embedded: true,
-                                expressionPicker: appState.expressionPicker,
-                                referencePanel: renderResearch(research.state),
-                              })
-                            : '',
-                        photoAnalysis: photoAnalysis.state,
-                        photoConsent: consent.photo,
-                        teacherPermission: consent.teacher,
-                        savePlan,
-                        researchContent: renderResearch(research.state, researchContext()),
-                        chatCompleted: appState.chatCompleted,
-                      })) + requestPanel,
+        : role === 'student' && page === 'help'
+          ? renderStudentHelp(helpRequests.state.student, { available: helpRequestsAvailable() })
+          : role === 'student' && page === 'settings'
+            ? renderAccountConsent(consent) +
+              renderAutomaticSettings(consent, appState.repository?.autoScope) +
+              renderLearningConsent(worksheets.state, consent.learning)
+            : page === 'worksheets' && ['teacher', 'student'].includes(role)
+              ? renderLearningWorksheets(worksheets.state)
+              : isAdmin
+                ? appState.adminDirectoryDenied
+                  ? renderAdminAccessDenied({
+                      error: adminDirectory.state.error,
+                      loading: adminDirectory.state.loading,
+                    })
+                  : renderAdminPage(page)
+                : !dutyContent &&
+                    (appState.dataLoading ||
+                      (isTeacher && appState.teacherClassRequest && !appState.dataError))
+                  ? renderRecordsLoading()
+                  : isTeacher && !appState.repository?.classId && !dutyContent
+                    ? renderNoTeacherClass()
+                    : isTeacher
+                      ? dutyContent || teacherContent
+                      : renderStudent({
+                          page,
+                          records,
+                          draft: appState.draft,
+                          expressionDrafts: appState.expressionDrafts,
+                          expressionSwitch: renderExpressionSwitch(
+                            appState.activityPage,
+                            appState.expressionDrafts,
+                          ),
+                          recordId: id,
+                          recordFilter: appState.recordFilter,
+                          recordQuery: appState.recordQuery,
+                          studentId: appState.session.user.uid,
+                          studentName: profileName,
+                          assignment,
+                          canShare: Boolean(appState.repository?.canShare),
+                          error: appState.draftError,
+                          assistContent:
+                            page === 'assist'
+                              ? renderChat(chat.state, {
+                                  embedded: true,
+                                  expressionPicker: appState.expressionPicker,
+                                  referencePanel: renderResearch(research.state),
+                                })
+                              : '',
+                          photoAnalysis: photoAnalysis.state,
+                          photoConsent: consent.photo,
+                          teacherPermission: consent.teacher,
+                          savePlan,
+                          researchContent: renderResearch(research.state, researchContext()),
+                          chatCompleted: appState.chatCompleted,
+                          history: page === 'history' ? studentHistory.state : null,
+                          fromHistory: studentHistory.cameFromCalendar(id),
+                          helpRequests: helpRequestsAvailable() ? 'open' : 'closed',
+                        })) + requestPanel,
     className,
     classNotice,
     leaveDialog: renderActivityLeaveDialog({
@@ -367,6 +456,8 @@ export function render(focusMain = false) {
   syncMutationLock();
   if (appState.activityLeaveTarget && !appState.mutationBusy)
     document.querySelector('#activity-leave-dialog')?.showModal();
+  // Stage 7: the 마음 달력 leave question (an unsaved 마음 돌아보기), drawn only while it is asked.
+  document.querySelector('#history-leave-dialog:not([open])')?.showModal();
   if (isAdmin && !appState.adminDirectoryDenied) syncApprovalFocus(admin.state);
   // <admin-confirmation-sync> tests/class-management-client.test.js runs this block on its own.
   if (isAdmin && !appState.adminDirectoryDenied) {
@@ -385,20 +476,51 @@ export function render(focusMain = false) {
     window.scrollTo({ top: 0, behavior: 'instant' });
   }
 }
-export function renderPreservingFocus({ keepResearchForm = true } = {}) {
+// keepControl: a late answer with no result to show (no focus hint) keeps a keyboard user on an
+// id-less control too, found again by its tag and data-* attributes when exactly one matches.
+// Without it (a redraw that answers the user's own action) a controller's focus hint decides.
+export function renderPreservingFocus({ keepResearchForm = true, keepControl = false } = {}) {
   // A delayed student snapshot must not replace the search box mid-syllable.
   // The compositionend handler redraws with the latest state. Access changes win.
   const focused = document.activeElement;
+  // The reason, the bulk reason and a corrected name or number of a pending request; the redraw
+  // runs on compositionend (src/class-requests.js).
   if (
-    focused?.matches('[data-request-field="reason"][data-composing="true"]') &&
+    focused?.matches('#class-requests [data-request-field][data-composing="true"]') &&
     appState.session.role === 'admin' &&
     !appState.adminDirectoryDenied &&
     !classRequests.state.busy &&
-    classRequests.state.requests.some(
-      row => row.id === focused.dataset.id && row.status === 'pending',
-    )
-  )
+    (focused.dataset.requestField === 'bulkReason' ||
+      classRequests.state.requests.some(
+        row => row.id === focused.dataset.id && row.status === 'pending',
+      ))
+  ) {
+    focused.dataset.renderDeferred = 'true';
     return;
+  }
+  // <first-login-composition> A name typed on the first-login form keeps its Korean syllable. A
+  // session change (role granted, sign-out, error) clears the pending state and redraws at once.
+  if (
+    focused?.matches('#class-requests [data-request-field][data-composing="true"]') &&
+    appState.session.user &&
+    !appState.session.role &&
+    appState.session.status === 'unapproved' &&
+    classRequests.state.role === 'pending' &&
+    !classRequests.state.busy
+  ) {
+    focused.dataset.renderDeferred = 'true';
+    return;
+  }
+  // Teacher search and subject names on the administrator staff pages (src/staff-admin.js).
+  if (
+    focused?.matches('[data-staff-field][data-composing="true"]') &&
+    appState.session.role === 'admin' &&
+    !appState.adminDirectoryDenied &&
+    !staffAdmin.state.editor?.busy
+  ) {
+    focused.dataset.renderDeferred = 'true';
+    return;
+  }
   if (
     focused?.id === 'record-search' &&
     focused.dataset.composing === 'true' &&
@@ -410,6 +532,58 @@ export function renderPreservingFocus({ keepResearchForm = true } = {}) {
     !appState.mutationBusy
   )
     return;
+  // <student-reflection-composition> Stage 7: a late snapshot must not cut a Korean syllable in the
+  // student's own "마음 돌아보기". The draft is kept as typed; the next render shows the rest.
+  if (
+    focused?.id === 'history-reflection-text' &&
+    focused.dataset.composing === 'true' &&
+    appState.session.role === 'student' &&
+    route().page === 'history' &&
+    !appState.dataError &&
+    appState.repository?.classId === appState.renderedClassId &&
+    Boolean(appState.repository?.canShare) === appState.renderedCanShare &&
+    !appState.mutationBusy
+  )
+    return;
+  // <excellence-composition> A late answer must not cut a Korean syllable in a 우수작 선정
+  // criterion or note (src/excellence.js redraws on compositionend). Sign-out redraws at once.
+  if (
+    focused?.matches('[data-excellence-field][data-composing="true"]') &&
+    ['teacher', 'admin'].includes(appState.session.role)
+  ) {
+    focused.dataset.renderDeferred = 'true';
+    return;
+  }
+  // <teacher-comment-composition> Stage 7 add-on 1: a class snapshot must not cut a Korean
+  // syllable in the teacher's comment. It redraws on compositionend (events.js). A withdrawn copy,
+  // a class change, an error or a sending comment still redraws at once.
+  if (
+    focused?.id === 'teacher-feedback' &&
+    focused.dataset.composing === 'true' &&
+    appState.session.role === 'teacher' &&
+    !appState.dataError &&
+    appState.repository?.classId === appState.renderedClassId &&
+    !appState.mutationBusy &&
+    (appState.repository?.records || []).some(
+      record => record.id === focused.closest('form')?.dataset.id,
+    )
+  ) {
+    focused.dataset.renderDeferred = 'true';
+    return;
+  }
+  // <homeroom-comment-composition> 우리 반 기록: the homeroom comment keeps its Korean syllable; the
+  // redraw runs on compositionend (src/staff-access.js holdRender and input).
+  if (appState.session.role === 'teacher' && staffAccess.holdRender(focused)) return;
+  // <help-request-composition> Stage 8: a help request text keeps its Korean syllable; the redraw
+  // runs on compositionend (src/help-requests.js). A session change redraws at once.
+  if (
+    focused?.matches('[data-help-field][data-composing="true"]') &&
+    ['student', 'teacher'].includes(appState.session.role) &&
+    !appState.mutationBusy
+  ) {
+    focused.dataset.renderDeferred = 'true';
+    return;
+  }
   // Keep an unchanged administrator editor through unrelated directory/class renders.
   // A controller draft, target, busy transition or session change always uses the new view.
   const researchForm =
@@ -424,6 +598,20 @@ export function renderPreservingFocus({ keepResearchForm = true } = {}) {
   const active = document.activeElement;
   const id = active?.id;
   const position = active?.selectionStart;
+  // The header links have no id. Late answers redraw the page several times right after login
+  // (classes, duties, help requests), so keep a keyboard user on the same link, found by its
+  // place and address (docs/FLAKY_NAV_FOCUS_20261222.md, tests/firebase-e2e/nav-focus.spec.js).
+  const headerScope = id
+    ? ''
+    : active?.matches?.('.main-nav a[href^="#/"]')
+      ? '.main-nav a[href^="#/"]'
+      : active?.matches?.('a.brand[href^="#/"]')
+        ? 'a.brand[href^="#/"]'
+        : '';
+  const headerHref = headerScope ? active.getAttribute('href') : '';
+  // 우리 반 기록: a late 한눈에 answer must not take the keyboard off a 기록 보기 button
+  // (docs/FLAKY_NAV_FOCUS_20261222.md, tests/firebase-e2e/homeroom-comments.spec.js).
+  const control = keepControl && !id && !headerScope ? controlKey(active) : null;
   const log = document.querySelector('#chat-messages');
   const scrollTop = log?.scrollTop || 0;
   const atBottom = !log || log.scrollHeight - log.clientHeight - scrollTop < 32;
@@ -460,16 +648,45 @@ export function renderPreservingFocus({ keepResearchForm = true } = {}) {
   if (nextLog) nextLog.scrollTop = atBottom ? nextLog.scrollHeight : scrollTop;
   const next =
     (id && document.getElementById(id)) ||
-    (id === 'research-cancel' && document.getElementById('research-search'));
+    (id === 'research-cancel' && document.getElementById('research-search')) ||
+    (headerScope &&
+      Array.from(app.querySelectorAll(headerScope)).find(
+        link => link.getAttribute('href') === headerHref,
+      )) ||
+    (control && sameControl(control));
   if (next) {
     next.focus({ preventScroll: true });
     if (
       typeof position === 'number' &&
       typeof next.setSelectionRange === 'function' &&
-      ['text', 'search', 'url', 'tel', 'password'].includes(next.type)
+      (['text', 'search', 'url', 'tel', 'password'].includes(next.type) ||
+        next.id === 'teacher-feedback' ||
+        Boolean(next.dataset?.helpField && next.tagName === 'TEXTAREA'))
     )
       next.setSelectionRange(position, position);
   }
+}
+// The data-* attributes that name an id-less control; state flags are left out.
+const transientData = name => name === 'data-composing' || name === 'data-render-deferred';
+const controlData = node =>
+  Array.from(node.attributes)
+    .filter(a => a.name.startsWith('data-') && !transientData(a.name))
+    .map(a => [a.name, a.value]);
+function controlKey(node) {
+  if (!node || node === document.body || !app.contains(node)) return null;
+  if (!node.matches('button, a[href], input, select, textarea, summary')) return null;
+  const data = controlData(node);
+  return data.length ? { tag: node.tagName, data } : null;
+}
+// The redrawn control with the same tag and the same data-* attributes, only if it is the only one.
+function sameControl({ tag, data }) {
+  const found = Array.from(app.getElementsByTagName(tag)).filter(node => {
+    const own = controlData(node);
+    return (
+      own.length === data.length && data.every(([name, value]) => node.getAttribute(name) === value)
+    );
+  });
+  return found.length === 1 && !found[0].disabled ? found[0] : null;
 }
 // Puts focus back on the re-rendered button that has the same action and data.
 export function restoreSelectionFocus(action, button) {

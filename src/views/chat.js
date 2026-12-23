@@ -93,6 +93,8 @@ export function renderChat(
     referencePanel = '',
     summaryPanel = '',
     summaryAvailable = false,
+    // Stage 8: the 도움 요청하기 entry in the help area ('open' | 'closed').
+    helpRequests,
   } = {},
 ) {
   // Stage 6 labels keep three kinds of text apart: the student's own words, the question the AI
@@ -201,7 +203,8 @@ export function renderChat(
     `<button class="button ghost small" data-action="chat-end">대화 끝내고 지우기</button>` +
     `<a class="text-link" href="#/student/settings">AI 동의 설정</a></div></section>` +
     // Counselling lines lead the side column so they stay near the conversation on phones too.
-    `<div class="chat-side">${renderHelpContacts({ compact: true })}${referencePanel}` +
+    `<div class="chat-side">${renderHelpContacts({ compact: true, requests: helpRequests })}` +
+    `${referencePanel}` +
     `<aside class="panel chat-about">` +
     `<span class="tiny-icon">${icon('heart')}</span><h2>선택은 언제나 나에게</h2>` +
     `<p>정해진 감정을 맞히는 대화가 아니에요. AI의 질문에 답하지 않거나, 내 말을 고치거나, 언제든 그만할 수 있어요.</p>` +

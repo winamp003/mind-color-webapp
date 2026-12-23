@@ -88,6 +88,11 @@ test('activity pages, menus and the current menu item', () => {
   assert.equal(activeNavPage('student', 'sharing'), 'records');
   assert.equal(activeNavPage('student', 'chat'), 'chat');
   assert.equal(activeNavPage('admin', 'users'), 'users');
+  // 관리 이력 is the administrator's own 'history' page, not the student's 마음 달력 (마음 기록).
+  for (const page of ['staff', 'consents', 'history'])
+    assert.equal(activeNavPage('admin', page), page);
+  assert.equal(activeNavPage('student', 'history'), 'records');
+  assert.equal(activeNavPage('student', 'record'), 'records');
 });
 
 test('the administrator overview shows totals only from complete answers', () => {

@@ -330,12 +330,22 @@ export default {
     },
     {
       'kind': 'action-prefix',
+      'name': 'history-',
+      'count': 1,
+    },
+    {
+      'kind': 'action-prefix',
       'name': 'worksheet-',
       'count': 1,
     },
     {
       'kind': 'attribute',
       'name': 'data-expression-context',
+      'count': 1,
+    },
+    {
+      'kind': 'attribute',
+      'name': 'data-feedback-sticker',
       'count': 1,
     },
     {
@@ -346,12 +356,17 @@ export default {
     {
       'kind': 'dataset',
       'name': 'composing',
-      'count': 2,
+      'count': 4,
     },
     {
       'kind': 'dataset',
       'name': 'expressionContext',
       'count': 1,
+    },
+    {
+      'kind': 'dataset',
+      'name': 'renderDeferred',
+      'count': 2,
     },
     {
       'kind': 'dataset',
@@ -581,7 +596,7 @@ export default {
     {
       'kind': 'id',
       'name': 'teacher-feedback',
-      'count': 1,
+      'count': 3,
     },
     {
       'kind': 'id',

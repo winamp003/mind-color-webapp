@@ -1,6 +1,7 @@
 // Stage 6: "오늘의 마음 정리" card in the conversation. The AI draft, the student's edits and the
 // confirmed summary are labelled separately; nothing is saved until the student saves it.
 import { escapeHtml as esc, icon } from '../ui.js';
+import { privacyText } from '../privacy-text.js';
 import {
   MIND_SUMMARY_FIELDS,
   MIND_SUMMARY_LABELS,
@@ -136,8 +137,8 @@ export function renderMindSummary(summary, { target = null, canSave = true } = {
         `<p class="save-note">${
           target?.id
             ? '오늘 가장 최근 기록에 이 정리를 함께 저장해요. 이미 공유하거나 제출한 사본은 바뀌지 않아요.'
-            : '오늘의 새 기록으로 저장해요. 처음에는 나만 볼 수 있어요.'
-        } 선생님께 보여 주려면 기록에서 공유를 따로 선택해요. 대화 원문과 AI 초안은 저장하지 않아요.</p>` +
+            : privacyText().summaryNew
+        }${privacyText().summaryTail} 대화 원문과 AI 초안은 저장하지 않아요.</p>` +
         `<div class="mind-summary-actions">` +
         `<button class="button primary" type="submit">${icon('check')}기록에 저장하기</button>` +
         `<button type="button" class="button secondary" data-action="summary-edit">다시 고칠래요</button>` +

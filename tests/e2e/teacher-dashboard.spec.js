@@ -69,13 +69,30 @@ for (const width of [360, 768, 1440])
         .locator('#teacher-feedback')
         .fill('가상 학생이 스스로 정한 표현의 의미를 확인했어요.');
       await page.locator('#feedback-form button[type="submit"]').click();
-      await expect(page.locator('#teacher-feedback')).toHaveValue(
+      // Stage 7: the sent comment appears in the thread and the form is ready for the next one.
+      await expect(page.locator('.teacher-talk .feedback-thread')).toContainText(
         '가상 학생이 스스로 정한 표현의 의미를 확인했어요.',
       );
+      await expect(page.locator('#teacher-feedback')).toHaveValue('');
       await expect(page.locator('#toast')).toContainText('가상 체험');
+      // A sticker alone is a whole comment; the keyboard reaches the choices.
+      await page.locator('#feedback-sticker-cheer').focus();
+      await page.keyboard.press('Space');
+      await expect(page.locator('#feedback-sticker-cheer')).toBeChecked();
+      await page.locator('#feedback-form button[type="submit"]').click();
+      await expect(
+        page.locator('.teacher-talk .feedback-entry .feedback-sticker[data-sticker="cheer"]'),
+      ).toHaveCount(1);
+      await expect(page.locator('#feedback-sticker-none')).toBeChecked();
       await expectNoOverflow(page);
       await page.locator('[data-action="teacher-dashboard-home"]').focus();
       await page.keyboard.press('Enter');
+      // #teacher-dashboard also wraps the student page, so wait for the overview itself: the
+      // student detail is gone and the page change has moved the keyboard to the main area.
+      // Pressing the next key earlier let the late redraw take the keyboard off the menu link.
+      await expect(page).toHaveURL(/#\/teacher\/overview$/);
+      await expect(page.locator('#teacher-student-detail')).toHaveCount(0);
+      await expect(page.locator('#main-content')).toBeFocused();
       await expect(page.locator('#teacher-dashboard')).toBeVisible();
       await nav(page, 'alerts');
       await expect(page.locator('[data-action="support-select"]')).toHaveCount(3);
@@ -214,36 +231,92 @@ test('switching to an empty approved demo class clears selected students, copies
   safety.assertSafe();
 });
 
-test('student mock help requires consent for the chosen class and can be withdrawn without a server request', async ({
+// Stage 8 (docs/HELP_REQUESTS_20261220.md): the earlier consent-and-class mock form became the
+// help request page. Nothing is attached automatically and nothing leaves the tab in the demo.
+test('student help request: one choice, emergency numbers first, honest status, duplicate guard and cancel without a server request', async ({
   page,
 }) => {
   const safety = await guardLocalPreview(page);
+  await page.setViewportSize({ width: 360, height: 900 });
   await startDemo(page, 'student');
-  const helpLink = page.locator('.main-nav a[href="#/student/help"]');
-  await helpLink.focus();
+  // The home help area keeps 1388, 109 and the teachers, and leads to the request page.
+  await expect(page.locator('.help-contacts')).toContainText('1388');
+  await expect(page.locator('.help-contacts')).toContainText('담임·상담 선생님');
+  const entry = page.locator('.help-contacts .help-request-entry');
+  await expect(entry).toHaveAttribute('href', '#/student/help');
+  await entry.focus();
   await page.keyboard.press('Enter');
-  await expect(page.locator('#student-help-demo')).toBeVisible();
-  await expect(page.locator('#student-help-demo')).toContainText(
-    '개인 기록과 사진은 자동으로 첨부하지 않습니다.',
+  const help = page.locator('#help-request');
+  await expect(help).toBeVisible();
+  await expect(help).toContainText('내가 쓴 내용만 전달돼요');
+  // 지금 도움이 필요해요: the numbers appear at once, before anything is sent.
+  await page.locator('#help-type-urgent').check();
+  const emergency = page.locator('#help-emergency');
+  await expect(emergency).toBeVisible();
+  for (const tel of ['112', '119', '1388', '109'])
+    await expect(emergency.locator('a[href="tel:' + tel + '"]')).toHaveCount(1);
+  await expect(emergency).toContainText(
+    '이 앱은 바로 답하지 못할 수 있어요. 급하면 지금 전화해 주세요.',
   );
-  await expect(page.locator('#help-class option[value="demo-class-2"]')).toHaveCount(0);
-  await page.locator('#help-class').selectOption('demo-class-1');
+  // A homeroom request with one phrase and a short message.
+  await page.locator('#help-type-homeroom').check();
+  await expect(page.locator('#help-emergency')).toHaveCount(0);
+  await expect(help).toContainText('마음 기록, AI 대화, 사진, 색, 감정은 함께 보내지 않아요');
+  await page.locator('#help-preset-meet').check();
   await page.locator('#help-message').fill('선생님과 학습 방법을 직접 이야기하고 싶어요.');
-  await expect(page.locator('#help-consent')).not.toBeChecked();
-  await page.locator('#student-help-form button[type="submit"]').click();
-  await expect(page.locator('#student-help-demo .error-message')).toContainText('동의');
-  await expect(page.locator('#student-help-demo [role="status"]')).toHaveCount(0);
-  await expect(page.locator('#help-class')).toHaveValue('demo-class-1');
-  await page.locator('#help-consent').check();
-  await page.locator('#student-help-form button[type="submit"]').click();
-  await expect(page.locator('#student-help-demo [role="status"]')).toContainText(
-    '이 탭에 모의 요청을 만들었어요. 실제 교사에게는 전송하지 않았습니다.',
-  );
-  await expect(page.locator('#help-message')).toHaveValue('');
-  await expect(page.locator('#help-consent')).not.toBeChecked();
-  await page.locator('[data-action="demo-student-help-withdraw"]').click();
-  await expect(page.locator('#student-help-demo [role="status"]')).toHaveCount(0);
-  await expect(page.locator('[data-action="demo-student-help-withdraw"]')).toHaveCount(0);
+  await page.locator('[data-help-action="send"]').click();
+  const result = page.locator('#help-result');
+  await expect(result).toBeFocused();
+  await expect(result).toContainText('보냈어요. 선생님이 아직 확인하지 않았어요.');
+  await expect(help).not.toContainText('전달 완료');
+  const card = page.locator('#help-request .help-card').first();
+  await expect(card).toContainText('보냈어요 · 선생님이 아직 확인하지 않았어요');
+  await expect(card).toContainText('선생님과 학습 방법을 직접 이야기하고 싶어요.');
+  await expect(card).toContainText('직접 만나서 이야기하고 싶어요');
+  // The same kind again shows the open request instead of making a second one.
+  await page.locator('#help-type-homeroom').check();
+  await expect(help).toContainText('이미 보낸 요청이 있어요');
+  await expect(page.locator('[data-help-action="send"]')).toHaveCount(0);
+  // Cancelling keeps the request as cancelled.
+  await card.locator('[data-help-action="cancel-ask"]').click();
+  await page.locator('[data-help-action="cancel-confirm"]').click();
+  await expect(page.locator('#help-request .help-card').first()).toContainText('내가 취소했어요');
+  await expectNoOverflow(page);
+  expect(
+    await page.evaluate(() => ({ local: localStorage.length, session: sessionStorage.length })),
+  ).toEqual({ local: 0, session: 0 });
+  safety.assertSafe();
+});
+
+test('teacher help list: new requests first, one click to acknowledge, closing asks for a note', async ({
+  page,
+}) => {
+  const safety = await guardLocalPreview(page);
+  await page.setViewportSize({ width: 360, height: 900 });
+  await startDemo(page, 'teacher');
+  await nav(page, 'alerts');
+  const inbox = page.locator('#help-inbox');
+  await expect(inbox).toBeVisible();
+  await expect(inbox).toContainText('앱 밖으로 알림을 보내지 않아요');
+  const cards = inbox.locator('.help-card');
+  await expect(cards).toHaveCount(3);
+  const first = cards.first();
+  await expect(first).toContainText('지금 도움이 필요해요');
+  await expect(first).toContainText('학교의 긴급 대응 절차');
+  await first.locator('[data-help-action="status"][data-status="acknowledged"]').click();
+  await expect(first.locator('.help-chip').first()).toHaveText('확인함');
+  await first.locator('[data-help-action="status"][data-status="closed"]').click();
+  const confirm = first.locator('.help-confirm');
+  await expect(confirm).toBeFocused();
+  await expect(confirm).toContainText('마무리하면 되돌릴 수 없어요');
+  await confirm.locator('[data-help-action="status-confirm"]').click();
+  await expect(confirm).toContainText('마무리 메모');
+  await confirm.locator('textarea').fill('체험용 가상 메모: 직접 만나 이야기했어요.');
+  await confirm.locator('[data-help-action="status-confirm"]').click();
+  await expect(first.locator('.help-chip').first()).toHaveText('마무리');
+  // The earlier mock alerts stay below the list.
+  await expect(page.locator('[data-action="support-select"]')).toHaveCount(3);
+  await expectNoOverflow(page);
   expect(
     await page.evaluate(() => ({ local: localStorage.length, session: sessionStorage.length })),
   ).toEqual({ local: 0, session: 0 });

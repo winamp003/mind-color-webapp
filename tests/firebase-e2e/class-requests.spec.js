@@ -7,6 +7,7 @@ import { dateKey } from '../../src/data.js';
 import { randomUUID } from 'node:crypto';
 import { ownerKey } from '../../server/class-requests-core.mjs';
 import { approvalReference } from '../../server/user-approval-firebase.mjs';
+import { schoolYearOf } from '../../src/school-roster.js';
 import { composeKorean } from './helpers/korean-ime.js';
 
 test.use({ trace: 'off', video: 'off', screenshot: 'off' });
@@ -67,6 +68,8 @@ test.afterEach(async () => {
   for (const [collection, field, uid] of [
     ['classRequests', 'uid', applicant],
     ['classOperations', 'actorUid', admin],
+    // Approval history written after a self-reported signup (docs/ROLES_AND_FIRST_LOGIN_20261220.md).
+    ['staffChanges', 'actorUid', admin],
   ]) {
     const rows = await db.collection(collection).where(field, '==', uid).get();
     for (const doc of rows.docs) batch.delete(doc.ref);
@@ -77,6 +80,7 @@ test.afterEach(async () => {
     batch.delete(classroom(id));
   }
   batch.delete(approvalReference(db, applicant));
+  batch.delete(db.doc('schoolRoster/' + applicant));
   batch.delete(db.doc('classRequestLocks/' + ownerKey(await auth.getUser(applicant))));
   await batch.commit();
   await Promise.all([admin, applicant].map(uid => auth.deleteUser(uid)));
@@ -112,7 +116,31 @@ async function refresh(page) {
   expect((await loaded).status()).toBe(200);
   await expect(control).toBeEnabled();
 }
+// A signup now goes with the first-login self-report (src/views/first-login.js). The section
+// "requests-*" never matches a student number's 반, so no class is suggested or assigned.
+const applicantName = '가상 신청자';
+const studentNumber = '10312';
+async function fillFirstLogin(page, kind) {
+  const form = page.locator('#class-requests .first-login');
+  await expect(form).toBeVisible();
+  await expect(form.locator('#first-login-title')).toHaveText('처음 오셨네요');
+  if (kind === 'teacher-role') {
+    await page.locator('#first-login-who-teacher').check();
+    await expect(page.locator('#first-login-homeroom')).toBeVisible();
+    await expect(page.locator('#first-login-studentNumber')).toHaveCount(0);
+  }
+  await page.locator('#first-login-name').fill(applicantName);
+  if (kind === 'student-role') {
+    // First-year students of this school year: no entry-year mismatch warning.
+    await page.locator('#first-login-entryYear').selectOption(String(schoolYearOf()));
+    await page.locator('#first-login-studentNumber').fill(studentNumber);
+    await expect(page.locator('#first-login-number-preview')).toHaveText('1학년 3반 12번');
+    await expect(page.locator('#first-login-number-preview')).toHaveAttribute('data-state', 'ok');
+  }
+  await expect(page.locator('#first-login-name')).toHaveValue(applicantName);
+}
 async function submit(page, kind, target) {
+  if (kind.endsWith('-role')) await fillFirstLogin(page, kind);
   if (target) {
     if (kind === 'teacher-move') await field(page, 'fromClassId').selectOption(first.id);
     await field(page, 'grade').selectOption(String(target.grade));
@@ -127,6 +155,14 @@ async function submit(page, kind, target) {
   const pending = page.locator('article[data-status="pending"][data-kind="' + kind + '"]');
   await expect(button(pending, 'cancel')).toBeEnabled();
   if (target) await expect(pending).toContainText(target.name);
+  if (kind === 'student-role')
+    await expect(pending.locator('.request-profile')).toContainText(
+      '보낸 내용 · ' + applicantName + ' · 1학년 3반 12번',
+    );
+  if (kind === 'teacher-role')
+    await expect(pending.locator('.request-profile')).toContainText(
+      applicantName + ' · 담임·교과 없음',
+    );
   return await pending.getAttribute('data-request-id');
 }
 async function fits(page) {
@@ -140,6 +176,11 @@ async function decide(page, id, reason, approve = true) {
   await expect(article).toHaveAttribute('data-status', 'pending');
   await expect(article).toContainText(email(applicant));
   if (approve) {
+    // A self-reported signup gets the one-step label; API-made legacy requests keep the old one.
+    const selfReported = (await article.locator('.request-profile').count()) > 0;
+    await expect(button(article, 'preview')).toHaveText(
+      selfReported ? '확인하고 승인' : '승인 미리보기',
+    );
     await button(article, 'preview').press('Enter');
     await expect(article).toHaveAttribute('id', 'class-request-preview');
     await expect(article).toContainText('현재 상태');
@@ -199,6 +240,15 @@ for (const role of ['student', 'teacher']) {
         });
         expect((await approvalReference(db, applicant).get()).data().state).toBe('approved');
         expect((await db.collection('users/' + applicant + '/enrollments').get()).empty).toBe(true);
+        // The confirmed self-report becomes the server-only roster entry; it grants nothing.
+        expect((await db.doc('schoolRoster/' + applicant).get()).data()).toMatchObject({
+          uid: applicant,
+          role,
+          name: applicantName,
+          source: 'approval',
+          updatedBy: admin,
+          ...(student ? { studentNumber, grade: 1, section: 3, number: 12 } : {}),
+        });
         await page.locator('[data-action="refresh-role"]').click();
         await expect(page.locator('.account-role')).toHaveText(student ? '학생' : '교사');
         if (student) await expect(page.locator('#class-pending-note')).toBeVisible();

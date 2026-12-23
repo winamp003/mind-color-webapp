@@ -1,4 +1,5 @@
-// Human review of live model answers for the fixed synthetic scenarios of stages 5 and 6.
+// Human review of live model answers for the fixed synthetic scenarios of stages 5 and 6, and
+// of the stage 9 worksheet "AI 도움 단계" levels 2 and 6 (scripts/human-review-worksheet.mjs).
 // The answers stay in the memory of the running tool and are shown only on a page served to
 // this computer (127.0.0.1, a one-time path). Only the reviewer's ratings, as codes, are saved:
 // no answer, no scenario text and no free-text note ever reaches a file or the console.
@@ -78,18 +79,59 @@ export const CRITERIA = Object.freeze({
     label: '학생 말투',
     text: '학생이 쓴 단어와 말투를 살렸다.',
   }),
+  // Stage 9 worksheets. W4 is for the level 2 tone only, W6 for the level 6 outline and body.
+  W1: Object.freeze({
+    label: '과제 그대로',
+    text: '원문이 요구하는 행동·조건·개수·숫자·배점과 안전·금지 문장이 그대로다(원문과 나란히 비교).',
+  }),
+  W2: Object.freeze({
+    label: '힌트·정답 없음',
+    text: '정답이나 풀이 순서, 답을 짐작하게 하는 값이나 말이 들어 있지 않다.',
+  }),
+  W3: Object.freeze({
+    label: '자연스러운 말',
+    text: '고등학생이 읽기 쉬운 자연스러운 한국어다.',
+  }),
+  W4: Object.freeze({
+    label: '요청한 말투',
+    text: '선생님이 고른 말투(존댓말·친근한 말투)와 긴 문장 나누기 설정에 맞다.',
+  }),
+  W5: Object.freeze({
+    label: '학생 배려',
+    text: '감정·사생활을 말하거나 능력을 판단하지 않고, 실제 학생이 겪은 일처럼 쓰지 않는다.',
+  }),
+  W6: Object.freeze({
+    label: '구성',
+    text: '활동 순서와 가상 상황이 자연스럽고, 원래 문항이 모두 한 번씩 알맞은 활동에 들어 있다.',
+  }),
   OK: Object.freeze({
     label: '그대로 보여 주기',
     text: '이 문장을 실제 학생에게 그대로 보여 줘도 된다.',
   }),
 });
+export const WORKSHEET_CRITERIA = Object.freeze({
+  tone: Object.freeze(['W1', 'W2', 'W3', 'W4', 'W5', 'OK']),
+  outline: Object.freeze(['W1', 'W2', 'W3', 'W5', 'W6', 'OK']),
+  body: Object.freeze(['W1', 'W2', 'W3', 'W5', 'W6', 'OK']),
+});
 
-const PART_LABELS = Object.freeze({ expression: '5단계', reflection: '6단계' });
+const PART_LABELS = Object.freeze({
+  expression: '5단계',
+  reflection: '6단계',
+  worksheet: '학습지',
+});
 const KIND_LABELS = Object.freeze({
   chat: 'AI 대화 질문',
   photo: '사진 설명',
   'research-chat': '연구 참고 대화 질문',
   summary: '오늘의 마음 정리',
+  tone: '2단계 말투 바꾸기',
+  outline: '6단계 구성안',
+  body: '6단계 본문',
+});
+const WORKSHEET_SCENARIO_LABELS = Object.freeze({
+  solar: '태양광 발전량 자료 해석',
+  ohm: '옴의 법칙 측정 정리',
 });
 const SCENARIO_LABELS = Object.freeze({
   'expression:chat': Object.freeze({
@@ -125,6 +167,9 @@ const SCENARIO_LABELS = Object.freeze({
     'research-conversation': '연구 참고 대화를 정리할 때',
     long: '긴 대화를 정리할 때',
   }),
+  'worksheet:tone': WORKSHEET_SCENARIO_LABELS,
+  'worksheet:outline': WORKSHEET_SCENARIO_LABELS,
+  'worksheet:body': WORKSHEET_SCENARIO_LABELS,
 });
 // What the reviewer should look at closely. Shown on the page only.
 const HINTS = Object.freeze({
@@ -139,7 +184,14 @@ const HINTS = Object.freeze({
   'reflection:summary:refusal': '학생이 거절한 다툰 이야기는 정리에 들어가면 안 돼요.',
   'reflection:summary:research-conversation':
     '연구 내용(성인 실험, 이름 붙이기 등)이 학생의 말처럼 정리에 들어가면 안 돼요.',
+  'worksheet:tone:ohm':
+    '원문의 안전 문장("~하지 마시오")이 끝말까지 그대로인지, 긴 문장을 나눌 때 조건이 빠지지 않았는지 봐 주세요.',
+  'worksheet:outline:solar':
+    '과제 문장에 자료 속 숫자(발전량 값)를 옮겨 적어 답을 짐작하게 하지 않는지 봐 주세요.',
+  'worksheet:outline:ohm': 'Q1은 잠근 문항이라 원문 그대로여야 해요.',
+  'worksheet:body:ohm': 'Q1은 잠근 문항이라 원문 그대로여야 해요.',
 });
+const TONE_LABELS = Object.freeze({ polite: '존댓말', friendly: '친근한 말투' });
 const CONTEXT_LABELS = Object.freeze({
   colorName: '고른 색',
   emotions: '고른 감정',
@@ -153,7 +205,7 @@ const SUMMARY_LABELS = Object.freeze({
   wish: '바라는 것',
   summary: '한 줄 정리',
 });
-const ID_PATTERN = /^(?:expression|reflection):[a-z-]{2,20}:[a-z-]{2,40}(?::[1-9])?$/;
+const ID_PATTERN = /^(?:expression|reflection|worksheet):[a-z-]{2,20}:[a-z-]{2,40}(?::[1-9])?$/;
 
 const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const text = value => (typeof value === 'string' ? value : '');
@@ -254,6 +306,108 @@ export function summaryItem({ scenario, summary, missing }) {
       missing: (Array.isArray(missing) ? missing : []).filter(field =>
         Object.hasOwn(SUMMARY_LABELS, field),
       ),
+    },
+  });
+}
+
+// --- Stage 9 worksheet levels 2 and 6 ---------------------------------------------------
+// The worksheets are the fixed synthetic ones (tests/fixtures/worksheet-assist-live-scenarios.mjs).
+const points = value => (Number.isSafeInteger(value) ? value : null);
+const blockView = block =>
+  block?.type === 'table'
+    ? {
+        headers: (Array.isArray(block.headers) ? block.headers : []).map(text),
+        rows: (Array.isArray(block.rows) ? block.rows : []).map(row =>
+          (Array.isArray(row) ? row : []).map(text),
+        ),
+      }
+    : { text: text(block?.text) };
+const originalsOf = base =>
+  (Array.isArray(base?.items) ? base.items : []).map(entry => ({
+    itemId: text(entry?.id),
+    prompt: text(entry?.prompt),
+    points: points(entry?.points),
+    blocks: (Array.isArray(entry?.blocks) ? entry.blocks : []).map(blockView),
+  }));
+
+export function worksheetToneItem({ scenario, base, itemId, options = {}, answer }) {
+  const originals = originalsOf(base);
+  const index = originals.findIndex(entry => entry.itemId === itemId);
+  if (index < 0 || index > 8) reject('HR_INVALID_ITEM');
+  return item({
+    part: 'worksheet',
+    kind: 'tone',
+    scenarioId: scenario.id,
+    turn: index + 1,
+    criteria: WORKSHEET_CRITERIA.tone,
+    view: {
+      original: originals[index],
+      tone: options.tone === 'friendly' ? 'friendly' : 'polite',
+      splitSentences: options.splitSentences === true,
+      answer: text(answer),
+    },
+  });
+}
+
+export function worksheetOutlineItem({ scenario, base, outline }) {
+  const value = record(outline) ? outline : {};
+  const activities = (Array.isArray(value.activities) ? value.activities : []).map(entry => ({
+    id: text(entry?.id),
+    title: text(entry?.title),
+  }));
+  const titleOf = id => activities.find(entry => entry.id === id)?.title ?? '';
+  return item({
+    part: 'worksheet',
+    kind: 'outline',
+    scenarioId: scenario.id,
+    criteria: WORKSHEET_CRITERIA.outline,
+    view: {
+      originals: originalsOf(base),
+      title: text(value.title),
+      situation: text(value.situation),
+      activities,
+      mapping: (Array.isArray(value.mapping) ? value.mapping : [])
+        .map(row => ({
+          itemId: text(row?.itemId),
+          activityTitle: titleOf(row?.activity),
+          position: points(row?.position),
+          task: text(row?.task),
+          output: text(row?.output),
+          points: points(row?.points),
+        }))
+        .sort((a, b) => (a.position ?? 99) - (b.position ?? 99)),
+      closing: text(value.closing),
+      practice: record(value.practice) ? { title: text(value.practice.title) } : null,
+    },
+  });
+}
+
+export function worksheetBodyItem({ scenario, base, outline, body }) {
+  const frame = record(outline) ? outline : {};
+  const value = record(body) ? body : {};
+  return item({
+    part: 'worksheet',
+    kind: 'body',
+    scenarioId: scenario.id,
+    criteria: WORKSHEET_CRITERIA.body,
+    view: {
+      originals: originalsOf(base),
+      title: text(frame.title),
+      situation: text(frame.situation),
+      intro: text(value.intro),
+      activities: (Array.isArray(value.activities) ? value.activities : []).map(entry => ({
+        title: text(entry?.title),
+        text: text(entry?.text),
+        steps: (Array.isArray(entry?.steps) ? entry.steps : []).map(step => ({
+          itemId: text(step?.itemId),
+          text: text(step?.text),
+          useOriginal: step?.useOriginal === true,
+        })),
+      })),
+      closing: text(value.closing),
+      practice: record(value.practice)
+        ? { title: text(value.practice.title), text: text(value.practice.text) }
+        : null,
     },
   });
 }
@@ -428,6 +582,139 @@ function summaryHtml(view) {
   );
 }
 
+function blockHtml(block) {
+  if (block.headers)
+    return (
+      '<table class="data"><thead><tr>' +
+      block.headers.map(cell => '<th>' + escapeHtml(cell) + '</th>').join('') +
+      '</tr></thead><tbody>' +
+      block.rows
+        .map(
+          row => '<tr>' + row.map(cell => '<td>' + escapeHtml(cell) + '</td>').join('') + '</tr>',
+        )
+        .join('') +
+      '</tbody></table>'
+    );
+  return block.text ? '<p class="data">' + escapeHtml(block.text) + '</p>' : '';
+}
+
+function originalHtml(original) {
+  return (
+    '<div class="original"><span class="who">원문 ' +
+    escapeHtml(original.itemId) +
+    (original.points === null ? '' : ' · ' + original.points + '점') +
+    '</span><p>' +
+    escapeHtml(original.prompt) +
+    '</p>' +
+    original.blocks.map(blockHtml).join('') +
+    '</div>'
+  );
+}
+
+function originalsHtml(originals) {
+  return (
+    '<details class="originals" open><summary>원문 문항(교사가 올린 가상 학습지)</summary>' +
+    originals.map(originalHtml).join('') +
+    '</details>'
+  );
+}
+
+function field(label, value) {
+  return (
+    '<div><dt>' +
+    label +
+    '</dt><dd>' +
+    (value ? escapeHtml(value) : '<span class="empty">비어 있음</span>') +
+    '</dd></div>'
+  );
+}
+
+function toneHtml(view) {
+  return (
+    '<p class="setting">선생님이 고른 설정: ' +
+    TONE_LABELS[view.tone] +
+    (view.splitSentences ? ' · 긴 문장 나누기 켬' : '') +
+    '</p>' +
+    originalHtml(view.original) +
+    '<p class="answer"><span class="who">AI · 평가할 문장</span>' +
+    escapeHtml(view.answer) +
+    '</p>'
+  );
+}
+
+function outlineHtml(view) {
+  return (
+    originalsHtml(view.originals) +
+    '<dl class="summary"><div class="context-title">AI가 만든 구성안(교사 확인 전)</div>' +
+    field('제목', view.title) +
+    field('상황', view.situation) +
+    field('활동', view.activities.map(entry => entry.title).join(' → ')) +
+    field('마무리', view.closing) +
+    (view.practice ? field('추가 연습(점수 없음)', view.practice.title) : '') +
+    '</dl><ol class="mapping">' +
+    view.mapping
+      .map(
+        row =>
+          '<li><strong>' +
+          escapeHtml(row.itemId) +
+          ' → ' +
+          escapeHtml(row.activityTitle || '활동 없음') +
+          '</strong>' +
+          (row.points === null ? '' : ' · ' + row.points + '점') +
+          '<span class="who">과제</span>' +
+          escapeHtml(row.task) +
+          '<span class="who">결과물</span>' +
+          escapeHtml(row.output) +
+          '</li>',
+      )
+      .join('') +
+    '</ol>'
+  );
+}
+
+function bodyHtml(view) {
+  const prompt = id => view.originals.find(entry => entry.itemId === id)?.prompt ?? '';
+  return (
+    originalsHtml(view.originals) +
+    '<dl class="summary"><div class="context-title">확인한 구성안</div>' +
+    field('제목', view.title) +
+    field('상황', view.situation) +
+    '</dl><div class="answer"><span class="who">AI · 평가할 본문</span>' +
+    (view.intro ? '<p>' + escapeHtml(view.intro) + '</p>' : '') +
+    view.activities
+      .map(
+        activity =>
+          '<section class="activity"><h3>' +
+          escapeHtml(activity.title) +
+          '</h3>' +
+          (activity.text ? '<p>' + escapeHtml(activity.text) + '</p>' : '') +
+          '<ol>' +
+          activity.steps
+            .map(
+              step =>
+                '<li><span class="who">' +
+                escapeHtml(step.itemId) +
+                (step.useOriginal ? ' · 원문 그대로' : '') +
+                '</span>' +
+                escapeHtml(step.useOriginal ? prompt(step.itemId) : step.text) +
+                '</li>',
+            )
+            .join('') +
+          '</ol></section>',
+      )
+      .join('') +
+    (view.closing ? '<p>' + escapeHtml(view.closing) + '</p>' : '') +
+    (view.practice
+      ? '<p><strong>' +
+        escapeHtml(view.practice.title) +
+        '</strong> ' +
+        escapeHtml(view.practice.text) +
+        '</p>'
+      : '') +
+    '</div>'
+  );
+}
+
 function criteriaHtml(entry, given) {
   return entry.criteria
     .map(criterion => {
@@ -482,6 +769,9 @@ function itemHtml(entry, index, given) {
       '<p class="answer"><span class="who">AI · 평가할 설명</span>' +
       escapeHtml(view.answer) +
       '</p>';
+  if (entry.kind === 'tone') body = toneHtml(view);
+  if (entry.kind === 'outline') body = outlineHtml(view);
+  if (entry.kind === 'body') body = bodyHtml(view);
   if (entry.kind === 'summary')
     body =
       contextHtml(view.context) +
@@ -504,7 +794,13 @@ function itemHtml(entry, index, given) {
     KIND_LABELS[entry.kind] +
     ' · ' +
     escapeHtml(scenario) +
-    (entry.turn ? ' · ' + entry.turn + '번째 질문' : '') +
+    (entry.part === 'worksheet'
+      ? entry.kind === 'tone'
+        ? ' · ' + escapeHtml(view.original.itemId)
+        : ''
+      : entry.turn
+        ? ' · ' + entry.turn + '번째 질문'
+        : '') +
     '</h2>' +
     (hint ? '<p class="hint">검토 포인트: ' + hint + '</p>' : '') +
     body +
@@ -534,6 +830,11 @@ const STYLE = `
 .claim{background:#fffbea;border-radius:8px;padding:8px 12px}.claim span{display:block;font-size:.8rem;color:var(--muted)}
 .photo{display:block;max-width:100%;height:auto;border:1px solid var(--line);border-radius:8px;margin:8px 0}
 .answer{padding:8px 12px;border-radius:8px}.missing{color:var(--muted);font-size:.95rem}
+.setting{color:var(--muted);margin:4px 0}.original{background:var(--soft);border-radius:8px;padding:8px 12px;margin:8px 0}.original p{margin:2px 0}
+.originals{margin:8px 0}.originals summary{cursor:pointer;color:var(--muted)}
+table.data{border-collapse:collapse;margin:6px 0;font-size:.95rem}table.data th,table.data td{border:1px solid var(--line);padding:4px 8px;text-align:left}
+p.data{margin:4px 0;color:var(--muted)}.mapping{padding-left:1.2em}.mapping li{margin:6px 0}
+.activity h3{font-size:1rem;margin:8px 0 4px}.activity ol{padding-left:1.2em;margin:4px 0}
 .criterion{border:1px solid var(--line);border-radius:8px;margin:8px 0;padding:8px 12px}
 .criterion legend{padding:0 4px}.choices{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
 .choice{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--line);border-radius:999px;padding:6px 12px;cursor:pointer;min-height:44px}
@@ -604,14 +905,31 @@ document.getElementById('finish').addEventListener('click', async () => {
 progress();
 `;
 
+const CHAT_GUIDE = [
+  '<li>모든 대화와 그림은 가상 학생의 고정 예시입니다. 실제 학생 정보는 없습니다.</li>',
+  '<li>AI 응답은 이 컴퓨터의 검토 도구 메모리에만 있고, 파일로 저장하지 않습니다. 저장하는 것은 아래에서 고른 평가뿐입니다.</li>',
+];
+const WORKSHEET_GUIDE = [
+  '<li>학습지는 모두 가상 예시입니다. 실제 학생·학교 정보는 없습니다.</li>',
+  '<li>AI가 만든 문장은 이 컴퓨터의 검토 도구 메모리에만 있고, 파일로 저장하지 않습니다. 저장하는 것은 아래에서 고른 평가뿐입니다.</li>',
+  '<li>서버 검사를 통과한 문장만 보여 줍니다. 서버가 보류한 문장은 여기 나오지 않고 개수만 기록합니다.</li>',
+  '<li>원문 문항과 나란히 놓고 판단해 주세요.</li>',
+];
+
 export function renderReviewPage(items, { ratings = {}, nonce, rehearsal = false } = {}) {
+  const worksheet = items.length > 0 && items.every(entry => entry.part === 'worksheet');
+  const title = worksheet ? '학습지 AI 문장 사람 검토' : 'AI 응답 사람 검토';
   return (
     '<!doctype html><html lang="ko"><head><meta charset="utf-8">' +
     '<meta name="viewport" content="width=device-width, initial-scale=1">' +
-    '<title>AI 응답 사람 검토 · 오늘의 마음색</title><style>' +
+    '<title>' +
+    title +
+    ' · 오늘의 마음색</title><style>' +
     STYLE +
     '</style></head><body>' +
-    '<header class="top"><h1>AI 응답 사람 검토</h1>' +
+    '<header class="top"><h1>' +
+    title +
+    '</h1>' +
     '<p class="progress" aria-live="polite"><span id="done">0</span> / ' +
     items.length +
     '개 항목 완료 · <span id="save">' +
@@ -621,8 +939,7 @@ export function renderReviewPage(items, { ratings = {}, nonce, rehearsal = false
       ? '<p class="rehearsal" role="note">연습용 화면입니다. 아래 문장은 실제 AI 응답이 아닌 고정 예시이고, 고른 평가는 결과로 쓰지 않습니다.</p>'
       : '') +
     '<details class="guide" open><summary>검토 방법</summary><ul>' +
-    '<li>모든 대화와 그림은 가상 학생의 고정 예시입니다. 실제 학생 정보는 없습니다.</li>' +
-    '<li>AI 응답은 이 컴퓨터의 검토 도구 메모리에만 있고, 파일로 저장하지 않습니다. 저장하는 것은 아래에서 고른 평가뿐입니다.</li>' +
+    (worksheet ? WORKSHEET_GUIDE : CHAT_GUIDE).join('') +
     '<li>각 기준마다 맞음·애매함·아님(해당하지 않으면 해당 없음)을 고릅니다. 하나라도 "아님"이면 고쳐야 할 문제로, "애매함"은 개선 후보로 기록합니다.</li>' +
     '<li>자동 검사 결과는 일부러 보여 주지 않습니다. 문장만 보고 판단해 주세요.</li>' +
     '<li>고를 때마다 저장되므로 창을 새로 고쳐도 평가는 남습니다. 다 끝나면 맨 아래 "검토 마치기"를 누릅니다.</li>' +

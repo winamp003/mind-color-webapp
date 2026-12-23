@@ -25,9 +25,17 @@ import {
   renderActivityLeaveDialog,
 } from './student-activities.js';
 import { createRoleDemo } from './demo-role-views.js';
+import { createStudentHistoryController } from './student-history-controller.js';
 import { adminNav } from './views/admin-overview.js';
+import { createStaffDemo } from './demo-staff.js';
+import { createHelpRequestsDemo } from './demo-help-requests.js';
+import { setHelpRequestsMode, setStaffDutiesMode } from './privacy-text.js';
 
 if (!import.meta.env.DEV) throw Error('Development-only entry.');
+// The demo shows the teacher duty pages, so the student wording says who else may read records.
+setStaffDutiesMode(true);
+// The demo opens the help request screens (src/demo-help-requests.js) too.
+setHelpRequestsMode(true);
 const requested = new URL(location.href).searchParams.get('demo');
 const role = ['student', 'teacher', 'admin'].includes(requested) ? requested : 'student';
 const roleLabels = { student: '학생', teacher: '교사', admin: '관리자' };
@@ -115,6 +123,31 @@ const roles = createRoleDemo({
   },
   onNotice: toast,
 });
+// Self-reported signups, teacher duties, paper consents and 관리 이력 (ROLES_AND_FIRST_LOGIN).
+const staffDemo = createStaffDemo({
+  role,
+  onChange: () => {
+    if (active) renderPreservingFocus();
+  },
+  notify: toast,
+});
+// Stage 8 help requests: the real controller and views against an in-memory fake server.
+const helpDemo = createHelpRequestsDemo({
+  role,
+  onChange: () => {
+    if (active) renderPreservingFocus();
+  },
+});
+// Stage 7: 마음 달력 with the same controller as the real app; notes stay in this tab's memory.
+const studentHistory = createStudentHistoryController({
+  getStore: () => (role === 'student' ? repository.reflections : null),
+  isActive: () => active && role === 'student',
+  onChange: () => {
+    if (active && page().name === 'history') renderPreservingFocus();
+  },
+  notify: toast,
+  navigate: target => commitNavigation(target),
+});
 
 function page(hash = location.hash) {
   const [, requestedRole, value, encodedId] = hash.split('/');
@@ -132,6 +165,7 @@ function page(hash = location.hash) {
           'write',
           'chat',
           'records',
+          'history',
           'record',
           'sharing',
           'settings',
@@ -139,12 +173,27 @@ function page(hash = location.hash) {
           'worksheets',
         ]
       : role === 'teacher'
-        ? ['overview', 'shared', 'submissions', 'feedback', 'student', 'alerts', 'worksheets']
-        : adminNav({ research: false }).map(([path]) => path);
+        ? [
+            'overview',
+            'shared',
+            'submissions',
+            'feedback',
+            'student',
+            'alerts',
+            'worksheets',
+            ...staffDemo.pages,
+          ]
+        : adminNav({ research: false, staff: true }).map(([path]) => path);
   return requestedRole === role && allowed.includes(value)
     ? { name: value, id }
     : { name: role === 'teacher' ? 'overview' : role === 'admin' ? 'admin' : 'home', id: '' };
 }
+// The earlier mock alerts (shared-record scenarios) stay below the stage 8 help list in the
+// teacher demo, under a second-level heading so the page keeps one main title.
+const legacyAlerts = html =>
+  '<section class="help-legacy-demo" aria-label="예전 모의 확인 요청 체험">' +
+  html.replace('<h1>확인 필요</h1>', '<h2>확인 필요 · 공유 기록 모의 체험</h2>') +
+  '</section>';
 function records() {
   return repository.records.map(record => ({ ...record, photo: photos.get(record.id) || '' }));
 }
@@ -225,10 +274,13 @@ function commitNavigation(target) {
   render();
   document.querySelector('#main-content')?.focus({ preventScroll: true });
 }
-function requestNavigation(target) {
+function requestNavigation(target, historyRecord = '') {
   const destination =
     target === 'exit' ? target : target.startsWith('#') ? target : '#/' + role + '/' + target;
   if (saving) return;
+  // Stage 7: an unsaved 마음 돌아보기 asks before 마음 달력 is left; a record opened from the
+  // calendar goes back to it.
+  if (studentHistory.followLink(destination, historyRecord)) return;
   if (destination !== location.hash && dirty()) {
     pendingTarget = destination;
     render();
@@ -312,12 +364,31 @@ async function saveActivity() {
   }
 }
 function renderPreservingFocus() {
+  // A 담임 소통 comment mid-syllable waits for compositionend.
+  if (active && staffDemo.holdRender(document.activeElement)) return;
   const old = document.activeElement,
     id = old?.id,
     start = old?.selectionStart,
     end = old?.selectionEnd;
+  // Same as the real app (src/app/render.js): the header links have no id, so a late answer that
+  // redraws the page keeps a keyboard user on the same link, found by its place and address
+  // (docs/FLAKY_NAV_FOCUS_20261222.md).
+  const headerScope = id
+    ? ''
+    : old?.matches?.('.main-nav a[href^="#/"]')
+      ? '.main-nav a[href^="#/"]'
+      : old?.matches?.('a.brand[href^="#/"]')
+        ? 'a.brand[href^="#/"]'
+        : '';
+  const headerHref = headerScope ? old.getAttribute('href') : '';
   render();
-  const next = id ? document.getElementById(id) : null;
+  const next =
+    (id ? document.getElementById(id) : null) ||
+    (headerScope
+      ? Array.from(app.querySelectorAll(headerScope)).find(
+          link => link.getAttribute('href') === headerHref,
+        )
+      : null);
   if (next) {
     next.focus({ preventScroll: true });
     if (typeof start === 'number' && typeof next.setSelectionRange === 'function')
@@ -361,6 +432,8 @@ function render() {
         },
   );
   worksheets.setActive(['worksheets', 'settings'].includes(current.name), current.name);
+  if (role === 'student' && current.name === 'history') studentHistory.ensureLoaded();
+  if (role === 'student') studentHistory.visit(current.name, current.id);
   if (current.name === 'worksheets') worksheets.ensureLoaded();
   const nav =
     role === 'student'
@@ -368,17 +441,18 @@ function render() {
           ['home', 'home', '홈'],
           ['records', 'book', '마음 기록'],
           ['chat', 'chat', 'AI 대화'],
-          ['help', 'heart', '도움 요청 체험'],
+          ['help', 'heart', '도움 요청'],
           ['worksheets', 'document', '내 학습지'],
         ]
       : role === 'teacher'
         ? [
             ['overview', 'users', '학급 현황'],
             ['shared', 'book', '학생 기록'],
-            ['alerts', 'bell', '확인 필요 알림'],
+            ...staffDemo.teacherNav(),
+            ['alerts', 'bell', '도움 요청'],
             ['worksheets', 'document', '맞춤 학습지'],
           ]
-        : adminNav({ research: false });
+        : adminNav({ research: false, staff: true });
   const reference = role === 'student' ? renderResearch(research.state, context()) : '';
   const settings =
     '<section class="panel"><h1>개인정보 및 공유 설정</h1>' +
@@ -393,13 +467,22 @@ function render() {
       ? (role === 'teacher' ? roles.renderWorksheetPicker() : '') +
         renderLearningWorksheets(worksheets.state, { demo: true })
       : role !== 'student'
-        ? roles.render(current.name)
+        ? staffDemo.render(current.name, () =>
+            current.name === 'alerts' && role === 'teacher'
+              ? helpDemo.render('alerts') + legacyAlerts(roles.render('alerts'))
+              : roles.render(current.name),
+          )
         : current.name === 'help'
-          ? roles.renderHelp()
+          ? helpDemo.render('help')
           : current.name === 'settings'
             ? settings + renderLearningConsent(worksheets.state)
             : current.name === 'chat'
-              ? renderChat(chat.state, { demo: true, activity: true, referencePanel: reference })
+              ? renderChat(chat.state, {
+                  demo: true,
+                  activity: true,
+                  referencePanel: reference,
+                  helpRequests: 'open',
+                })
               : renderStudent({
                   page: current.name,
                   records: records(),
@@ -417,16 +500,22 @@ function render() {
                   photoConsent,
                   researchContent: reference,
                   chatCompleted,
+                  history: current.name === 'history' ? studentHistory.state : null,
+                  demoSamples: !repository.hasSamples,
+                  fromHistory: studentHistory.cameFromCalendar(current.id),
+                  helpRequests: 'open',
                 });
   app.innerHTML =
     `<div class="ui-preview">` +
     `${renderAppHeader({
       role,
-      activePage: ['record', 'sharing'].includes(current.name)
-        ? 'records'
-        : isStudentActivity(current.name) && current.name !== 'chat'
-          ? 'home'
-          : current.name,
+      // The administrator's 관리 이력 is also 'history': only the student's pages map to 마음 기록.
+      activePage:
+        role === 'student' && ['record', 'sharing', 'history'].includes(current.name)
+          ? 'records'
+          : isStudentActivity(current.name) && current.name !== 'chat'
+            ? 'home'
+            : current.name,
       nav,
       demo: true,
       accountControls:
@@ -459,6 +548,11 @@ function render() {
     });
     dialog.showModal();
   }
+  const historyLeave = document.querySelector('#history-leave-dialog');
+  if (historyLeave) {
+    historyLeave.addEventListener('cancel', event => studentHistory.dismiss(event));
+    historyLeave.showModal();
+  }
   if (role !== 'student') roles.syncDialogs();
   if (saving) {
     const main = document.querySelector('#main-content');
@@ -471,9 +565,11 @@ app.addEventListener('click', async event => {
   const anchor = event.target.closest('a[href^="#/"]');
   if (anchor) {
     event.preventDefault();
-    requestNavigation(anchor.getAttribute('href'));
+    requestNavigation(anchor.getAttribute('href'), anchor.dataset.historyRecord);
     return;
   }
+  if (active && !saving && (await helpDemo.click(event.target))) return;
+  if (active && !saving && role !== 'student' && (await staffDemo.click(event.target))) return;
   const button = event.target.closest('[data-action]');
   if (!button) return;
   const action = button.dataset.action;
@@ -503,6 +599,14 @@ app.addEventListener('click', async event => {
     roles.withdrawStudentHelp();
     return;
   }
+  if (action === 'demo-history-samples') {
+    repository.loadSamples();
+    render();
+    document.querySelector('#history-range-title')?.focus?.();
+    toast('체험용 가상 기록을 채웠어요. 새로고침하면 사라져요.');
+    return;
+  }
+  if (await studentHistory.click(action, button)) return;
   if (action === 'activity-home') {
     requestNavigation('home');
     return;
@@ -658,12 +762,15 @@ app.addEventListener('click', async event => {
 });
 app.addEventListener('input', event => {
   if (worksheets.input(event)) return;
+  if (active && helpDemo.input(event)) return;
   const t = event.target;
   if (role !== 'student') {
+    if (staffDemo.input(event)) return;
     if (roles.handleInput(event) && t.id === 'teacher-search') renderPreservingFocus();
     return;
   }
   if (roles.handleHelpInput(event)) return;
+  if (studentHistory.input(event)) return;
   if (t.id === 'record-search') {
     recordQuery = t.value;
     renderPreservingFocus();
@@ -682,10 +789,15 @@ app.addEventListener('input', event => {
     if (count) count.textContent = t.value.length;
   }
 });
+app.addEventListener('compositionend', event => {
+  if (active && role === 'teacher') staffDemo.input(event);
+});
 app.addEventListener('change', async event => {
   if (await worksheets.change(event)) return;
+  if (active && helpDemo.change(event)) return;
   const t = event.target;
   if (role !== 'student') {
+    if (staffDemo.change(event)) return;
     roles.handleChange(event);
     return;
   }
@@ -754,10 +866,12 @@ app.addEventListener('submit', async event => {
   if (!active || saving) return;
   if (await worksheets.submit(form)) return;
   if (role !== 'student') {
+    if (staffDemo.submit(event)) return;
     roles.handleSubmit(form);
     return;
   }
   if (roles.handleHelpSubmit(form)) return;
+  if (await studentHistory.submit(event)) return;
   if (form.id === 'journal-save-form') {
     await saveActivity();
     return;
@@ -792,6 +906,11 @@ window.addEventListener('hashchange', () => {
     render();
     return;
   }
+  if (studentHistory.holdHash(target)) {
+    history.replaceState(null, '', lastHash);
+    render();
+    return;
+  }
   if (photoBusy) cancelPhotoLoad();
   if (page(lastHash).name === 'chat' && target !== lastHash) {
     chatRequestEpoch++;
@@ -808,7 +927,10 @@ window.addEventListener('pagehide', () => {
   chatRequestEpoch++;
   cancelPhotoLoad();
   repository.stop();
+  studentHistory.reset();
   roles.reset();
+  staffDemo.reset();
+  helpDemo.reset();
   photos.clear();
   descriptions.clear();
   draft = newDraft();

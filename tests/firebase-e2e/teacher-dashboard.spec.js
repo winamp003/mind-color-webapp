@@ -19,6 +19,7 @@ import {
   serverTimestamp,
   setLogLevel,
 } from 'firebase/firestore';
+import { isTeacherDutyRead } from './helpers/teacher-duty-read.js';
 
 test.use({ trace: 'off', video: 'off', screenshot: 'off' });
 const project = 'demo-mind-color',
@@ -225,12 +226,15 @@ async function denied(store, path) {
   }
   expect(code).toBe('permission-denied');
 }
+// Every page here is a teacher's page.
 async function guard(page) {
   const forbidden = [],
     errors = [];
   page.on('pageerror', () => errors.push('PAGE_ERROR'));
   await page.route('**/*', route => {
     const url = new URL(route.request().url());
+    // A teacher's page reads the duties it may show (stages 7–10); nothing else is allowed.
+    if (isTeacherDutyRead(route.request())) return route.continue();
     if (
       !['127.0.0.1', 'localhost'].includes(url.hostname) ||
       /^\/(?:\.netlify\/functions|api)\//.test(url.pathname)

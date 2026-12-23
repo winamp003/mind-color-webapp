@@ -5,6 +5,8 @@ import { escapeHtml as esc, icon, formatDate } from '../ui.js';
 import { recordLabel } from '../domain.js';
 import { PHOTO_DESCRIPTION_MAX_LENGTH } from '../photo-analysis.js';
 import { renderSavedMindSummary } from './mind-summary.js';
+import { renderFeedbackBadge, renderTeacherTalk } from './feedback-notes.js';
+import { renderStudentHistory, renderRecordViewSwitch } from './student-history.js';
 const ownRecords = (records, studentId) =>
   records
     .filter(record => record.studentId === studentId)
@@ -74,7 +76,7 @@ const recordCard = record =>
             : record.submitted
               ? '수행평가 제출'
               : '현재 학급에 공유 안 함'
-  }${record.feedback ? '<span class="feedback-dot">피드백 도착</span>' : ''}` +
+  }${renderFeedbackBadge(record)}` +
   `</span></span></button>`;
 function renderPhotoAnalysis(state, allowed, linked = false) {
   let controls;
@@ -149,10 +151,28 @@ export function renderStudent({
   savePlan = null,
   researchContent = '',
   chatCompleted = false,
+  history = null,
+  demoSamples = false,
+  // Stage 7: a record opened from 마음 달력 goes back to the calendar (same period and day).
+  fromHistory = false,
+  // Stage 8: the 도움 요청하기 entry in the home help area ('open' | 'closed').
+  helpRequests,
 }) {
   const mine = ownRecords(records, studentId);
+  const backLink = fromHistory
+    ? `<a class="text-link back-link" href="#/student/history">${icon('back')}마음 달력</a>`
+    : `<a class="text-link back-link" href="#/student/records">${icon('back')}나의 기록</a>`;
   if (page === 'home')
-    return renderStudentHome({ records, studentId, chatCompleted, expressionDrafts });
+    return renderStudentHome({
+      records,
+      studentId,
+      chatCompleted,
+      expressionDrafts,
+      helpRequests,
+    });
+  // Stage 7: 마음 달력 over the same saved records (src/views/student-history.js).
+  if (page === 'history' && history)
+    return renderStudentHistory({ records, studentId, history, demo, demoSamples });
   if (page === 'records') {
     const needle = recordQuery.trim().toLocaleLowerCase('ko-KR');
     const visible = mine.filter(
@@ -172,6 +192,7 @@ export function renderStudent({
         '차곡차곡, 나의 마음 기록',
         '서로 다른 날의 마음을 있는 그대로 간직해요.',
       )}` +
+      renderRecordViewSwitch('records') +
       `<div class="toolbar"><label class="field" for="record-search">` +
       `<span>나의 기록 검색</span>` +
       `<input id="record-search" type="search" value="${esc(recordQuery)}" placeholder="제목, 이야기, 감정으로 찾기">` +
@@ -212,8 +233,7 @@ export function renderStudent({
         ? '다른 학급을 포함한 모든 공유와 제출을 철회한 뒤 삭제할 수 있어요.'
         : '삭제한 개인 기록은 복구할 수 없어요.';
       return (
-        `<a class="text-link back-link" href="#/student/records">` +
-        `${icon('back')}나의 기록</a><div class="reading-layout">` +
+        `${backLink}<div class="reading-layout">` +
         `<article class="panel journal-detail"><div class="detail-heading">` +
         `<span class="record-meta">${formatDate(record.date, true)}</span>` +
         `<button class="button secondary small" data-action="edit-record" data-id="${esc(record.id)}">` +
@@ -222,12 +242,7 @@ export function renderStudent({
           record.photo
             ? `<img class="detail-image" src="${esc(record.photo)}" alt="${esc(record.title)}에 직접 담은 사진">`
             : ''
-        }${recordBody(record)}${recordEditors(record)}${
-          record.feedback
-            ? `<section class="feedback-note"><h2>${icon('chat')}선생님이 전한 이야기</h2><p>` +
-              `${esc(record.feedback)}</p></section>`
-            : ''
-        }` +
+        }${recordBody(record)}${recordEditors(record)}${renderTeacherTalk(record, { demo })}` +
         `</article><aside class="panel sharing-panel">` +
         (record.autoShared
           ? '<p class="access-note">자동 공유 중 · 공유·제출 관리에서 이 기록만 취소할 수 있어요.</p>'
@@ -250,8 +265,7 @@ export function renderStudent({
     }
     if (page === 'record' || record.temporary || demo)
       return (
-        `<a class="text-link back-link" href="#/student/records">` +
-        `${icon('back')}나의 기록</a><div class="reading-layout">` +
+        `${backLink}<div class="reading-layout">` +
         `<article class="panel journal-detail"><div class="detail-heading">` +
         `<span class="record-meta">${formatDate(record.date, true)}</span>` +
         `<button class="button secondary small" data-action="edit-record" data-id="${esc(record.id)}">` +
@@ -264,12 +278,7 @@ export function renderStudent({
           record.photo
             ? `<img class="detail-image" src="${esc(record.photo)}" alt="${esc(record.title)}에 직접 담은 사진">`
             : ''
-        }${recordBody(record)}${recordEditors(record)}${
-          record.feedback
-            ? `<section class="feedback-note"><h2>${icon('chat')}선생님이 전한 이야기</h2><p>` +
-              `${esc(record.feedback)}</p></section>`
-            : ''
-        }` +
+        }${recordBody(record)}${recordEditors(record)}${renderTeacherTalk(record, { demo })}` +
         `</article>` +
         `${
           record.temporary || demo

@@ -2,7 +2,7 @@
 // feedback (moved unchanged from src/main.js, stage 3c). One mutation at a time
 // (appState.mutationBusy); a late response of a previous account never releases the lock.
 import { newDraft, hasPersistentContent } from '../domain.js';
-import { validateActivity } from '../student-activities.js';
+import { validateActivity, SAVED_RECORD_NEEDS_CONTENT } from '../student-activities.js';
 import {
   appState,
   photoPreviews,
@@ -11,6 +11,8 @@ import {
   photoDescriptions,
 } from './state.js';
 import { dataErrorMessage } from './messages.js';
+import { stickerDraftKey } from '../feedback-notes.js';
+import { privacyText } from '../privacy-text.js';
 import { deletePrivateRecord } from '../record-delete.js';
 import { getStudentToken } from './session.js';
 import {
@@ -29,6 +31,13 @@ export function visibleRecords() {
     persistedFeedback: record.feedback || '',
     photo: appState.session.role === 'student' ? photoPreviews.get(record.id) || '' : '',
     feedback: feedbackDrafts.has(record.id) ? feedbackDrafts.get(record.id) : record.feedback,
+    // Stage 7 add-on 1: the teacher's unsent comment (text and sticker) for this copy.
+    ...(appState.session.role === 'teacher'
+      ? {
+          feedbackInput: feedbackDrafts.get(record.id) ?? '',
+          feedbackStickerInput: feedbackDrafts.get(stickerDraftKey(record.id)) ?? '',
+        }
+      : {}),
   }));
   return appState.session.role === 'student'
     ? records.concat([...temporaryRecords.values()])
@@ -67,7 +76,9 @@ export async function submitRecordMutation(event, form) {
       const validation = removingPhoto ? '' : validateActivity(appState.draft, kind);
       if (validation) {
         appState.draftError = validation;
-        if (kind === 'chat') toast(validation);
+        // The message sits above the editor; a phone shows the save bar at the bottom, so the
+        // emptied-record reason is also shown as a toast (2026-12-19).
+        if (kind === 'chat' || validation === SAVED_RECORD_NEEDS_CONTENT) toast(validation);
         renderPreservingFocus();
         return;
       }
@@ -106,7 +117,14 @@ export async function submitRecordMutation(event, form) {
         return;
       }
       if (!hasPersistentContent(savedDraft)) {
-        if (savedDraft.id && !savedDraft.temporary) return;
+        // A saved record is never emptied (validateActivity stops this first). Say why instead of
+        // returning silently, which looked like a save that never finished (2026-12-19).
+        if (savedDraft.id && !savedDraft.temporary) {
+          appState.draftError = SAVED_RECORD_NEEDS_CONTENT;
+          toast(SAVED_RECORD_NEEDS_CONTENT);
+          renderPreservingFocus();
+          return;
+        }
         const id = savedDraft.id || crypto.randomUUID();
         temporaryRecords.set(id, {
           ...savedDraft,
@@ -154,7 +172,7 @@ export async function submitRecordMutation(event, form) {
           ? '저장하고 선택한 항목만 담당 선생님께 공유했어요.'
           : plan.manual || (plan.existingAuto && !plan.field)
             ? '기록을 저장했어요. 기존 공유·제출은 별도로 관리해요.'
-            : '나만 볼 수 있는 기록으로 저장했어요.',
+            : privacyText().savedPrivate,
       );
     }
     if (form.id === 'sharing-form') {
@@ -196,11 +214,17 @@ export async function submitRecordMutation(event, form) {
     }
     if (form.id === 'feedback-form') {
       const id = form.dataset.id,
-        submitted = form.elements.feedback.value;
-      const persisted = await appState.repository.feedback(id, submitted);
+        submitted = form.elements.feedback.value,
+        sticker = form.elements.sticker?.value || '';
+      const persisted = await appState.repository.feedback(id, submitted, sticker);
       if (version !== appState.sessionVersion) return;
-      // The first save may finish after the next edit has already started.
-      if (feedbackDrafts.get(id) === submitted) feedbackDrafts.delete(id);
+      // The first save may finish after the next edit has already started. A sent comment is
+      // final, so the form starts empty for the next one unless the teacher kept typing.
+      if ((feedbackDrafts.get(id) ?? '') === submitted) {
+        feedbackDrafts.delete(id);
+        if ((feedbackDrafts.get(stickerDraftKey(id)) ?? '') === sticker)
+          feedbackDrafts.delete(stickerDraftKey(id));
+      }
       render();
       persistenceMessage(persisted, '학생에게 피드백을 전했어요.');
     }

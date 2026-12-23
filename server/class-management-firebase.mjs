@@ -135,6 +135,8 @@ export function firebaseClassManagementDependencies({
       room.collection('activities'),
       room.collection('feedback'),
       db.collection('learningWorksheets').where('classId', '==', id),
+      // A subject teacher's duty (docs/ROLES_AND_FIRST_LOGIN_20261220.md) is history too.
+      db.collection('staffAssignments').where('subjectClassIds', 'array-contains', id),
     ];
     for (const query of queries) {
       const first = query.select().limit(1),
