@@ -2164,3 +2164,47 @@ body:has(.ui-preview) dialog .button.danger { border-color: #8f2d1c; background:
   .ui-preview .account-notice { padding: 10px; }
 }
 /* ===== /signup-v2-stage3c ===== */
+/* ===== signup-v2-stage4 ===== (내 수업 학급과 교과 학급 변경, 가입·승인 개편 v2 4단계)
+   The teacher's card under the request panel: one box per subject with its class chips (빼기,
+   더하기 취소), the 반 더하기 and 과목 더하기 rows, the differences before sending and the open
+   request. The same difference list shows on the administrator's request card, with 이미 반영됨
+   greyed. Chips and rows wrap at 360px; nothing is fixed to the bottom of the screen. */
+.ui-preview .subject-update { display: grid; gap: 10px; margin-top: 16px; padding: 14px; border: 1px solid var(--line-warm); border-radius: 12px; min-width: 0; overflow-wrap: anywhere; }
+.ui-preview #class-requests .subject-update > .panel-heading { margin: 0; }
+.ui-preview .subject-update h3 { margin: 0; font-size: 1rem; }
+.ui-preview .subject-update :is(h4, h5),
+.ui-preview .subject-diff :is(h4, h5) { margin: 0; font-size: 0.9375rem; }
+.ui-preview .subject-update > :is(p, .access-note) { margin: 0; }
+.ui-preview :is(.subject-update-row, .subject-update-new) { display: grid; gap: 8px; margin: 0; padding: 10px 12px; border: 1px solid var(--line-card); border-radius: 10px; min-width: 0; min-inline-size: 0; }
+.ui-preview :is(.subject-update-row, .subject-update-new) > legend { max-width: 100%; padding: 0 4px; font-weight: 700; white-space: normal; overflow-wrap: anywhere; }
+.ui-preview :is(.subject-update, .subject-diff) .tag { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.ui-preview .subject-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; min-width: 0; }
+.ui-preview .subject-chip { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; max-width: 100%; min-width: 0; padding: 4px 4px 4px 12px; border: 1px solid var(--line-card); border-radius: 22px; background: #fff; }
+.ui-preview .subject-chip-name { min-width: 0; overflow-wrap: anywhere; }
+.ui-preview .subject-chip.is-removed { border-style: dashed; background: #f3f1ee; }
+.ui-preview .subject-chip.is-removed .subject-chip-name { color: var(--ink-soft); text-decoration: line-through; }
+.ui-preview .subject-chip.is-added { border-color: var(--sun-line); background: var(--sun-soft); }
+.ui-preview .subject-chip .button { min-height: 36px; }
+.ui-preview .subject-update-add { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 12px; min-width: 0; }
+.ui-preview .subject-update-add .field { flex: 1 1 12em; min-width: 0; margin: 0; }
+.ui-preview .subject-update-add :is(select, input) { width: 100%; min-width: 0; }
+.ui-preview .subject-update-new .record-meta,
+.ui-preview .subject-update-wait { margin: 0; }
+.ui-preview :is(.subject-update-review, .subject-update-open) { display: grid; gap: 8px; padding: 12px; border-radius: 12px; background: var(--sun-soft); min-width: 0; }
+.ui-preview :is(.subject-update-review, .subject-update-open) > :is(p, .class-editor-actions) { margin: 0; }
+.ui-preview .subject-update-review:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+.ui-preview .subject-diff { display: grid; gap: 8px; margin-block: 8px; min-width: 0; }
+.ui-preview .subject-diff-group ul { display: grid; gap: 4px; margin: 4px 0 0; padding-left: 1.2em; }
+.ui-preview .subject-diff-group > .record-meta { margin: 4px 0 0; }
+.ui-preview .subject-diff-subject { font-weight: 600; }
+.ui-preview .subject-diff li.is-already { color: var(--ink-soft); }
+.ui-preview .subject-diff li.is-already .subject-diff-subject { font-weight: 400; }
+.ui-preview .subject-already { background: #f3f1ee; color: var(--ink-soft); }
+.ui-preview .subject-duty-confirm { margin-top: 6px; }
+@media (max-width: 760px) {
+  .ui-preview .subject-update { padding: 10px; }
+  .ui-preview :is(.subject-update-row, .subject-update-new) { padding: 8px 10px; }
+  .ui-preview .subject-update .class-editor-actions > .button,
+  .ui-preview .subject-update-add > .button { flex: 1 1 auto; justify-content: center; }
+}
+/* ===== /signup-v2-stage4 ===== */

@@ -20,12 +20,15 @@ import {
   MAX_SUBJECTS,
   NAME_MAX,
   SCHOOL_GRADES,
+  applySubjectChanges,
   classFits,
+  dutySubjectList,
   findClass,
   normalizeSubject,
   requestProfile,
   schoolYearOf,
   studentProfile,
+  subjectChanges,
   subjectKey,
   suggestPlacement,
   teacherProfile,
@@ -52,6 +55,9 @@ const kinds = [
   // An approved student or teacher asks to correct their school details (가입·승인 개편 v2,
   // 1단계). Their role and classes stay as they are until an administrator approves it.
   'profile-update',
+  // An approved teacher asks to add or remove teaching classes (가입·승인 개편 v2, 4단계). Only the
+  // subject duties change, in one transaction, when an administrator approves it.
+  'subject-update',
 ];
 const OPEN = ['pending', 'processing', 'needs-verification'];
 const identifier = value =>
@@ -177,6 +183,7 @@ const LIST_KINDS = {
   teacher: ['teacher-role'],
   class: ['student-assign', 'student-move', 'teacher-assign', 'teacher-move'],
   profile: ['profile-update'],
+  subject: ['subject-update'],
   account: ['account'],
 };
 const ROSTER_FILTERS = {
@@ -266,6 +273,7 @@ function needsAttention(tab, row) {
 // One administrator's current bulk approval holds at most this many requests (approvalRuns).
 export const RUN_MAX = 100;
 const runIdPattern = /^[0-9a-f-]{36}$/i;
+const validVersion = value => Number.isSafeInteger(value) && value >= 0;
 export function requestInput(body, ms = Date.now()) {
   if (!body || typeof body !== 'object' || Array.isArray(body) || typeof body.action !== 'string')
     invalid();
@@ -278,6 +286,10 @@ export function requestInput(body, ms = Date.now()) {
       // Read against the account's real role once the server knows it (proposedRequest).
       if (!studentProfile(body.profile, ms) && !teacherProfile(body.profile, ms)) profileFail(ms);
       fields.push('profile');
+    } else if (kind === 'subject-update') {
+      // The differences only, never a whole duty list: read against the current duties later.
+      if (!subjectChanges(body.changes) || !validVersion(body.baseVersion)) invalid();
+      fields.push('changes', 'baseVersion');
     } else {
       if (!kind.endsWith('-role')) fields.push('toClassId');
       if (kind.endsWith('-move')) fields.push('fromClassId');
@@ -305,6 +317,11 @@ export function requestInput(body, ms = Date.now()) {
       if (Object.hasOwn(body, 'runId')) {
         if (typeof body.runId !== 'string' || !runIdPattern.test(body.runId)) invalid();
         fields.push('runId');
+      }
+      // 4단계: the administrator saw that the teacher's duties changed after the request.
+      if (Object.hasOwn(body, 'dutyConfirmed')) {
+        if (body.dutyConfirmed !== true) invalid();
+        fields.push('dutyConfirmed');
       }
     }
     if (['approve', 'reject'].includes(action)) {
@@ -375,9 +392,15 @@ export function requestInput(body, ms = Date.now()) {
       invalid();
     fields.push('ids');
   } else if (
-    !['mine', 'profile-status', 'profile-confirm', 'run-status', 'run-close', 'notices'].includes(
-      action,
-    )
+    ![
+      'mine',
+      'profile-status',
+      'profile-confirm',
+      'run-status',
+      'run-close',
+      'notices',
+      'subject-state',
+    ].includes(action)
   )
     invalid();
   if (Object.keys(body).some(key => !fields.includes(key))) invalid();
@@ -482,6 +505,16 @@ export function requestView(row, admin = false) {
     reason: reason || '',
     ...(row.profile ? { profile: row.profile } : {}),
     ...(row.kind === 'profile-update' ? { before: row.before ?? null } : {}),
+    // 4단계: the asked differences, the duty version they were made on, class names and the duties
+    // at that time. Never names of people or contact details.
+    ...(row.kind === 'subject-update'
+      ? {
+          changes: Array.isArray(row.changes) ? row.changes : [],
+          baseVersion: Number.isSafeInteger(row.baseVersion) ? row.baseVersion : 0,
+          labels: plainObject(row.labels) ? row.labels : {},
+          before: Array.isArray(row.before) ? row.before : [],
+        }
+      : {}),
     // 3C: a signup made again after an approval was cancelled, and when it was cancelled.
     ...(row.reapply ? { reapply: true } : {}),
     ...(row.status === 'revoked' ? { revokedAt: row.revokedAt ?? null } : {}),
@@ -1744,11 +1777,13 @@ async function listMatches(deps, rows, open, ms) {
   return result;
 }
 
-// The role a list row is about: the request's kind, a profile-update's current role, or the
-// account's role for an approved account without a role request.
+// The role a list row is about: the request's kind, the current role of a profile-update or a
+// subject-update (a teacher's, 4단계), or the account's role for an approved account without a role
+// request.
 function rowRole(row) {
-  const role =
-    row.kind === 'profile-update' ? row.currentRole : String(row.kind || '').split('-')[0];
+  const role = ['profile-update', 'subject-update'].includes(row.kind)
+    ? row.currentRole
+    : String(row.kind || '').split('-')[0];
   return ['student', 'teacher'].includes(role) ? role : '';
 }
 // Names as the list shows and sorts them: no control characters, at most NAME_MAX characters.
@@ -2884,6 +2919,214 @@ async function reapprove(deps, actor, row, plan, role, job, token) {
   }
   return false;
 }
+// ── 수업 학급 더하기·빼기 (가입·승인 개편 v2, 4단계) ──────────────────────────────────────────────
+// An approved teacher asks for differences of their subject duties: classes to add to and remove
+// from each subject (subjectChanges in src/school-roster.js). The request holds the account's
+// request lock like any other request. An approval applies the differences to the duties as they
+// are then, in one transaction (never the whole list the teacher saw); homeroom, counselling and
+// temporary administration stay as they are. Teacher duties must be on (STAFF_DUTIES_ENABLED) for the state,
+// a new request, a preview and an approval; a rejection or a cancellation works either way.
+const staffDutiesOn = deps => {
+  if (!deps.staffDutiesEnabled?.()) classFail(503, 'STAFF_DUTIES_UNAVAILABLE');
+};
+// A class a teacher may be given: active, of this school year or without a year (as 3C's choices).
+export const selectableClass = (room, ms = Date.now()) =>
+  Boolean(room) &&
+  (room.status ?? 'active') === 'active' &&
+  (!room.year || room.year === schoolYearOf(ms));
+const dutyVersion = duty => (Number.isSafeInteger(duty?.version) ? duty.version : 0);
+// Class names by id: the class document's name, else the name the request stored, else the id.
+function classNamer(classes, stored = {}) {
+  return id =>
+    (classes || []).find(room => room.id === id)?.name ||
+    (plainObject(stored) && Object.hasOwn(stored, id) && typeof stored[id] === 'string'
+      ? stored[id]
+      : '') ||
+    id;
+}
+const classLabels = (classes, ids) => {
+  const name = classNamer(classes);
+  return Object.fromEntries([...new Set(ids)].sort().map(id => [id, name(id)]));
+};
+const byClassOrder = (a, b) =>
+  (b.year ?? 0) - (a.year ?? 0) ||
+  (a.grade ?? 0) - (b.grade ?? 0) ||
+  String(a.name).localeCompare(String(b.name), 'ko', { numeric: true });
+// The stored request of a teacher's differences, checked against the duties now: the version the
+// screen showed, no difference already in place, the limits, and classes to add that may be given.
+export function subjectProposal(
+  user,
+  body,
+  { assigned, duty, classes },
+  ms = Date.now(),
+  role = currentRole(user),
+) {
+  if (role !== 'teacher') classFail(403, 'NOT_ALLOWED');
+  const changes = subjectChanges(body.changes);
+  if (!changes || !validVersion(body.baseVersion)) invalid();
+  const version = dutyVersion(duty);
+  if (body.baseVersion !== version) classFail(409, 'STALE_REQUEST');
+  const result = applySubjectChanges(duty?.subjects, changes);
+  if ([...result.added, ...result.removed].some(item => item.already))
+    classFail(409, 'STALE_REQUEST');
+  if (result.code) classFail(409, result.code);
+  const rooms = classes || [];
+  if (
+    result.added.some(
+      item =>
+        !selectableClass(
+          rooms.find(room => room.id === item.classId),
+          ms,
+        ),
+    )
+  )
+    classFail(409, 'CLASS_NOT_FOUND');
+  const before = dutySubjectList(duty?.subjects);
+  return {
+    uid: user.uid,
+    ownerKey: ownerKey(user),
+    accountReview: userReview(user),
+    kind: 'subject-update',
+    fromClass: null,
+    toClass: null,
+    currentRole: 'teacher',
+    currentClasses: assigned,
+    changes,
+    baseVersion: version,
+    labels: classLabels(rooms, [
+      ...changes.flatMap(item => [...item.add, ...item.remove]),
+      ...before.flatMap(item => item.classIds),
+    ]),
+    before,
+  };
+}
+// The teacher's card: the duties, the classes that may be added, names of the recorded classes and
+// the account's open subject-update.
+async function subjectState(deps, actor, ms) {
+  if (actor.role !== 'teacher') classFail(403, 'NOT_ALLOWED');
+  staffDutiesOn(deps);
+  const [duty, classes, rows] = await Promise.all([
+    deps.dutyOf(actor.identity.uid),
+    deps.classList(),
+    deps.rows(actor),
+  ]);
+  const subjects = dutySubjectList(duty?.subjects);
+  const open = rows.find(row => row.kind === 'subject-update' && OPEN.includes(row.status));
+  return {
+    version: dutyVersion(duty),
+    subjects,
+    classes: (classes || [])
+      .filter(room => selectableClass(room, ms))
+      .map(roomView)
+      .sort(byClassOrder),
+    labels: classLabels(
+      classes,
+      subjects.flatMap(item => item.classIds),
+    ),
+    open: open ? requestView(open) : null,
+    limits: { subjects: MAX_SUBJECTS, classes: MAX_SUBJECT_CLASSES },
+  };
+}
+// What an approval would do now: the latest account (still this teacher), the differences applied
+// to the current duties (differences already in place are marked and skipped) and the classes to
+// add. The review binds the request, the duties and their version, and those classes' states.
+async function subjectPlan(deps, actor, row, ms) {
+  staffDutiesOn(deps);
+  let user;
+  try {
+    user = await deps.approval.getUser(row.uid);
+  } catch (error) {
+    if (error?.code === 'auth/user-not-found') classFail(409, 'TARGET_CHANGED');
+    throw error;
+  }
+  if (
+    !user ||
+    user.uid !== row.uid ||
+    user.disabled ||
+    ownerKey(user) !== row.ownerKey ||
+    user.customClaims?.role !== 'teacher' ||
+    userReview(user) !== row.accountReview
+  )
+    classFail(409, 'TARGET_CHANGED');
+  const changes = subjectChanges(row.changes);
+  if (!changes) classFail(409, 'STALE_REQUEST');
+  const [duty, classes] = await Promise.all([deps.dutyOf(row.uid), deps.classList()]);
+  const version = dutyVersion(duty);
+  const before = dutySubjectList(duty?.subjects);
+  const result = applySubjectChanges(before, changes);
+  if (result.code) classFail(409, result.code);
+  const fresh = list => list.filter(item => !item.already);
+  const adds = [...new Set(fresh(result.added).map(item => item.classId))].sort();
+  const rooms = adds.map(id => (classes || []).find(room => room.id === id) || null);
+  if (rooms.some(room => !selectableClass(room, ms))) classFail(409, 'CLASS_NOT_FOUND');
+  const name = classNamer(classes, row.labels);
+  const named = list =>
+    list.map(item => ({
+      subject: item.subject,
+      classes: item.classIds.map(id => ({ id, name: name(id) })),
+    }));
+  return {
+    changes,
+    adds,
+    plan: {
+      kind: 'subject-update',
+      before: named(before),
+      after: named(result.subjects),
+      added: result.added.map(item => ({
+        subject: item.subject,
+        id: item.classId,
+        name: name(item.classId),
+        already: item.already,
+      })),
+      removed: result.removed.map(item => ({
+        subject: item.subject,
+        id: item.classId,
+        name: name(item.classId),
+        already: item.already,
+        keeps: item.keeps,
+      })),
+      lostAccess: result.lost.map(id => ({ id, name: name(id) })),
+      changedSince: version !== row.baseVersion,
+      version,
+    },
+    review: classHash([
+      'subject-update',
+      actor.identity.uid,
+      row.id,
+      changes,
+      { subjects: before, version },
+      rooms.map(room => ({
+        id: room.id,
+        status: room.status ?? 'active',
+        year: room.year ?? null,
+      })),
+    ]),
+  };
+}
+// Preview, or the approval itself: one transaction that reads the request and its lock, the duties
+// (still the reviewed version), the global lock and the classes to add, then writes the duties, a
+// history entry with counts only (staffChanges/{operationId}) and the decision. No approval job: a
+// second approval finds the request closed.
+async function subjectDecision(deps, actor, row, body, ms) {
+  if (extrasOf(body)) invalid();
+  const prepared = await subjectPlan(deps, actor, row, ms);
+  if (body.action === 'preview')
+    return { request: requestView(row, true), review: prepared.review, plan: prepared.plan };
+  if (body.review !== prepared.review) classFail(409, 'STALE_REQUEST');
+  // Duties the administrator changed after the request are applied to only after a check.
+  if (prepared.plan.changedSince && body.dutyConfirmed !== true) classFail(409, 'DUTY_CHANGED');
+  const applied = await deps.applySubjectUpdate({
+    row,
+    identity: actor.identity,
+    operationId: randomUUID(),
+    changes: prepared.changes,
+    version: prepared.plan.version,
+    classIds: prepared.adds,
+    reason: body.reason.trim(),
+    ms,
+  });
+  return { ok: true, applied: { added: applied.added, removed: applied.removed } };
+}
 const ADMIN_ACTIONS = [
   'list',
   'preview',
@@ -2920,6 +3163,7 @@ export async function handleRequest(deps, actor, body, token) {
     return noticeAction(deps, actor, body);
   if (body.action === 'profile-status' || body.action === 'profile-confirm')
     return profileAction(deps, actor, body.action, ms);
+  if (body.action === 'subject-state') return subjectState(deps, actor, ms);
   if (body.action === 'mine' || body.action === 'list') {
     const [rows, context, classes] = await Promise.all([
       deps.rows(actor),
@@ -2956,6 +3200,27 @@ export async function handleRequest(deps, actor, body, token) {
   if (body.action === 'bulk-preview') return bulkPreview(deps, actor, body.items, ms);
   if (['run-start', 'run-status', 'run-close'].includes(body.action))
     return runAction(deps, actor, body, ms);
+  if (body.action === 'submit' && body.kind === 'subject-update') {
+    if (actor.role !== 'teacher') classFail(403, 'NOT_ALLOWED');
+    staffDutiesOn(deps);
+    const [context, duty, classes] = await Promise.all([
+      deps.context(actor.user, 'teacher'),
+      deps.dutyOf(actor.identity.uid),
+      deps.classList(),
+    ]);
+    // The account's request lock (deps.submit) refuses a second open request of any kind.
+    await deps.submit(
+      actor,
+      subjectProposal(
+        actor.user,
+        body,
+        { assigned: context.assigned, duty, classes },
+        ms,
+        actor.role,
+      ),
+    );
+    return { ok: true };
+  }
   if (body.action === 'submit') {
     const proposal = proposedRequest(
       actor.user,
@@ -2992,6 +3257,9 @@ export async function handleRequest(deps, actor, body, token) {
     );
     return { ok: true };
   }
+  if (row.kind === 'subject-update') return subjectDecision(deps, actor, row, body, ms);
+  // A duty check belongs to a subject-update only.
+  if (Object.hasOwn(body, 'dutyConfirmed')) invalid();
   const plan = await prepare(deps, actor, row, extrasOf(body), ms);
   if (body.action === 'preview')
     return {

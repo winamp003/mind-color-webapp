@@ -566,6 +566,20 @@ export function renderPreservingFocus({ keepResearchForm = true, keepControl = f
     focused.dataset.renderDeferred = 'true';
     return;
   }
+  // 가입·승인 개편 v2 4단계: a new subject name on 내 수업 학급 keeps its Korean syllable. A session
+  // change (sign-out, another account or role) redraws at once.
+  if (
+    focused?.matches(
+      '#class-requests [data-request-field="subject-update-name"][data-composing="true"]',
+    ) &&
+    appState.session.role === 'teacher' &&
+    classRequests.state.role === 'teacher' &&
+    classRequests.state.subjectUpdate?.loaded &&
+    !classRequests.state.subjectUpdate.busy
+  ) {
+    focused.dataset.renderDeferred = 'true';
+    return;
+  }
   // <student-reflection-composition> Stage 7: a late snapshot must not cut a Korean syllable in the
   // student's own "마음 돌아보기". The draft is kept as typed; the next render shows the rest.
   if (

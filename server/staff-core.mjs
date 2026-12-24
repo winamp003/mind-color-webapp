@@ -252,7 +252,21 @@ export async function handleStaffAdmin(deps, identity, body, token) {
     };
   if (body.action === 'duty-preview') {
     const result = await plan(deps, identity, body);
-    return { review: result.review, before: result.before, after: result.after };
+    // 가입·승인 개편 v2, 4단계: a saved duty change moves the duty version, so the teacher's open
+    // subject-update is checked again when it is approved; saving never closes it. A homeroom
+    // change leaves the duties as they are. A hint only: a failed read leaves it out.
+    const open =
+      body.change.kind !== 'homeroom' && deps.openSubjectRequest
+        ? await Promise.resolve()
+            .then(() => deps.openSubjectRequest(body.uid))
+            .catch(() => false)
+        : false;
+    return {
+      review: result.review,
+      before: result.before,
+      after: result.after,
+      ...(open === true ? { openSubjectRequest: true } : {}),
+    };
   }
   if (body.action === 'duty-apply') {
     // A replayed request ID reports the stored result instead of applying again.

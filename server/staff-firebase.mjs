@@ -6,7 +6,7 @@ import { getFirebaseAdminServices, verifyFirebaseToken } from './firebase-admin.
 import { verifyAccountAccess } from './account-access.mjs';
 import { accountManagementLock } from './user-approval-firebase.mjs';
 import { classFail } from './class-management-core.mjs';
-import { LIST_MAX } from './class-requests-core.mjs';
+import { LIST_MAX, ownerKey } from './class-requests-core.mjs';
 import { firebaseClassManagementDependencies } from './class-management-firebase.mjs';
 import { PENDING_GROUP, tempAdminMax } from './staff-core.mjs';
 import {
@@ -329,6 +329,15 @@ export function firebaseStaffAdminDependencies({
     }
     return { uid, assignment: assignmentView(assignment.data()), homeroom };
   }
+  // 가입·승인 개편 v2, 4단계: whether the teacher has an open subject-update, for the duty preview's
+  // hint. The account's request lock names its one open request (no composite index needed).
+  async function openSubjectRequest(uid) {
+    const user = await services().auth.getUser(uid);
+    const held = (await db().collection('classRequestLocks').doc(ownerKey(user)).get()).data()?.id;
+    if (typeof held !== 'string' || !held) return false;
+    const row = (await db().collection('classRequests').doc(held).get()).data();
+    return row?.kind === 'subject-update' && row.uid === uid && row.status === 'pending';
+  }
   async function logChange(entry, tx) {
     const ref = db()
       .collection('staffChanges')
@@ -507,6 +516,7 @@ export function firebaseStaffAdminDependencies({
     tempAdmins,
     teachers,
     dutyState,
+    openSubjectRequest,
     classPreview: (body, identity) => classes.preview(body, identity),
     classApply: (body, identity, token) => classes.apply(body, identity, token),
     findChange: async id => (await db().collection('staffChanges').doc(id).get()).data() || null,

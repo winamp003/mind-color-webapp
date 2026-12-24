@@ -3,10 +3,13 @@ import { HIGH_SCHOOL_GRADES, OTHER_GRADES, classGradeLabel } from '../class-grad
 import {
   PAPER_ITEMS,
   SCHOOL_GRADES,
+  applySubjectChanges,
+  dutySubjectList,
   entryYearRange,
   profileKind,
   schoolYearOf,
   studentClassLabel,
+  subjectChanges,
   teacherSubjects,
 } from '../school-roster.js';
 import { schoolClassByCode, schoolClassesFor } from '../school-classes.js';
@@ -20,6 +23,7 @@ import {
   classChoices,
   classNeedsConfirm,
   choiceProblem,
+  dutyCheck,
   exactMatch,
   homeroomChoices,
   homeroomNeedsConfirm,
@@ -40,6 +44,8 @@ import {
   stepCode,
   stepLabel,
   stepReason,
+  subjectChoices,
+  subjectWaits,
 } from '../class-requests.js';
 import { profileSummary, renderFirstLogin, slotText, studentChoiceLabel } from './first-login.js';
 import { renderSchoolInfo } from './school-info.js';
@@ -52,6 +58,8 @@ const kinds = {
   'teacher-assign': '담당 학급 배정 요청',
   'teacher-move': '담당 학급 변경 요청',
   'profile-update': '학교 정보 변경 요청',
+  // 4단계: an approved teacher's 수업 학급 더하기·빼기.
+  'subject-update': '교과 학급 변경',
 };
 const statuses = {
   pending: '검토 대기',
@@ -231,8 +239,115 @@ function profileCompare(item, preview, admin, ms) {
   );
 }
 
-function compare(item, preview, admin, ms) {
+// 가입·승인 개편 v2 4단계: 교과 학급 변경 (subject-update). The differences of a change list:
+// 더하는 학급, 빼는 학급 (다른 과목에 남아요 when another subject keeps the class) and 교과 조회가
+// 끝나는 학급. An item that the duties already hold is greyed as 이미 반영됨.
+const SUBJECT_NAME_MISSING = '이름을 알 수 없는 학급';
+function subjectDiff({ added = [], removed = [], lost = [] }, level = 4) {
+  const head = title => `<h${level}>${title}</h${level}>`;
+  const entry = (item, note = '') =>
+    `<li${item.already ? ' class="is-already"' : ''}>` +
+    `<span class="subject-diff-subject">${esc(item.subject)}</span> · ${esc(item.name)}` +
+    (item.already ? ' <span class="tag subject-already">이미 반영됨</span>' : note) +
+    '</li>';
+  const group = (title, items, render) =>
+    items.length
+      ? `<section class="subject-diff-group">${head(title)}` +
+        `<ul>${items.map(render).join('')}</ul></section>`
+      : '';
+  return (
+    '<div class="subject-diff">' +
+    group('더하는 학급', added, item => entry(item)) +
+    group('빼는 학급', removed, item =>
+      entry(item, item.keeps ? ' <span class="record-meta">다른 과목에 남아요</span>' : ''),
+    ) +
+    (lost.length
+      ? `<section class="subject-diff-group">${head('교과 조회가 끝나는 학급')}` +
+        `<ul>${lost.map(item => `<li>${esc(item.name)}</li>`).join('')}</ul>` +
+        '<p class="record-meta">이 학급의 수업 분위기를 더 볼 수 없어요.</p></section>'
+      : '') +
+    '</div>'
+  );
+}
+// The differences of a change list against duties, named with a lookup of class names.
+function localDiff(before, changes, nameOf) {
+  const result = applySubjectChanges(before, changes);
+  const named = item => ({ ...item, name: nameOf(item.classId) });
+  return {
+    added: result.added.map(named),
+    removed: result.removed.map(named),
+    lost: result.lost.map(id => ({ name: nameOf(id) })),
+  };
+}
+const labelOf = labels => id =>
+  (labels && typeof labels[id] === 'string' && labels[id]) || SUBJECT_NAME_MISSING;
+// The duties in one line: '전기전자 · 1학년 2반, 1학년 3반 / 신재생에너지 · 2학년 1반'.
+function dutyLine(list) {
+  const text = (Array.isArray(list) ? list : [])
+    .filter(item => item && typeof item.subject === 'string')
+    .map(
+      item =>
+        item.subject +
+        ' · ' +
+        (Array.isArray(item.classes) ? item.classes : [])
+          .map(room => room?.name || SUBJECT_NAME_MISSING)
+          .join(', '),
+    )
+    .join(' / ');
+  return text || '없음';
+}
+// The request as sent (against the duties of that time), or the administrator's preview (against
+// the duties now, with 이미 반영됨 and the check of duties changed after the request).
+function subjectCompare(item, preview, busy) {
+  const plan = preview?.plan?.kind === 'subject-update' ? preview.plan : null;
+  if (!plan) {
+    const changes = subjectChanges(item.changes);
+    if (!changes) return '<p class="record-meta">신청한 변경 내용을 읽을 수 없어요.</p>';
+    const nameOf = labelOf(item.labels);
+    const before = dutySubjectList(item.before);
+    const asList = list =>
+      list.map(entry => ({
+        subject: entry.subject,
+        classes: entry.classIds.map(id => ({ name: nameOf(id) })),
+      }));
+    return (
+      '<div class="class-change-comparison">' +
+      `<section><h4>신청 당시 교과</h4><p>${esc(dutyLine(asList(before)))}</p></section>` +
+      `<section><h4>신청한 뒤</h4><p>` +
+      `${esc(dutyLine(asList(applySubjectChanges(before, changes).subjects)))}</p></section>` +
+      '</div>' +
+      subjectDiff(localDiff(before, changes, nameOf))
+    );
+  }
+  const id = esc(item.id);
+  const named = room => room?.name || SUBJECT_NAME_MISSING;
+  const list = value => (Array.isArray(value) ? value : []);
+  const diff = {
+    added: list(plan.added).map(entry => ({ ...entry, name: named(entry) })),
+    removed: list(plan.removed).map(entry => ({ ...entry, name: named(entry) })),
+    lost: list(plan.lostAccess).map(entry => ({ name: named(entry) })),
+  };
+  return (
+    '<div class="class-change-comparison">' +
+    `<section><h4>지금 교과</h4><p>${esc(dutyLine(plan.before))}</p></section>` +
+    `<section><h4>승인 후</h4><p>${esc(dutyLine(plan.after))}</p></section>` +
+    '</div>' +
+    (plan.changedSince === true
+      ? '<p class="access-note request-warning">신청 뒤 이 교사의 업무가 바뀌었어요. ' +
+        '아래는 지금 업무에 신청한 차이만 다시 적용한 결과예요.</p>' +
+        '<label class="request-select subject-duty-confirm">' +
+        `<input type="checkbox" id="request-duty-confirm-${id}" ` +
+        `data-request-field="duty-confirm" data-id="${id}"` +
+        `${preview.dutyConfirmed === true ? ' checked' : ''}${busy ? ' disabled' : ''}>` +
+        '<span>바뀐 업무를 보고 확인했어요</span></label>'
+      : '') +
+    subjectDiff(diff)
+  );
+}
+
+function compare(item, preview, admin, ms, busy = false) {
   if (item.kind === 'profile-update') return profileCompare(item, preview, admin, ms);
+  if (item.kind === 'subject-update') return subjectCompare(item, preview, busy);
   const current = item.currentClasses || [];
   const role =
     { student: '학생', teacher: '교사', pending: '승인 대기' }[item.currentRole] || '확인 필요';
@@ -677,7 +792,7 @@ function requestCard(state, original, ms, { inline = false } = {}) {
       ? `<p class="request-profile">${admin ? '' : '보낸 내용 · '}<strong>` +
         `${esc(profileSummary(kind, item.profile, ms))}</strong></p>`
       : '') +
-    compare(item, preview ? state.preview : null, admin, ms) +
+    compare(item, preview ? state.preview : null, admin, ms, state.busy) +
     (admin && status === 'pending' && !preview && item.profile
       ? profileChoices(state, item, ms)
       : '') +
@@ -1472,6 +1587,7 @@ const kindTags = {
   'teacher-assign': '담당 학급',
   'teacher-move': '담당 학급 변경',
   'profile-update': '정보 수정',
+  'subject-update': '교과 학급',
   account: '신청서 없음',
 };
 const rowStatuses = { ...statuses, approved: '승인됨', 'needs-verification': '결과 확인 필요' };
@@ -1638,6 +1754,7 @@ function listToolbar(state, ms) {
         ['teacher', '교사 가입'],
         ['class', '학급 배정·변경'],
         ['profile', '학교 정보 변경'],
+        ['subject', '교과 학급 변경'],
         ...(list.tab === 'approved' ? [['account', '신청서 없는 계정']] : []),
       ],
       list.kind,
@@ -2115,6 +2232,210 @@ function adminContent(state, ms) {
   );
 }
 
+// 가입·승인 개편 v2 4단계: 내 수업 학급 of an approved teacher. Marks stay in memory until
+// 변경 신청 보내기; the stored duties change only when an administrator approves.
+const openWords = {
+  pending: '승인 대기',
+  processing: '처리 중',
+  'needs-verification': '결과 확인 필요',
+};
+function subjectAttrs(action, value, data, disabled) {
+  return (
+    `data-request-action="${action}" data-id="${esc(value)}"` +
+    (data ? ` ${data}="${esc(value)}"` : '') +
+    (disabled ? ' disabled' : '')
+  );
+}
+function subjectChip(su, index, classId, nameOf, locked, frozen) {
+  const row = su.rows[index];
+  const name = nameOf(classId);
+  const value = index + ':' + classId;
+  const added = row.add.includes(classId);
+  const removed = !added && row.remove.includes(classId);
+  const state = added ? ' is-added' : removed ? ' is-removed' : '';
+  return (
+    `<li class="subject-chip${state}"><span class="subject-chip-name">${esc(name)}</span>` +
+    (added
+      ? '<span class="tag">더할 학급</span>'
+      : removed
+        ? '<span class="tag">뺄 학급</span>'
+        : '') +
+    (frozen
+      ? ''
+      : added
+        ? `<button type="button" class="button ghost small" ` +
+          `id="${esc('subject-update-undo-' + index + '-' + classId)}" ` +
+          `aria-label="${esc(name)} 더하기 취소" ` +
+          `${subjectAttrs('subject-update-add-undo', value, 'data-subject-add-undo', locked)}>` +
+          '더하기 취소</button>'
+        : `<button type="button" class="button ghost small" ` +
+          `id="${esc('subject-update-remove-' + index + '-' + classId)}" ` +
+          `aria-pressed="${removed}" aria-label="${esc(name)} ${removed ? '빼기 취소' : '빼기'}" ` +
+          `${subjectAttrs('subject-update-remove', value, 'data-subject-remove', locked)}>` +
+          `${removed ? '빼기 취소' : '빼기'}</button>`) +
+    '</li>'
+  );
+}
+const invalid = (su, field) =>
+  su.problem === field ? ' aria-invalid="true" aria-describedby="subject-update-error"' : '';
+function subjectOptions(rooms, current) {
+  return (
+    '<option value="">학급 선택</option>' +
+    rooms
+      .map(
+        room =>
+          `<option value="${esc(room.id)}"${room.id === current ? ' selected' : ''}>` +
+          `${esc(pickerLabel(room))}</option>`,
+      )
+      .join('')
+  );
+}
+function subjectRow(su, index, nameOf, locked, frozen) {
+  const row = su.rows[index];
+  const ids = [...row.base, ...row.add];
+  const choices = subjectChoices(su, row);
+  const select = 'subject-update-add-' + index;
+  return (
+    `<fieldset class="subject-update-row" data-subject-index="${index}">` +
+    `<legend>${esc(row.subject)}${row.fresh ? ' <span class="tag">새 과목</span>' : ''}</legend>` +
+    `<ul class="subject-chips">` +
+    ids.map(classId => subjectChip(su, index, classId, nameOf, locked, frozen)).join('') +
+    '</ul>' +
+    (frozen
+      ? ''
+      : '<div class="subject-update-add">' +
+        `<label class="field"><span>더할 학급</span>` +
+        `<select id="${select}" data-request-field="subject-update-pick" data-index="${index}"` +
+        `${invalid(su, select)}${locked || !choices.length ? ' disabled' : ''}>` +
+        `${subjectOptions(choices, row.pick)}</select></label>` +
+        `<button type="button" class="button secondary" id="subject-update-add-button-${index}" ` +
+        `${subjectAttrs('subject-update-add', String(index), 'data-subject-add', locked || !choices.length)}>` +
+        '반 더하기</button>' +
+        '</div>') +
+    '</fieldset>'
+  );
+}
+function subjectNew(su, locked) {
+  return (
+    '<fieldset class="subject-update-new"><legend>새 과목</legend>' +
+    '<div class="subject-update-add">' +
+    '<label class="field"><span>과목 이름</span>' +
+    `<input id="subject-update-new-name" type="text" maxlength="20" autocomplete="off" ` +
+    `data-request-field="subject-update-name" value="${esc(su.newName)}"` +
+    `${invalid(su, 'subject-update-new-name')}${locked ? ' disabled' : ''}></label>` +
+    '<label class="field"><span>수업할 학급</span>' +
+    `<select id="subject-update-new-class" data-request-field="subject-update-new-class"` +
+    `${invalid(su, 'subject-update-new-class')}${locked || !su.classes.length ? ' disabled' : ''}>` +
+    `${subjectOptions(su.classes, su.newClass)}</select></label>` +
+    `<button type="button" class="button secondary" id="subject-update-new-add" ` +
+    `${subjectAttrs('subject-update-new', '', '', locked || !su.classes.length)}>과목 더하기</button>` +
+    '</div>' +
+    (su.classes.length
+      ? ''
+      : '<p class="record-meta">지금 고를 수 있는 운영 중인 학급이 없어요.</p>') +
+    '</fieldset>'
+  );
+}
+function subjectOpen(su, locked) {
+  const open = su.open;
+  const nameOf = labelOf({ ...su.labels, ...open.labels });
+  return (
+    '<section class="subject-update-open" aria-labelledby="subject-update-open-title">' +
+    `<h4 id="subject-update-open-title">보낸 변경 신청 ` +
+    `<span class="tag">${esc(openWords[open.status] || '승인 대기')}</span></h4>` +
+    (open.createdAt ? `<p class="record-meta">신청 ${when(open.createdAt)}</p>` : '') +
+    (open.changes.length
+      ? subjectDiff(localDiff(open.before, open.changes, nameOf), 5)
+      : '<p class="record-meta">신청한 변경 내용을 읽을 수 없어요.</p>') +
+    '<p class="record-meta">관리자가 승인하면 바뀌어요. 그 전에는 지금 학급 그대로예요.</p>' +
+    (open.status === 'pending'
+      ? '<div class="class-editor-actions">' +
+        `<button type="button" class="button secondary" id="subject-update-cancel" ` +
+        `${subjectAttrs('subject-update-cancel', open.id, '', locked)}>신청 취소</button>` +
+        '</div>'
+      : '') +
+    '</section>'
+  );
+}
+function subjectReview(su, locked, nameOf) {
+  const { result } = su.review;
+  const named = item => ({ ...item, name: nameOf(item.classId) });
+  return (
+    `<section class="subject-update-review" id="subject-update-review" tabindex="-1" ` +
+    'aria-labelledby="subject-update-review-title">' +
+    '<h4 id="subject-update-review-title">바뀌는 점</h4>' +
+    subjectDiff(
+      {
+        added: result.added.map(named),
+        removed: result.removed.map(named),
+        lost: result.lost.map(id => ({ name: nameOf(id) })),
+      },
+      5,
+    ) +
+    '<p class="record-meta">관리자가 승인하면 바뀌어요. 그 전에는 지금 학급 그대로예요.</p>' +
+    '<div class="class-editor-actions">' +
+    `<button type="button" class="button primary" id="subject-update-submit" ` +
+    `${subjectAttrs('subject-update-submit', '', '', locked)}>변경 신청 보내기</button>` +
+    '</div>' +
+    '</section>'
+  );
+}
+function subjectBody(state, su) {
+  const locked = Boolean(state.busy || su.busy);
+  const waits = !su.open && subjectWaits(state);
+  const frozen = Boolean(su.open) || waits;
+  // The names of the stored classes (their labels) and of the classes a teacher may add.
+  const nameOf = labelOf({
+    ...Object.fromEntries(su.classes.map(room => [room.id, room.name])),
+    ...su.labels,
+  });
+  return (
+    (su.open ? subjectOpen(su, locked) : '') +
+    (waits
+      ? '<p class="record-meta subject-update-wait">처리 중인 신청이 끝나면 보낼 수 있어요.</p>'
+      : '') +
+    (su.rows.length
+      ? su.rows.map((row, index) => subjectRow(su, index, nameOf, locked, frozen)).join('')
+      : '<p class="muted">아직 등록된 수업 학급이 없어요.</p>') +
+    (frozen
+      ? ''
+      : subjectNew(su, locked) +
+        '<div class="class-editor-actions">' +
+        `<button type="button" class="button secondary" id="subject-update-preview" ` +
+        `${subjectAttrs('subject-update-preview', '', '', locked)}>바뀌는 점 보기</button>` +
+        '</div>' +
+        (su.review ? subjectReview(su, locked, nameOf) : ''))
+  );
+}
+function subjectCard(state) {
+  const su = state.subjectUpdate;
+  if (!su) return '';
+  return (
+    '<section class="subject-update" id="subject-update-card" aria-labelledby="subject-update-title">' +
+    '<div class="panel-heading">' +
+    '<h3 id="subject-update-title">내 수업 학급</h3>' +
+    `<button type="button" class="button ghost small" id="subject-update-reload" ` +
+    `${subjectAttrs('subject-update-reload', '', '', Boolean(state.busy || su.busy))}>다시 불러오기</button>` +
+    '</div>' +
+    '<p class="record-meta">과목마다 수업하는 학급이에요. 바꾸려면 변경 신청을 보내 주세요.</p>' +
+    (su.busy ? '<p class="record-meta" role="status">수업 학급을 확인하고 있어요.</p>' : '') +
+    (su.error
+      ? `<p class="access-note access-error" id="subject-update-error" tabindex="-1" role="alert">` +
+        `${esc(su.error)}</p>`
+      : '') +
+    (su.message
+      ? `<p class="access-note" id="subject-update-message" tabindex="-1" role="status">` +
+        `${esc(su.message)}</p>`
+      : '') +
+    (su.loaded
+      ? subjectBody(state, su)
+      : su.busy || su.failed
+        ? ''
+        : '<p class="record-meta">‘다시 불러오기’를 누르면 수업 학급을 보여 줘요.</p>') +
+    '</section>'
+  );
+}
+
 function content(state, ms) {
   const { role, requests = [], assigned = [] } = state;
   const open = requests.filter(item => !closed(item));
@@ -2128,6 +2449,12 @@ function content(state, ms) {
     : '';
   if (role === 'admin') return adminContent(state, ms);
   const pending = role === 'pending';
+  // 4단계: a teacher's open subject-update shows on the 내 수업 학급 card (with 신청 취소) once the
+  // card has loaded; until then, or with the staff menus off, it is an ordinary request card.
+  const subjects = role === 'teacher' && state.subjectsOn === true;
+  const split = subjects && state.subjectUpdate?.loaded === true;
+  const shown = split ? open.filter(item => item.kind !== 'subject-update') : open;
+  const subjectWaiting = split && shown.length < open.length;
   return (
     (pending
       ? ''
@@ -2137,10 +2464,17 @@ function content(state, ms) {
     (pending && state.reapply === true && !open.length
       ? '<p class="record-meta request-reapply">승인이 취소된 계정이에요. 다시 쓰려면 아래 내용을 적어 새로 신청해 주세요.</p>'
       : '') +
-    (open.length ? cards(open) : pending ? renderFirstLogin(state, ms) : assignmentActions(state)) +
+    (shown.length
+      ? cards(shown)
+      : pending
+        ? renderFirstLogin(state, ms)
+        : subjectWaiting
+          ? '<p class="record-meta">교과 학급 변경 신청이 끝나면 담당 학급을 신청할 수 있어요.</p>'
+          : assignmentActions(state)) +
     (pending
       ? '<p class="record-meta">승인 후 ‘권한 다시 확인’을 누르거나 다시 로그인해 주세요.</p>'
       : '<p class="record-meta">관리자가 승인한 뒤에 학급이 바뀌어요.</p>') +
+    (subjects ? subjectCard(state) : '') +
     past
   );
 }

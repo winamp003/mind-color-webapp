@@ -165,6 +165,8 @@ export function createControllers() {
     },
     // 3C: 승인 취소 needs the account management switch (the server keeps its own switch too).
     canManageAccounts: () => accountManagementAvailable(),
+    // 4단계: 내 수업 학급 of a teacher shows with the staff menus (the server keeps its switch).
+    canUseSubjects: () => staffDutiesAvailable(),
   });
   // 학생 명렬 (가입·승인 개편 v2 2단계) on the 사용자 page; the server keeps the class switch.
   rosterAdmin = createRosterAdminController({

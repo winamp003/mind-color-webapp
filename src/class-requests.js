@@ -3,13 +3,17 @@ import {
   MAX_SUBJECTS,
   MAX_SUBJECT_CLASSES,
   SCHOOL_GRADES,
+  SUBJECT_CHANGE_MAX,
+  applySubjectChanges,
   classFits,
+  dutySubjectList,
   findClass,
   normalizeName,
   normalizeSubject,
   requestProfile,
   schoolYearOf,
   studentProfile,
+  subjectChanges,
   teacherProfile,
   teacherSubjects,
 } from './school-roster.js';
@@ -85,7 +89,30 @@ const errors = {
   // 가입·승인 개편 v2 3C: 정보 고치기, 학급 이동 and 승인 취소 of an approved account.
   ACCOUNT_MANAGEMENT_OFF: '승인 취소는 계정 관리가 켜져 있을 때만 할 수 있어요.',
   REQUEST_CONFLICT: '같은 작업 번호로 다른 내용을 보냈어요. ‘바뀌는 점 보기’를 다시 눌러 주세요.',
+  // 가입·승인 개편 v2 4단계: 교과 학급 변경 (subject-update).
+  DUTY_CHANGED: '신청 뒤 이 교사의 업무가 바뀌었어요. 바뀐 내용을 보고 확인란을 체크해 주세요.',
+  NO_CHANGE: '바뀌는 점이 없어요.',
+  STAFF_DUTIES_UNAVAILABLE: '교사 업무 기능이 아직 켜져 있지 않아요.',
 };
+// 4단계: what the teacher's 내 수업 학급 card says for a refused change.
+const subjectErrors = {
+  REQUEST_PENDING: '이미 처리 중인 신청이 있어요. 그 신청이 끝난 뒤 보내 주세요.',
+  STALE_REQUEST: '수업 학급이 그 사이 바뀌었어요. 다시 불러온 뒤 고쳐 주세요.',
+  NO_CHANGE: '바뀌는 점이 없어요.',
+  SUBJECT_LIMIT: '과목은 5개까지 둘 수 있어요.',
+  SUBJECT_CLASS_LIMIT: '한 과목에 학급은 30개까지예요.',
+  CLASS_NOT_FOUND: '고른 학급이 지금 운영 중이 아니에요.',
+};
+const subjectErrorText = code => subjectErrors[code] || errors[code] || '';
+// 4단계: the same codes about a teacher's subject-update on the administrator's card.
+const adminSubjectErrors = {
+  STALE_REQUEST: '미리보기 뒤에 이 교사의 업무가 바뀌었어요. 승인 미리보기를 다시 눌러 주세요.',
+  NO_CHANGE: '신청한 변경이 이미 모두 반영돼 있어요. 이 신청은 반려해 주세요.',
+  CLASS_NOT_FOUND:
+    '더하려는 학급이 지금 운영 중이 아니에요. 이 신청은 반려하고 다시 신청하게 해 주세요.',
+};
+const requestErrorFor = (row, code) =>
+  (row?.kind === 'subject-update' && adminSubjectErrors[code]) || errors[code] || '';
 // 3C: the same codes say something else about an approved account.
 const manageErrors = {
   NOT_ALLOWED: '이 계정은 여기서 바꿀 수 없어요. 관리자 계정과 내 계정은 바꿀 수 없어요.',
@@ -149,7 +176,7 @@ export const LIST_TABS = ['pending', 'approved', 'closed'];
 export const LIST_SIZES = [10, 30, 50, 70, 100];
 export const LIST_SORTS = ['class', 'newest', 'oldest'];
 export const LIST_ROSTER = ['match', 'needs-check', 'no-roster', 'taken'];
-export const LIST_KINDS = ['student', 'teacher', 'class', 'profile', 'account'];
+export const LIST_KINDS = ['student', 'teacher', 'class', 'profile', 'subject', 'account'];
 const QUERY_MAX = 60;
 export const blankList = () => ({
   tab: 'pending',
@@ -1162,6 +1189,10 @@ const initial = role => ({
   notices: blankNotices(),
   // The mine answer of an account whose approval was cancelled (재신청 대기), when the server says.
   reapply: false,
+  // 4단계: a teacher's 내 수업 학급 card, and whether the staff duty switch is on in this browser
+  // (the server keeps STAFF_DUTIES_ENABLED and refuses with STAFF_DUTIES_UNAVAILABLE too).
+  subjectUpdate: blankSubjectUpdate(),
+  subjectsOn: false,
 });
 const textFields = ['reason', 'name', 'number', 'subjectName', 'bulkReason'];
 const listFields = [
@@ -1268,6 +1299,131 @@ function infoResult(result) {
 export const schoolInfoFirst = state =>
   approvedRole(state?.role) && (schoolInfoShown(state.info) || noticeShown(state));
 
+// 가입·승인 개편 v2 4단계: 내 수업 학급 of an approved teacher (subject-update). The card loads the
+// stored subject duties once with the request list, keeps the teacher's marks in memory and sends
+// only the differences: per subject the classes to add and the classes to drop.
+export const blankSubjectUpdate = () => ({
+  loaded: false,
+  busy: false,
+  failed: false,
+  error: '',
+  message: '',
+  version: 0,
+  // The stored duties [{subject, classIds}], the classes a teacher may add (active, this school
+  // year), the names of the classes the duties name, the open subject-update and the limits.
+  subjects: [],
+  classes: [],
+  labels: {},
+  open: null,
+  limits: { subjects: MAX_SUBJECTS, classes: MAX_SUBJECT_CLASSES },
+  // The teacher's marks, one row per subject (stored ones first, then new ones): base is what is
+  // stored, add and remove what changes, pick the class chosen in the row's 반 더하기 select.
+  rows: [],
+  newName: '',
+  newClass: '',
+  // The differences shown after 바뀌는 점 보기 ({changes, result}); any new mark drops it.
+  review: null,
+  problem: '',
+});
+const plainLabels = value =>
+  plainObject(value)
+    ? Object.fromEntries(
+        Object.entries(value).filter(([key, name]) => key && typeof name === 'string'),
+      )
+    : {};
+// The open subject-update as the card shows it: what was asked, against the duties of that time.
+function openSubjectOf(open) {
+  if (open === null || open === undefined) return null;
+  if (!plainObject(open) || typeof open.id !== 'string' || !open.id) throw Error('INVALID_RESULT');
+  return {
+    id: open.id,
+    status: typeof open.status === 'string' ? open.status : 'pending',
+    createdAt: Number.isFinite(open.createdAt) ? open.createdAt : null,
+    changes: subjectChanges(open.changes) || [],
+    before: dutySubjectList(open.before),
+    labels: plainLabels(open.labels),
+  };
+}
+// The subject-state answer, or INVALID_RESULT.
+export function subjectStateOf(result) {
+  if (
+    !plainObject(result) ||
+    !Number.isSafeInteger(result.version) ||
+    result.version < 0 ||
+    !Array.isArray(result.subjects) ||
+    !Array.isArray(result.classes)
+  )
+    throw Error('INVALID_RESULT');
+  const limit = (value, fallback) => (Number.isInteger(value) && value > 0 ? value : fallback);
+  return {
+    version: result.version,
+    subjects: dutySubjectList(result.subjects),
+    classes: result.classes
+      .filter(room => plainObject(room) && typeof room.id === 'string' && room.id)
+      .map(room => ({
+        id: room.id,
+        name: typeof room.name === 'string' ? room.name : '',
+        year: room.year ?? null,
+        grade: room.grade ?? null,
+        section: room.section ?? '',
+      })),
+    labels: plainLabels(result.labels),
+    open: openSubjectOf(result.open),
+    limits: {
+      subjects: limit(result.limits?.subjects, MAX_SUBJECTS),
+      classes: limit(result.limits?.classes, MAX_SUBJECT_CLASSES),
+    },
+  };
+}
+const subjectRows = subjects =>
+  subjects.map(item => ({
+    subject: item.subject,
+    base: [...item.classIds],
+    add: [],
+    remove: [],
+    pick: '',
+    fresh: false,
+  }));
+// The classes a row may still add: selectable ones it does not teach and has not added.
+export const subjectChoices = (su, row) =>
+  (su?.classes || []).filter(room => !row.base.includes(room.id) && !row.add.includes(room.id));
+// Subjects left with a class after the marks.
+const subjectCount = su =>
+  su.rows.filter(row => row.base.length - row.remove.length + row.add.length > 0).length;
+// The change list 바뀌는 점 보기 shows and 변경 신청 보내기 sends, with the duties it gives
+// (applySubjectChanges), or the problem with the element to focus.
+export function subjectDraft(su) {
+  const problem = message => ({ problem: { field: 'subject-update-error', message } });
+  const changes = su.rows
+    .filter(row => row.add.length || row.remove.length)
+    .map(row => ({ subject: row.subject, add: [...row.add], remove: [...row.remove] }));
+  if (!changes.length) return problem(subjectErrors.NO_CHANGE);
+  const normalized = subjectChanges(changes);
+  if (!normalized) return problem(errors.INVALID_REQUEST);
+  const result = applySubjectChanges(su.subjects, normalized);
+  if (result.code) return problem(subjectErrors[result.code]);
+  return { changes: normalized, result };
+}
+// What an approved subject-update changed: ' 수업 학급 2개를 더하고 1개를 뺐어요.'
+const count = value => (Number.isSafeInteger(value) && value > 0 ? value : 0);
+export function appliedMessage(applied) {
+  const added = count(applied?.added),
+    removed = count(applied?.removed);
+  if (added && removed) return ' 수업 학급 ' + added + '개를 더하고 ' + removed + '개를 뺐어요.';
+  if (added) return ' 수업 학급 ' + added + '개를 더했어요.';
+  if (removed) return ' 수업 학급 ' + removed + '개를 뺐어요.';
+  return '';
+}
+// The administrator checks a subject-update whose teacher's duties changed after it was sent.
+export const dutyCheck = preview =>
+  preview?.plan?.kind === 'subject-update' && preview.plan.changedSince === true;
+const OPEN_STATUSES = ['pending', 'processing', 'needs-verification'];
+// Another open request of the account (one at a time, the server's lock): the card is read-only.
+export const subjectWaits = state =>
+  (state?.requests || []).some(
+    row => OPEN_STATUSES.includes(row.status) && row.kind !== 'subject-update',
+  ) || Boolean(state?.info?.pending);
+
 export function createClassRequestsController({
   getToken,
   onChange,
@@ -1284,8 +1440,14 @@ export function createClassRequestsController({
   canManageAccounts = () => false,
   // A new request ID for a confirmed 정보 고치기 or 승인 취소 (tests give a fixed one).
   newRequestId = () => globalThis.crypto.randomUUID(),
+  // 4단계: whether this browser shows the staff duty menus (the teacher's 내 수업 학급 card).
+  canUseSubjects = () => false,
 }) {
-  const blank = role => ({ ...initial(role), accountsOn: canManageAccounts() === true });
+  const blank = role => ({
+    ...initial(role),
+    accountsOn: canManageAccounts() === true,
+    subjectsOn: canUseSubjects() === true,
+  });
   let state = blank(null);
   const reset = (role = null) => {
     state = blank(role);
@@ -1398,6 +1560,8 @@ export function createClassRequestsController({
       info: current.info,
       // 3C: a notice stays until it is confirmed.
       notices: current.notices,
+      // 4단계: the teacher's 내 수업 학급 card keeps its marks and its own state.
+      subjectUpdate: current.subjectUpdate,
     };
     if (current.role === 'admin') {
       // The page, filters and view stay; an open card only while its row is still on the page.
@@ -1470,6 +1634,7 @@ export function createClassRequestsController({
     // 3C: the work sent in this session (for 이어서 하기) and the notices stay.
     ops: current.ops,
     notices: current.notices,
+    subjectUpdate: current.subjectUpdate,
   });
   // The last bulk approval of this administrator. A server that keeps no runs (or an answer that
   // is not one) shows no notice; a lost answer or a 5xx is asked again with the next refresh.
@@ -1603,6 +1768,8 @@ export function createClassRequestsController({
     }
     // 3C: 확인했어요 on a notice, whether or not the request list was opened.
     if (action === 'notice-ack') return noticeAck(current);
+    // 4단계: the teacher's 내 수업 학급 card (its own busy state, like 내 학교 정보).
+    if (action.startsWith('subject-update-')) return subjectUpdateTool(current, action, id);
     if (!current.role || current.busy || (!current.loaded && action !== 'refresh')) return;
     if (listActions.includes(action)) return listTool(current, action, id);
     if (jobActions.includes(action)) return jobTool(current, action, id);
@@ -1668,6 +1835,8 @@ export function createClassRequestsController({
         if (preview?.request.id !== id) return;
         body.review = preview.review;
         if (preview.extras) Object.assign(body, preview.extras);
+        // 4단계: duties changed after a subject-update go only with the administrator's check.
+        if (dutyCheck(preview) && preview.dutyConfirmed === true) body.dutyConfirmed = true;
       }
     }
     current.busy = true;
@@ -1694,12 +1863,16 @@ export function createClassRequestsController({
           profileRoleOf(row) === 'teacher' || kind?.startsWith('teacher') ? 'teacher' : 'student';
         // The job (3B) says what each step did; an older answer has only the follow-ups.
         notes = job ? jobMessage(job, role) : followUpMessage(result.followUps, role);
+        // 4단계: a subject-update answers only how many classes it added and removed.
+        if (row?.kind === 'subject-update') notes = appliedMessage(result.applied);
         if (admin) onApplied(kind);
       }
       if (!(await reload(current, action))) return;
       // The notice of the last bulk approval is read once, with the first list.
       if (admin && action === 'refresh' && !current.runLoaded && !(await loadRun(current))) return;
       current.message = (messages[action] || '') + notes;
+      // 4단계: the teacher's 내 수업 학급 card loads with the first list.
+      if (action === 'refresh') startSubjects(current);
     } catch (error) {
       if (current !== state) return;
       if (admin && [401, 403].includes(error.status)) return onDenied();
@@ -1720,6 +1893,15 @@ export function createClassRequestsController({
         focusNext = 'roster-ask';
         return;
       }
+      // 4단계: the duties changed after the subject-update and the box was not checked. The preview
+      // stays so the administrator can look at it and check the box.
+      if (admin && action === 'approve' && error.code === 'DUTY_CHANGED' && dutyCheck(preview)) {
+        current.preview = preview;
+        preview.dutyConfirmed = false;
+        current.error = errors.DUTY_CHANGED;
+        focusNext = 'duty-confirm';
+        return;
+      }
       // A refused preview carries the current roster match of the details the administrator sent.
       if (admin && action === 'preview' && error.roster && current.choices[id]) {
         rosterRefused(current.choices[id], error.roster, current, id);
@@ -1735,7 +1917,7 @@ export function createClassRequestsController({
       }
       current.error = committed
         ? '처리는 완료됐지만 목록을 불러오지 못했어요. 신청 상태를 새로고침해 주세요.'
-        : errors[error.code] ||
+        : requestErrorFor(row, error.code) ||
           '신청 결과를 확인할 수 없어요. 다시 제출하기 전에 신청 상태를 새로고침해 주세요.';
     } finally {
       if (current === state) {
@@ -2704,6 +2886,259 @@ export function createClassRequestsController({
     }
   }
 
+  // 가입·승인 개편 v2 4단계: 내 수업 학급. The card has its own busy state; every call locks it, so
+  // a second press sends nothing. A mark only changes memory; 변경 신청 보내기 sends the
+  // differences once, and the server allows one open request per account.
+  // The focus goes to the first of these elements that is there and enabled.
+  const subjectFocus = (...ids) => onChange('subject-update-focus', ids.join('|'));
+  const subjectReady = current =>
+    current.role === 'teacher' &&
+    current.subjectsOn &&
+    !current.busy &&
+    !current.subjectUpdate.busy;
+  function startSubjects(current) {
+    const su = current.subjectUpdate;
+    if (current.role === 'teacher' && current.subjectsOn && !su.loaded && !su.busy)
+      void loadSubjects(current);
+  }
+  // Reads the stored duties again; the marks start over. text: what a change before it did.
+  async function loadSubjects(current, { silent = true, text = '' } = {}) {
+    const su = current.subjectUpdate;
+    Object.assign(su, { busy: true, error: '', message: '', problem: '' });
+    onChange();
+    let failed = false;
+    try {
+      const result = await call(current, { action: 'subject-state' });
+      if (current !== state) return;
+      Object.assign(su, subjectStateOf(result), {
+        loaded: true,
+        failed: false,
+        review: null,
+        newName: '',
+        newClass: '',
+      });
+      su.rows = subjectRows(su.subjects);
+      su.message = text;
+    } catch (error) {
+      if (current !== state) return;
+      failed = true;
+      Object.assign(su, { loaded: false, failed: true, review: null });
+      su.error =
+        (text ? text + ' ' : '') +
+        (subjectErrorText(error.code) ||
+          '수업 학급을 불러오지 못했어요. 잠시 뒤 ‘다시 불러오기’를 눌러 주세요.');
+    } finally {
+      if (current === state) {
+        su.busy = false;
+        if (silent) onChange();
+        else
+          subjectFocus(
+            failed
+              ? 'subject-update-error'
+              : text
+                ? 'subject-update-message'
+                : 'subject-update-reload',
+            'subject-update-reload',
+          );
+      }
+    }
+  }
+  function subjectProblem(su, problem) {
+    su.error = problem.message;
+    su.problem = problem.field;
+    return subjectFocus(problem.field, 'subject-update-error');
+  }
+  function subjectUpdateTool(current, action, id) {
+    const su = current.subjectUpdate;
+    if (!subjectReady(current)) return;
+    if (action === 'subject-update-reload') return loadSubjects(current, { silent: false });
+    if (!su.loaded) return;
+    Object.assign(su, { error: '', message: '', problem: '' });
+    if (action === 'subject-update-cancel') return cancelSubjects(current);
+    // An open request (this one or another kind): nothing can be marked or sent.
+    if (su.open || subjectWaits(current)) return onChange();
+    if (action === 'subject-update-preview') {
+      const draft = subjectDraft(su);
+      if (draft.problem) return subjectProblem(su, draft.problem);
+      su.review = draft;
+      return subjectFocus('subject-update-review');
+    }
+    if (action === 'subject-update-submit') return su.review ? submitSubjects(current) : undefined;
+    if (action === 'subject-update-new') return newSubject(su);
+    // id: the row index, or "index:classId" for a class of that row.
+    const text = String(id ?? '');
+    const at = text.indexOf(':');
+    const index = Number(at < 0 ? text : text.slice(0, at));
+    const classId = at < 0 ? '' : text.slice(at + 1);
+    const row = Number.isInteger(index) && index >= 0 ? su.rows[index] : null;
+    if (!row) return;
+    if (action === 'subject-update-remove') {
+      if (!row.base.includes(classId)) return;
+      row.remove = row.remove.includes(classId)
+        ? row.remove.filter(item => item !== classId)
+        : [...row.remove, classId];
+      su.review = null;
+      return subjectFocus('subject-update-remove-' + index + '-' + classId);
+    }
+    const select = 'subject-update-add-' + index;
+    if (action === 'subject-update-add') {
+      if (!row.pick)
+        return subjectProblem(su, { field: select, message: '더할 학급을 골라 주세요.' });
+      if (!subjectChoices(su, row).some(room => room.id === row.pick)) {
+        row.pick = '';
+        return subjectProblem(su, {
+          field: select,
+          message: '고른 학급은 더할 수 없어요. 다시 골라 주세요.',
+        });
+      }
+      if (row.base.length - row.remove.length + row.add.length >= su.limits.classes)
+        return subjectProblem(su, { field: select, message: subjectErrors.SUBJECT_CLASS_LIMIT });
+      row.add = [...row.add, row.pick];
+      row.pick = '';
+      su.review = null;
+      return subjectFocus(select, 'subject-update-add-button-' + index);
+    }
+    if (action === 'subject-update-add-undo') {
+      if (!row.add.includes(classId)) return;
+      row.add = row.add.filter(item => item !== classId);
+      su.review = null;
+      // A new subject left without a class is not a subject any more.
+      if (row.fresh && !row.add.length) {
+        su.rows.splice(index, 1);
+        return subjectFocus('subject-update-new-name');
+      }
+      return subjectFocus(select, 'subject-update-add-button-' + index);
+    }
+  }
+  // 과목 더하기: a new subject with its first class.
+  function newSubject(su) {
+    const raw = String(su.newName ?? '');
+    const name = normalizeSubject(raw);
+    const field = 'subject-update-new-name';
+    if (!raw.trim()) return subjectProblem(su, { field, message: '과목 이름을 적어 주세요.' });
+    if (!name)
+      return subjectProblem(su, { field, message: '과목 이름은 20자까지 적을 수 있어요.' });
+    if (su.rows.some(row => subjectKey(row.subject) === subjectKey(name)))
+      return subjectProblem(su, {
+        field,
+        message: '이미 있는 과목이에요. 그 과목에서 ‘반 더하기’를 눌러 주세요.',
+      });
+    if (subjectCount(su) >= su.limits.subjects || su.rows.length >= SUBJECT_CHANGE_MAX)
+      return subjectProblem(su, { field, message: subjectErrors.SUBJECT_LIMIT });
+    if (!su.classes.some(room => room.id === su.newClass))
+      return subjectProblem(su, {
+        field: 'subject-update-new-class',
+        message: '이 과목의 학급을 골라 주세요.',
+      });
+    su.rows.push({
+      subject: name,
+      base: [],
+      add: [su.newClass],
+      remove: [],
+      pick: '',
+      fresh: true,
+    });
+    Object.assign(su, { newName: '', newClass: '', review: null });
+    return subjectFocus('subject-update-add-' + (su.rows.length - 1), field);
+  }
+  const unknownSubject = error =>
+    !error.status || error.status >= 500 || error.message === 'UNCONFIRMED';
+  async function submitSubjects(current) {
+    const su = current.subjectUpdate;
+    const draft = subjectDraft(su);
+    if (draft.problem) return subjectProblem(su, draft.problem);
+    su.busy = true;
+    onChange();
+    try {
+      const result = await call(current, {
+        action: 'submit',
+        kind: 'subject-update',
+        changes: draft.changes,
+        baseVersion: su.version,
+      });
+      if (current !== state) return;
+      if (result?.ok !== true) throw Error('UNCONFIRMED');
+    } catch (error) {
+      if (current !== state) return;
+      su.busy = false;
+      su.error = unknownSubject(error)
+        ? '신청 결과를 받지 못했어요. 다시 보내기 전에 ‘다시 불러오기’를 눌러 신청이 들어갔는지 확인해 주세요.'
+        : subjectErrorText(error.code) || '변경 신청을 보내지 못했어요. 잠시 뒤 다시 해 주세요.';
+      return subjectFocus('subject-update-error');
+    }
+    su.busy = false;
+    return afterSubjectChange(current, '변경 신청을 보냈어요. 관리자가 승인하면 바뀌어요.');
+  }
+  // 신청 취소: the existing cancel of a request.
+  async function cancelSubjects(current) {
+    const su = current.subjectUpdate;
+    const id = su.open?.id;
+    if (!id) return;
+    su.busy = true;
+    onChange();
+    try {
+      const result = await call(current, { action: 'cancel', id });
+      if (current !== state) return;
+      if (result?.ok !== true) throw Error('UNCONFIRMED');
+    } catch (error) {
+      if (current !== state) return;
+      su.busy = false;
+      su.error = unknownSubject(error)
+        ? '취소 결과를 받지 못했어요. ‘다시 불러오기’를 눌러 지금 상태를 확인해 주세요.'
+        : subjectErrorText(error.code) || '신청을 취소하지 못했어요. 잠시 뒤 다시 해 주세요.';
+      return subjectFocus('subject-update-error');
+    }
+    su.busy = false;
+    return afterSubjectChange(current, '변경 신청을 취소했어요.');
+  }
+  // After a request was sent or cancelled: the card and then the request list are read again.
+  async function afterSubjectChange(current, text) {
+    await loadSubjects(current, { silent: false, text });
+    if (current !== state || current.busy) return;
+    current.busy = true;
+    try {
+      await reload(current, 'subject');
+    } catch {
+      // The card already says what happened; 신청 새로고침 reads the list again.
+    } finally {
+      if (current === state) {
+        current.busy = false;
+        onChange();
+      }
+    }
+  }
+  // The new subject name (a Korean syllable stays whole: no redraw while typing).
+  function subjectNameInput(event) {
+    const target = event.target;
+    const su = state.subjectUpdate;
+    if (state.role !== 'teacher' || su.busy || !su.loaded) return true;
+    su.newName = target.value;
+    target.dataset.composing = String(event.isComposing === true);
+    if (event.type === 'compositionend' && target.dataset.renderDeferred === 'true') {
+      delete target.dataset.renderDeferred;
+      onChange();
+    }
+    return true;
+  }
+  // A class chosen in a row's 반 더하기 select or for the new subject.
+  function subjectChoice(target, field) {
+    const su = state.subjectUpdate;
+    if (state.role !== 'teacher' || state.busy || su.busy || !su.loaded) return;
+    const value = String(target.value ?? '');
+    if (field === 'subject-update-new-class')
+      su.newClass = su.classes.some(room => room.id === value) ? value : '';
+    else {
+      const row = su.rows[Number(target.dataset?.index)];
+      if (!row) return;
+      row.pick = subjectChoices(su, row).some(room => room.id === value) ? value : '';
+    }
+    // The select shows the choice itself; an earlier problem goes away with a redraw.
+    if (su.error) {
+      Object.assign(su, { error: '', problem: '' });
+      onChange();
+    }
+  }
+
   // 내 학교 정보 for an approved student or teacher (never an administrator).
   // An account whose users document marks this school year as confirmed: no request now, only the
   // line that loads and opens the card when asked.
@@ -2897,6 +3332,7 @@ export function createClassRequestsController({
       return true;
     }
     if (manageTexts.includes(field)) return manageInput(event, field, id);
+    if (field === 'subject-update-name') return subjectNameInput(event);
     if (!textFields.includes(field) && !editFields.includes(field)) return false;
     if (state.busy || state.info.busy) return true;
     const composing = String(event.isComposing === true);
@@ -3065,6 +3501,27 @@ export function createClassRequestsController({
       manageChoice(target, field, id);
       return true;
     }
+    // 4단계: the teacher's 반 더하기 selects, and the administrator's check of changed duties.
+    if (field === 'subject-update-pick' || field === 'subject-update-new-class') {
+      subjectChoice(target, field);
+      return true;
+    }
+    if (field === 'duty-confirm') {
+      const preview = state.preview;
+      if (
+        state.role === 'admin' &&
+        !state.busy &&
+        preview?.request?.id === id &&
+        dutyCheck(preview)
+      ) {
+        preview.dutyConfirmed = target.checked === true;
+        if (state.error === errors.DUTY_CHANGED) {
+          state.error = '';
+          onChange();
+        }
+      }
+      return true;
+    }
     if (![...classFields, ...profileFields, ...adminFields].includes(field)) return false;
     if (state.busy || state.info.busy) return true;
     // The class picker's 학년 filter and the first-login 학년 share a field name: a control inside
@@ -3193,6 +3650,18 @@ export function focusRequestResult(action, id) {
     selectors.map(selector => panel.querySelector(selector)).find(item => item && !item.disabled);
   const byId = value =>
     panel.querySelector('#' + (globalThis.CSS?.escape ? CSS.escape(value) : value));
+  // 4단계: the teacher's 내 수업 학급 card names the elements to try, in order ("a|b").
+  if (action === 'subject-update-focus') {
+    const next = String(id ?? '')
+      .split('|')
+      .filter(Boolean)
+      .map(byId)
+      .find(item => item && !item.disabled);
+    if (!next) return;
+    next.focus({ preventScroll: true });
+    next.scrollIntoView({ block: 'center', behavior: 'instant' });
+    return;
+  }
   const firstControl = box =>
     box?.matches?.('input,select,textarea,button')
       ? box
@@ -3242,6 +3711,8 @@ export function focusRequestResult(action, id) {
     'roster-recheck': () => panel.querySelector('#first-login-grade'),
     'bulk-cancel': () =>
       enabled('#class-request-bulk-start', '#class-request-select-all', '#class-request-summary'),
+    // 4단계: the check of duties changed after a subject-update.
+    'duty-confirm': () => byId('request-duty-confirm-' + id),
     // 3B: the steps the server would do again; back to the button that opened them.
     retry: () => byId('request-retry-box-' + id),
     'retry-cancel': () => byId('request-retry-' + id),

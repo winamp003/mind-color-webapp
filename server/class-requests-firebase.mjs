@@ -27,10 +27,16 @@ import {
   ownerKey,
   rosterEntry,
   rosterProfile,
+  selectableClass,
 } from './class-requests-core.mjs';
 import { hasRoster, rosterStamp } from './roster-match.mjs';
 import { localEmulatorTest, readByStatus, readClasses, readMap } from './staff-firebase.mjs';
-import { MAX_SUBJECTS, MAX_SUBJECT_CLASSES, subjectKey } from '../src/school-roster.js';
+import {
+  MAX_SUBJECTS,
+  MAX_SUBJECT_CLASSES,
+  applySubjectChanges,
+  subjectKey,
+} from '../src/school-roster.js';
 
 // The roster of one school year and grade (schoolRosterSets, schoolRosterEntries: server-only,
 // written by the roster upload). A warm function instance keeps a grade's entries for a few minutes
@@ -151,6 +157,9 @@ export function firebaseClassRequestDependencies({
   const environment = env ?? process.env;
   const accountManagementEnabled = () =>
     localEmulatorTest(environment) || environment.ACCOUNT_MANAGEMENT_ENABLED === 'true';
+  // 4단계: a teacher's subject-update needs teacher duties on, as the staff servers do.
+  const staffDutiesEnabled = () =>
+    localEmulatorTest(environment) || environment.STAFF_DUTIES_ENABLED === 'true';
   const requests = () => classes.services().db.collection('classRequests');
   const locks = () => classes.services().db.collection('classRequestLocks');
   const reapplyRef = uid => classes.services().db.collection('reapplyAccounts').doc(uid);
@@ -1134,6 +1143,96 @@ export function firebaseClassRequestDependencies({
       });
     });
   }
+  // 4단계: an approved subject-update. The differences are applied to the duties read in this very
+  // transaction, which must still be the version the administrator reviewed; the duties, a history
+  // entry with counts only (staffChanges/{operationId}), the decision and the release of the
+  // account's request lock are written together or not at all. The global lock is read, never
+  // waited for, and every class to add must still be one a teacher may be given.
+  async function applySubjectUpdate({
+    row,
+    identity,
+    operationId,
+    changes,
+    version,
+    classIds,
+    reason,
+    ms = Date.now(),
+  }) {
+    const store = db(),
+      ref = requests().doc(row.id),
+      lock = locks().doc(row.ownerKey),
+      duty = store.collection('staffAssignments').doc(row.uid),
+      log = store.collection('staffChanges').doc(operationId);
+    return store.runTransaction(async tx => {
+      await verifyAccountAccess(store, identity, tx);
+      const [request, held, stored, busy, ...rooms] = await tx.getAll(
+        ref,
+        lock,
+        duty,
+        accountManagementLock(store),
+        ...classIds.map(id => store.collection('classes').doc(id)),
+      );
+      const current = request.data();
+      if (
+        !current ||
+        current.kind !== 'subject-update' ||
+        current.status !== 'pending' ||
+        current.uid !== row.uid ||
+        current.ownerKey !== row.ownerKey ||
+        held.data()?.id !== row.id
+      )
+        classFail(409, 'REQUEST_CLOSED');
+      if (busy.exists) classFail(409, 'ACCOUNT_CHANGE_BUSY');
+      const data = stored.data() || {};
+      const now = Number.isSafeInteger(data.version) ? data.version : 0;
+      if (now !== version) classFail(409, 'STALE_REQUEST');
+      // Read as the class list reads them (publicRoom): a year that is not a number is no year.
+      const usable = room => {
+        const data = room.data() || {};
+        return selectableClass(
+          { status: data.status || 'active', year: Number.isInteger(data.year) ? data.year : null },
+          ms,
+        );
+      };
+      if (rooms.some(room => !room.exists || !usable(room))) classFail(409, 'CLASS_NOT_FOUND');
+      const result = applySubjectChanges(data.subjects, changes);
+      if (result.code) classFail(409, result.code);
+      const added = result.added.filter(item => !item.already),
+        removed = result.removed.filter(item => !item.already);
+      // The classes checked above are exactly the classes this approval adds.
+      if (classHash([...new Set(added.map(item => item.classId))].sort()) !== classHash(classIds))
+        classFail(409, 'STALE_REQUEST');
+      const at = Date.now();
+      tx.set(duty, {
+        uid: row.uid,
+        subjects: result.subjects,
+        subjectClassIds: [...new Set(result.subjects.flatMap(item => item.classIds))].sort(),
+        counselor: data.counselor === true,
+        tempAdmin: data.tempAdmin || null,
+        version: now + 1,
+        updatedAt: at,
+        updatedBy: identity.uid,
+      });
+      const counts = { added: added.length, removed: removed.length };
+      tx.create(log, {
+        id: operationId,
+        type: 'duty',
+        actorUid: identity.uid,
+        targetUid: row.uid,
+        summary: { kind: 'subjects', source: 'request', ...counts },
+        at,
+      });
+      tx.update(ref, {
+        status: 'approved',
+        reason,
+        actorUid: identity.uid,
+        operationId,
+        decidedAt: at,
+      });
+      tx.delete(lock);
+      return counts;
+    });
+  }
   // An account management operation, read from the class request server's own Firestore access
   // (so it can be read even while account management is off).
   async function accountOperation(id) {
@@ -1379,6 +1478,9 @@ export function firebaseClassRequestDependencies({
     countRosterCheck,
     claimNumber,
     releaseClaim,
+    // 4단계
+    staffDutiesEnabled,
+    applySubjectUpdate,
     // 3C
     accounts,
     accountManagementEnabled,

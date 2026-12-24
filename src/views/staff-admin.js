@@ -206,6 +206,11 @@ function editorPanel(state, teacher) {
         `${esc(editor.error)}</p>`
       : '') +
     (editor.preview ? previewSummary(editor.preview, classes) : '') +
+    // 가입·승인 개편 v2 4단계: the teacher asked to change their 수업 학급 and waits for approval.
+    (editor.preview?.openSubjectRequest === true
+      ? '<p class="access-note request-warning" id="staff-open-subject-request">' +
+        '이 교사의 교과 학급 변경 신청이 열려 있어요. 저장하면 그 신청은 승인할 때 다시 확인해야 해요.</p>'
+      : '') +
     '<div class="class-editor-actions">' +
     (editor.preview
       ? button('apply', '바꾸기 확정', {
@@ -546,6 +551,14 @@ function historyText(row) {
   if (row.type === 'duty') {
     const after = summary.after || {};
     const label = dutyLabels[summary.kind] || '업무';
+    // 가입·승인 개편 v2 4단계: an approved 교과 학급 변경 says only how many classes changed.
+    if (summary.kind === 'subjects' && summary.source === 'request') {
+      const counts = [
+        Number(summary.added) > 0 ? '더함 ' + Number(summary.added) + '개' : '',
+        Number(summary.removed) > 0 ? '뺌 ' + Number(summary.removed) + '개' : '',
+      ].filter(Boolean);
+      return ['교과 학급 변경 승인', ...counts].join(' · ');
+    }
     if (summary.source === 'approval')
       return '교과 ' + (summary.subject || '') + ' · 승인과 함께 등록';
     if (summary.kind === 'clear') return '교사 업무 모두 해제 · 승인 취소';

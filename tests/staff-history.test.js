@@ -323,3 +323,39 @@ test('관리 이력 page: 승인 취소, 다시 승인 and the cleared duties sa
   });
   assert.match(duty, /교사 업무 모두 해제 · 승인 취소/);
 });
+
+test('관리 이력 page: an approved 교과 학급 변경 says how many classes changed, in counts only (4단계)', () => {
+  const duty = (id, added, removed, at) => ({
+    id,
+    type: 'duty',
+    actorUid: 'admin-1',
+    targetUid: 'teacher-a',
+    at,
+    summary: { kind: 'subjects', source: 'request', added, removed },
+  });
+  const rows = presentHistory(
+    buildHistory('all', {
+      changes: [
+        duty('subjects-1', 2, 1, start),
+        duty('subjects-2', 1, 0, start + 1000),
+        duty('subjects-3', 0, 3, start + 2000),
+        duty('subjects-4', 0, 0, start + 3000),
+      ],
+    }),
+    uid => ({ 'admin-1': '가상 관리자', 'teacher-a': '가상 선생님' })[uid] || '',
+    new Map(),
+  );
+  // The server keeps the counts of the summary for the page.
+  const kept = rows.find(row => row.id === 'subjects-1');
+  assert.equal(kept.summary.source, 'request');
+  assert.equal(kept.summary.added, 2);
+  assert.equal(kept.summary.removed, 1);
+  const html = renderStaffHistory({
+    history: { busy: false, loaded: true, type: 'all', error: '', rows },
+  });
+  assert.match(html, /교과 학급 변경 승인 · 더함 2개 · 뺌 1개/);
+  assert.match(html, /교과 학급 변경 승인 · 더함 1개</);
+  assert.match(html, /교과 학급 변경 승인 · 뺌 3개</);
+  assert.match(html, /교과 학급 변경 승인</);
+  assert.doesNotMatch(html, /더함 0개|뺌 0개/);
+});

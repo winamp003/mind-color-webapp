@@ -1,4 +1,59 @@
 {
+  "signupV2Stage4_20261224": {
+    "date": "2026-12-24",
+    "status": "completed-local",
+    "doc": "docs/SIGNUP_V2_STAGE4_20261224.md",
+    "request": "사용자 \"왜 멈춘거야?\", \"이어서 진행하자\"",
+    "summary": "승인된 교사의 수업 학급 더하기·빼기 신청(subject-update): 차이만 보내고, 관리자 미리보기(다른 과목에 남는 반·교과 조회가 끝나는 반·이미 반영됨) → 검토 해시 → 한 트랜잭션 승인(staffAssignments subjects·subjectClassIds·버전, staffChanges 건수만, 신청 결정, 잠금 해제). 신청 뒤 관리자 변경은 dutyConfirmed 없이는 DUTY_CHANGED, 덮어쓰지 않음. 교사 카드 '내 수업 학급', 관리자 카드, 업무 메뉴의 열린 신청 안내, 관리 이력 문구, DEV 체험.",
+    "files": [
+      "src/school-roster.js",
+      "server/class-requests-core.mjs",
+      "server/class-requests-firebase.mjs",
+      "server/staff-core.mjs",
+      "server/staff-firebase.mjs",
+      "src/class-requests.js",
+      "src/views/class-requests.js",
+      "src/views/staff-admin.js",
+      "src/app/controllers.js",
+      "src/app/render.js",
+      "src/demo-staff.js",
+      "src/theme.css",
+      "tests/subject-update.test.js",
+      "tests/subject-update-client.test.js",
+      "tests/staff-history.test.js",
+      "tests/firebase-e2e/subject-update.spec.js",
+      "docs/SIGNUP_V2_STAGE4_20261224.md",
+      "docs/GUIDE_ADMIN.md",
+      "docs/GUIDE_TEACHER.md",
+      "AGENTS.md",
+      "docs/HUMAN_REVIEW_20261219.md"
+    ],
+    "rules": "변경 없음, 새 모음 없음",
+    "tests": {
+      "unit": "1350/1350",
+      "format": "passed",
+      "e2e": "59/59",
+      "rules": "65/65",
+      "emulator": "271/272 (roster-admin 키보드 테스트 1개 실패, 단독 재실행 6/6·6/6 통과, 이번 변경과 무관해 보이나 원인 미확정)",
+      "subjectUpdateSpec": "5/5 (전체 실행 포함, 1440px 추가 뒤 단독 재실행 5/5)",
+      "dom": "19 identical",
+      "production": "1/1",
+      "build": "passed"
+    },
+    "notRun": [
+      "운영·실제 계정",
+      "교사 업무 스위치 꺼짐은 단위 테스트만",
+      "관리자 카드 1440px 브라우저 확인"
+    ],
+    "humanReview": "2026-12-24 재검토: 대화 3개 평가(문제 0, 개선 후보 2), 나머지(대화 26·학습지 3)는 검토자가 대화로 '모두 괜찮음' — HUMAN_REVIEW 14절",
+    "backups": [
+      "mind-color-signup-v2-stage4-before-20261224-082016-994-KST-d062d3",
+      "mind-color-signup-v2-stage4-in-progress-20261224-160801-679-KST-98ac0e",
+      "mind-color-signup-v2-stage4-in-progress-20261224-162350-745-KST-11b658",
+      "mind-color-signup-v2-stage4-failed-20261224-164127-908-KST-f69a30"
+    ],
+    "next": "사용자 승인 뒤 커밋·푸시(운영 배포), 배포 점검과 기록 커밋"
+  },
   "signupV2Stage3CDeploy_20261224": {
     "date": "2026-12-24",
     "status": "deployed",

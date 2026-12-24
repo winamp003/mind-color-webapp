@@ -389,3 +389,105 @@ export function windowMonths(scope, ms = Date.now()) {
 // Appended for the request server (가입·승인 개편 v2, 1단계): the same subject name test the
 // teacher profile uses (case and spaces ignored), so an approval matches its subjects by name.
 export { subjectKey };
+
+// 가입·승인 개편 v2, 4단계: an approved teacher asks to add or remove teaching classes
+// (classRequests kind 'subject-update'). Shared by the request server and the teacher's screen.
+// Per subject (matched by subjectKey) the classes to add and the classes to remove; a subject that
+// is not recorded yet is added with its classes. At most SUBJECT_CHANGE_MAX subjects per request.
+export const SUBJECT_CHANGE_MAX = MAX_SUBJECTS + 5;
+const classIdOk = value =>
+  typeof value === 'string' &&
+  value.length > 0 &&
+  value.length <= 128 &&
+  !/[\/\\\u0000-\u001f\u007f]/.test(value) &&
+  !['.', '..'].includes(value);
+// The change list as sent, checked and put in one order, or null: every subject named once, each
+// with up to MAX_SUBJECT_CLASSES classes to add and to remove, at least one of them, no class twice.
+export function subjectChanges(input) {
+  if (!Array.isArray(input) || !input.length || input.length > SUBJECT_CHANGE_MAX) return null;
+  const out = [];
+  for (const item of input) {
+    if (!plain(item, ['subject', 'add', 'remove'])) return null;
+    const { add, remove } = item;
+    if (!Array.isArray(add) || !Array.isArray(remove)) return null;
+    const subject = normalizeSubject(item.subject);
+    if (
+      !subject ||
+      add.length > MAX_SUBJECT_CLASSES ||
+      remove.length > MAX_SUBJECT_CLASSES ||
+      (!add.length && !remove.length) ||
+      [...add, ...remove].some(id => !classIdOk(id)) ||
+      new Set([...add, ...remove]).size !== add.length + remove.length
+    )
+      return null;
+    out.push({ subject, add: [...add].sort(), remove: [...remove].sort() });
+  }
+  if (new Set(out.map(item => subjectKey(item.subject))).size !== out.length) return null;
+  return out.sort((a, b) => a.subject.localeCompare(b.subject, 'ko'));
+}
+// Stored subject duties (staffAssignments.subjects: [{subject, classIds}]) in one order, without
+// empty subjects or repeated classes.
+export function dutySubjectList(subjects) {
+  return (Array.isArray(subjects) ? subjects : [])
+    .map(item => ({
+      subject: typeof item?.subject === 'string' ? item.subject : '',
+      classIds: Array.isArray(item?.classIds)
+        ? [...new Set(item.classIds.filter(id => typeof id === 'string' && id))].sort()
+        : [],
+    }))
+    .filter(item => item.subject && item.classIds.length)
+    .sort((a, b) => a.subject.localeCompare(b.subject, 'ko'));
+}
+// The duties after a change list, never a replacement of the whole list:
+//   subjects  the new subject duties (a subject left without classes is gone)
+//   added     [{subject, classId, already}]  already: the class was in that subject before
+//   removed   [{subject, classId, already, keeps}]  already: it was not; keeps: another subject
+//             still teaches that class, so subject access to it stays
+//   lost      class ids no subject teaches any more (their subject access ends)
+//   gained    class ids no subject taught before
+//   code      '' or SUBJECT_LIMIT, SUBJECT_CLASS_LIMIT, NO_CHANGE
+export function applySubjectChanges(current, changes) {
+  const before = dutySubjectList(current);
+  const list = before.map(item => ({ subject: item.subject, classIds: [...item.classIds] }));
+  const added = [],
+    removed = [];
+  for (const change of changes) {
+    let entry = list.find(item => subjectKey(item.subject) === subjectKey(change.subject));
+    if (!entry) {
+      entry = { subject: change.subject, classIds: [] };
+      list.push(entry);
+    }
+    for (const classId of change.add) {
+      const already = entry.classIds.includes(classId);
+      if (!already) entry.classIds.push(classId);
+      added.push({ subject: entry.subject, classId, already });
+    }
+    for (const classId of change.remove) {
+      const already = !entry.classIds.includes(classId);
+      if (!already) entry.classIds = entry.classIds.filter(id => id !== classId);
+      removed.push({ subject: entry.subject, classId, already });
+    }
+  }
+  const subjects = dutySubjectList(list);
+  const beforeIds = new Set(before.flatMap(item => item.classIds)),
+    afterIds = new Set(subjects.flatMap(item => item.classIds));
+  for (const item of removed) item.keeps = afterIds.has(item.classId);
+  const same =
+    JSON.stringify(before.map(item => [subjectKey(item.subject), item.classIds])) ===
+    JSON.stringify(subjects.map(item => [subjectKey(item.subject), item.classIds]));
+  return {
+    subjects,
+    added,
+    removed,
+    lost: [...beforeIds].filter(id => !afterIds.has(id)).sort(),
+    gained: [...afterIds].filter(id => !beforeIds.has(id)).sort(),
+    code:
+      subjects.length > MAX_SUBJECTS
+        ? 'SUBJECT_LIMIT'
+        : subjects.some(item => item.classIds.length > MAX_SUBJECT_CLASSES)
+          ? 'SUBJECT_CLASS_LIMIT'
+          : same
+            ? 'NO_CHANGE'
+            : '',
+  };
+}

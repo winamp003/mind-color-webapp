@@ -18,7 +18,9 @@ import { createExcellenceDemo } from './demo-excellence.js';
 import { createHomeroomDemo } from './demo-homeroom.js';
 import { EMOTIONS } from './data.js';
 import {
+  applySubjectChanges,
   classFits,
+  dutySubjectList,
   findClass,
   kstDateKey,
   monthRange,
@@ -29,6 +31,7 @@ import {
   requestProfile,
   schoolYearOf,
   studentNumberLabel,
+  subjectChanges,
   suggestPlacement,
   tempAdminActive,
   TEMP_ADMIN_SEES_ALL_STUDENTS,
@@ -198,6 +201,19 @@ function seed(now = Date.now()) {
         { grade: 2, section: 3, number: 2, name: '가상 학생 나래' },
         now,
       ),
+    },
+    // 가입·승인 개편 v2 4단계: 가상 교과 선생님 asks to teach 신재생에너지 in 가상 2학년 3반 too.
+    {
+      id: '88888888-8888-4888-8888-000000000004',
+      kind: 'subject-update',
+      uid: 'demo-teacher-3',
+      email: 'subject@example.test',
+      currentRole: 'teacher',
+      changes: [{ subject: '신재생에너지', add: [classes[1].id], remove: [] }],
+      baseVersion: 0,
+      labels: { [classes[0].id]: classes[0].name, [classes[1].id]: classes[1].name },
+      before: [{ subject: '신재생에너지', classIds: [classes[0].id] }],
+      createdAt: now - day / 3,
     },
     // 가입·승인 개편 v2 3A: enough waiting students for two pages and a bulk approval of many,
     // in the three demo class slots, with roster findings (most exact, some to check).
@@ -659,9 +675,23 @@ export function createStaffDemo({ role, onChange = () => {}, notify = () => {}, 
             ? { mode: target.homeroom.length ? 'move' : 'assign', classId: change.classId }
             : { mode: 'remove', classId: target.homeroom[0] },
         };
-      if (body.action === 'duty-preview') return { review: review(), before, after };
+      // 4단계: an open 교과 학급 변경 of the teacher (never for 담임) is checked again on approval.
+      const openSubject =
+        change.kind !== 'homeroom' &&
+        data.requests.some(
+          row =>
+            row.uid === target.uid && row.kind === 'subject-update' && row.status === 'pending',
+        );
+      if (body.action === 'duty-preview')
+        return {
+          review: review(),
+          before,
+          after,
+          ...(openSubject ? { openSubjectRequest: true } : {}),
+        };
       if (after.membership) target.homeroom = change.classId ? [change.classId] : [];
       else Object.assign(target, after);
+      target.version = (target.version || 0) + 1;
       log({
         type: 'duty',
         actorUid: 'demo-admin',
@@ -757,11 +787,19 @@ export function createStaffDemo({ role, onChange = () => {}, notify = () => {}, 
       return reply({ code: 'INVALID_REQUEST' }, 400);
     const year = schoolYearOf(now());
     const roleOf = row =>
-      row.kind === 'profile-update' ? row.currentRole : row.kind.split('-')[0];
+      ['profile-update', 'subject-update'].includes(row.kind)
+        ? row.currentRole
+        : row.kind.split('-')[0];
     const shown = row => {
       const profile = row.profile;
       if (!profile)
-        return { role: roleOf(row), grade: null, section: null, number: null, name: '' };
+        return {
+          role: roleOf(row),
+          grade: null,
+          section: null,
+          number: null,
+          name: row.kind === 'subject-update' ? teacher(row.uid)?.name || '' : '',
+        };
       return roleOf(row) === 'student'
         ? {
             role: 'student',
@@ -825,6 +863,7 @@ export function createStaffDemo({ role, onChange = () => {}, notify = () => {}, 
       teacher: ['teacher-role'],
       class: ['student-assign', 'student-move', 'teacher-assign', 'teacher-move'],
       profile: ['profile-update'],
+      subject: ['subject-update'],
       account: ['account'],
     };
     const fold = value =>
@@ -1049,7 +1088,7 @@ export function createStaffDemo({ role, onChange = () => {}, notify = () => {}, 
         assigned: [],
         requests: data.requests.map(row => ({
           ...view(row),
-          ...(row.status === 'pending'
+          ...(row.status === 'pending' && row.profile
             ? {
                 suggestion: suggestPlacement(row.kind, row.profile, data.classes, now()),
                 paperConsent: data.consents[row.uid]
@@ -1085,6 +1124,14 @@ export function createStaffDemo({ role, onChange = () => {}, notify = () => {}, 
         }),
       };
     if (!row || row.status !== 'pending') return reply({ code: 'REQUEST_CLOSED' }, 409);
+    // 4단계: dutyConfirmed goes only with the approval of a 교과 학급 변경.
+    if (
+      body.dutyConfirmed !== undefined &&
+      (body.action !== 'approve' || row.kind !== 'subject-update' || body.dutyConfirmed !== true)
+    )
+      return reply({ code: 'INVALID_REQUEST' }, 400);
+    if (row.kind === 'subject-update' && ['preview', 'approve'].includes(body.action))
+      return subjectApproval(row, body, view);
     if (body.action === 'reject') {
       Object.assign(row, {
         status: 'rejected',
@@ -1153,6 +1200,158 @@ export function createStaffDemo({ role, onChange = () => {}, notify = () => {}, 
       };
     }
     return reply({ code: 'INVALID_REQUEST' }, 400);
+  }
+  // 가입·승인 개편 v2 4단계, in short (server/class-requests-core.mjs): the classes a teacher may
+  // add, and the differences of a 교과 학급 변경 against the duties now.
+  const selectable = item =>
+    (!item.status || item.status === 'active') &&
+    (item.year === undefined || item.year === null || item.year === schoolYearOf(now()));
+  const roomName = id => room(id)?.name || '';
+  function subjectPlan(row, target) {
+    const changes = subjectChanges(row.changes);
+    if (!changes) return { code: 'INVALID_REQUEST', status: 400 };
+    const result = applySubjectChanges(target.subjects, changes);
+    if (result.code) return { code: result.code, status: 409 };
+    if (result.gained.some(id => !room(id) || !selectable(room(id))))
+      return { code: 'CLASS_NOT_FOUND', status: 409 };
+    const named = list =>
+      list.map(item => ({
+        subject: item.subject,
+        classes: item.classIds.map(id => ({ id, name: roomName(id) })),
+      }));
+    return {
+      result,
+      plan: {
+        kind: 'subject-update',
+        before: named(dutySubjectList(target.subjects)),
+        after: named(result.subjects),
+        added: result.added.map(({ subject, classId, already }) => ({
+          subject,
+          id: classId,
+          name: roomName(classId),
+          already,
+        })),
+        removed: result.removed.map(({ subject, classId, already, keeps }) => ({
+          subject,
+          id: classId,
+          name: roomName(classId),
+          already,
+          keeps,
+        })),
+        lostAccess: result.lost.map(id => ({ id, name: roomName(id) })),
+        changedSince: (target.version || 0) !== row.baseVersion,
+        version: target.version || 0,
+      },
+    };
+  }
+  function subjectApproval(row, body, view) {
+    const target = teacher(row.uid);
+    if (!target) return reply({ code: 'TARGET_CHANGED' }, 409);
+    const answer = subjectPlan(row, target);
+    if (answer.code) return reply({ code: answer.code }, answer.status);
+    const { plan, result } = answer;
+    if (body.action === 'preview') return { request: view(row), review: review(), plan };
+    if (plan.changedSince && body.dutyConfirmed !== true)
+      return reply({ code: 'DUTY_CHANGED' }, 409);
+    target.subjects = result.subjects;
+    target.version = (target.version || 0) + 1;
+    Object.assign(row, {
+      status: 'approved',
+      reason: body.reason,
+      decidedAt: now(),
+      actorUid: 'demo-admin',
+    });
+    const applied = {
+      added: result.added.filter(item => !item.already).length,
+      removed: result.removed.filter(item => !item.already).length,
+    };
+    log({
+      type: 'duty',
+      actorUid: 'demo-admin',
+      targetUid: row.uid,
+      summary: { kind: 'subjects', source: 'request', ...applied },
+    });
+    return { ok: true, applied };
+  }
+  // The class-requests server for the demo teacher (가상 선생님 (나)), in memory: the teacher's
+  // requests, 내 수업 학급 and its 교과 학급 변경. Homeroom requests are not part of the demo.
+  async function teacherRequests(body) {
+    const me = teacher('demo-teacher');
+    const mine = () => data.requests.filter(row => row.uid === me.uid);
+    const view = ({ approvalJob: _job, email: _email, ...row }) => ({ ...row, actorUid: '' });
+    const open = () =>
+      mine().find(row => ['pending', 'processing', 'needs-verification'].includes(row.status));
+    const keys = Object.keys(body).sort().join(',');
+    if (body.action === 'mine')
+      return {
+        role: 'teacher',
+        classes: [],
+        assigned: me.homeroom.map(id => publicRoom(room(id))),
+        requests: mine().map(view),
+      };
+    if (body.action === 'subject-state') {
+      if (keys !== 'action') return reply({ code: 'INVALID_REQUEST' }, 400);
+      const subjects = dutySubjectList(me.subjects);
+      const row = open();
+      return {
+        version: me.version || 0,
+        subjects,
+        classes: data.classes.filter(selectable).map(publicRoom),
+        labels: Object.fromEntries(
+          subjects.flatMap(item => item.classIds).map(id => [id, roomName(id)]),
+        ),
+        open: row?.kind === 'subject-update' ? view(row) : null,
+        limits: { subjects: 5, classes: 30 },
+      };
+    }
+    if (body.action === 'submit' && body.kind === 'subject-update') {
+      const changes = subjectChanges(body.changes);
+      if (
+        keys !== 'action,baseVersion,changes,kind' ||
+        !changes ||
+        !Number.isSafeInteger(body.baseVersion) ||
+        body.baseVersion < 0
+      )
+        return reply({ code: 'INVALID_REQUEST' }, 400);
+      if (open()) return reply({ code: 'REQUEST_PENDING' }, 409);
+      if (body.baseVersion !== (me.version || 0)) return reply({ code: 'STALE_REQUEST' }, 409);
+      const result = applySubjectChanges(me.subjects, changes);
+      if ([...result.added, ...result.removed].some(item => item.already))
+        return reply({ code: 'STALE_REQUEST' }, 409);
+      if (result.code) return reply({ code: result.code }, 409);
+      if (result.gained.some(id => !room(id) || !selectable(room(id))))
+        return reply({ code: 'CLASS_NOT_FOUND' }, 409);
+      const ids = new Set([
+        ...changes.flatMap(item => [...item.add, ...item.remove]),
+        ...me.subjects.flatMap(item => item.classIds),
+      ]);
+      data.requests.push({
+        id: uuid(),
+        kind: 'subject-update',
+        uid: me.uid,
+        email: me.email,
+        status: 'pending',
+        currentRole: 'teacher',
+        currentClasses: me.homeroom.map(id => publicRoom(room(id))),
+        fromClass: null,
+        toClass: null,
+        changes,
+        baseVersion: body.baseVersion,
+        labels: Object.fromEntries([...ids].map(id => [id, roomName(id)])),
+        before: dutySubjectList(me.subjects),
+        createdAt: now(),
+        decidedAt: null,
+        reason: '',
+      });
+      return { ok: true };
+    }
+    if (body.action === 'cancel') {
+      const row = mine().find(item => item.id === body.id);
+      if (!row || row.status !== 'pending') return reply({ code: 'REQUEST_CLOSED' }, 409);
+      Object.assign(row, { status: 'cancelled', decidedAt: now() });
+      return { ok: true };
+    }
+    return reply({ code: 'NOT_ALLOWED' }, 403);
   }
   // 가입·승인 개편 v2 3B, in short (server/class-requests-core.mjs): every approval keeps a job
   // with its steps; a bulk approval keeps a run; 결과 확인하기 and 남은 처리 다시 하기 read them.
@@ -1683,7 +1882,7 @@ export function createStaffDemo({ role, onChange = () => {}, notify = () => {}, 
   let skipped = 0;
   const classRequests = createClassRequestsController({
     getToken: async () => 'demo',
-    send: fake(requests, 8192),
+    send: fake(body => (role === 'teacher' ? teacherRequests(body) : requests(body)), 8192),
     now,
     clock: () => Date.now() + skipped,
     wait: async ms => {
@@ -1698,8 +1897,11 @@ export function createStaffDemo({ role, onChange = () => {}, notify = () => {}, 
     onDenied: changed,
     // 3C: account management is on in the demo, so 승인 취소 can be tried.
     canManageAccounts: () => true,
+    // 4단계: the staff menus are on in the demo, so 내 수업 학급 can be tried.
+    canUseSubjects: () => true,
   });
-  if (role === 'admin') classRequests.reset('admin');
+  const requestRole = role === 'admin' || role === 'teacher' ? role : null;
+  if (requestRole) classRequests.reset(requestRole);
   // 우수작 선정 (추가 기능 3) for the demo teacher's temporary administrator duty.
   const excellence = createExcellenceDemo({
     onChange: changed,
@@ -1721,7 +1923,11 @@ export function createStaffDemo({ role, onChange = () => {}, notify = () => {}, 
       if (role === 'teacher') {
         staffAccess.ensure(page);
         if (page === excellence.page) return excellence.render(staffAccess.state);
-        return DUTY_PAGES.includes(page) ? renderDutyPage(page, staffAccess.state) : fallback();
+        if (DUTY_PAGES.includes(page)) return renderDutyPage(page, staffAccess.state);
+        // 4단계: the request panel with 내 수업 학급 under the overview, opened by its button.
+        return page === 'overview'
+          ? fallback() + renderClassRequests(classRequests.state)
+          : fallback();
       }
       if (role !== 'admin') return fallback();
       if (['staff', 'consents', 'history'].includes(page)) {
@@ -1753,7 +1959,7 @@ export function createStaffDemo({ role, onChange = () => {}, notify = () => {}, 
     // Returns true when the event belonged to these screens.
     async click(target) {
       const request = target.closest('#class-requests [data-request-action]');
-      if (request && role === 'admin') {
+      if (request && requestRole) {
         const { requestAction, id, kind } = request.dataset;
         await classRequests.act(requestAction, id, kind);
         return true;
@@ -1772,7 +1978,8 @@ export function createStaffDemo({ role, onChange = () => {}, notify = () => {}, 
       return false;
     },
     input(event) {
-      if (role === 'teacher') return staffAccess.input(event) || excellence.input(event);
+      if (role === 'teacher')
+        return classRequests.input(event) || staffAccess.input(event) || excellence.input(event);
       if (role !== 'admin') return false;
       return classRequests.input(event) || staffAdmin.input(event);
     },
@@ -1785,10 +1992,29 @@ export function createStaffDemo({ role, onChange = () => {}, notify = () => {}, 
       }
       return role === 'teacher' && staffAccess.submit(event);
     },
-    holdRender: focused => role === 'teacher' && staffAccess.holdRender(focused),
+    holdRender: focused => {
+      if (role !== 'teacher') return false;
+      // 4단계: a new subject name keeps its Korean syllable; compositionend redraws.
+      if (
+        focused?.matches?.(
+          '#class-requests [data-request-field="subject-update-name"][data-composing="true"]',
+        ) &&
+        classRequests.state.subjectUpdate.loaded &&
+        !classRequests.state.subjectUpdate.busy
+      ) {
+        focused.dataset.renderDeferred = 'true';
+        return true;
+      }
+      return staffAccess.holdRender(focused);
+    },
     change(event) {
       if (role === 'admin') return classRequests.change(event) || staffAdmin.change(event.target);
-      if (role === 'teacher') return staffAccess.change(event.target) || excellence.change(event);
+      if (role === 'teacher')
+        return (
+          classRequests.change(event) ||
+          staffAccess.change(event.target) ||
+          excellence.change(event)
+        );
       return false;
     },
     reset() {
@@ -1797,7 +2023,7 @@ export function createStaffDemo({ role, onChange = () => {}, notify = () => {}, 
       excellence.reset();
       staffAccess.reset();
       staffAdmin.reset();
-      classRequests.reset(role === 'admin' ? 'admin' : null);
+      classRequests.reset(requestRole);
     },
   };
 }
