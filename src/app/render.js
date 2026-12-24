@@ -4,6 +4,7 @@ import { renderAutomaticSettings } from '../views/auto-sharing.js';
 // `app` is looked up once when the module loads; everything else runs only when called.
 import { renderActivityLeaveDialog } from '../student-activities.js';
 import { appState } from './state.js';
+import { keepFilePicks } from '../file-picks.js';
 import { hasGoogleProvider } from '../firebase/auth.js';
 import { resolveRoute, appNav, activeNavPage } from './routes.js';
 import { renderClassManagement, syncClassManagementDialog } from '../views/class-management.js';
@@ -224,6 +225,7 @@ export function render(focusMain = false) {
             : appState.session.user
               ? 'unassigned'
               : 'anonymous';
+    keepFilePicks(app);
     app.innerHTML = renderAuth({
       status,
       error: appState.session.error || appState.loginError,
@@ -362,6 +364,8 @@ export function render(focusMain = false) {
     role === 'student'
       ? appState.repository?.sharingPlan?.(appState.activityPage, appState.draft)
       : null;
+  // A file picker still open on the old page passes its choice on (src/file-picks.js).
+  keepFilePicks(app);
   app.innerHTML = renderAppFrame({
     role,
     activePage,

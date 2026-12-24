@@ -1,4 +1,37 @@
 {
+  "filePickRedraw_20261224": {
+    "date": "2026-12-24",
+    "status": "completed-local",
+    "request": "사용자 \"마무리 해줘\"",
+    "summary": "명렬 키보드 테스트 일시 실패의 원인 확인과 수정. 파일 선택 창이 열린 사이 화면을 다시 그리면 고른 파일이 화면에서 빠진 예전 입력칸으로 가서 앱이 듣지 못하고 버렸음. src/file-picks.js(keepFilePicks·forwardFilePick)를 더하고 src/app/render.js 두 다시 그리기 앞에서 불러, 그 선택을 같은 id의 새 입력칸으로 넘김(원래 변경 처리를 그대로 거침, 새 입력칸이 없거나 꺼져 있으면 넘기지 않음). 명렬·학습지 원본·학생 사진·카메라 입력칸 모두 해당. 화면 HTML 변경 없음",
+    "reproduced": "고치기 전 새 Emulator 테스트(새로고침으로 다시 그린 뒤 예전 입력칸에 파일을 넘김)가 #roster-file-name 없음으로 실패 = 원래 실패와 같은 증상. 고친 뒤 통과",
+    "files": [
+      "src/file-picks.js",
+      "src/app/render.js",
+      "tests/file-picks.test.js",
+      "tests/firebase-e2e/roster-admin.spec.js",
+      "AGENTS.md",
+      "docs/SIGNUP_V2_STAGE4_20261224.md",
+      "docs/WORK_STATUS.json"
+    ],
+    "tests": {
+      "unit": "npm test 1354/1354 (새 tests/file-picks.test.js 4개)",
+      "format": "통과",
+      "rosterSpec": "roster-admin.spec.js 7/7 (새 테스트 포함)",
+      "emulator": "npm run test:firebase 272/273 (Rules 65/65). 실패 1개는 class-requests.spec.js '열린 계정 메뉴' 테스트: 접힌 메뉴 머리(summary)에 Enter를 누르는 순간 다른 목록의 늦은 응답으로 화면이 다시 그려져 메뉴가 안 열림",
+      "classRequestsReruns": "class-requests.spec.js 단독: 수정 코드로 6번 중 4번 6/6, 2번은 1개 실패(같은 종류의 summary Enter 타이밍: 한 번은 '교사 신청' 테스트의 신청 기록 펼치기, 한 번은 이름 미확인). 수정 전 render.js로 2번 6/6. keepFilePicks는 파일 입력칸의 change만 다루므로 무관하다고 판단하나, 이 타이밍 실패는 고치지 않고 남김",
+      "dom": "실제 앱 화면 HTML 19개 동일 (기준 output/readability/app-dom-before-filepick.json)",
+      "e2e": "npm run test:e2e 59/59",
+      "production": "npm run test:production 1/1",
+      "build": "통과"
+    },
+    "notChecked": [
+      "실제 휴대폰 카메라·앨범에서 다시 그리기와 겹친 경우(브라우저 이벤트를 흉내 낸 테스트만 함)",
+      "운영 배포(승인 필요)"
+    ],
+    "deployNote": "앱 코드가 바뀌므로 main 푸시는 운영 배포. Rules·인덱스·환경변수 변경 없음",
+    "next": "사용자 승인 뒤 배포 커밋·푸시·공개 점검·기록 커밋. 남은 타이밍 실패(접힌 머리 Enter와 다시 그리기 겹침)는 별도 작업"
+  },
   "signupV2Stage4Deploy_20261224": {
     "date": "2026-12-24",
     "status": "deployed",

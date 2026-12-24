@@ -5,6 +5,7 @@
 // spec uses 3학년, so the two never touch each other's sets.
 import { test, expect } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
+import { readFileSync } from 'node:fs';
 import { openAdminPage } from './helpers/admin-pages.js';
 import { initializeApp, deleteApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
@@ -255,6 +256,41 @@ for (const width of [360, 768, 1440])
       await expect(page.locator('#roster-save')).toBeVisible();
     },
   );
+
+// The system file picker answers on the input that opened it. A late answer can redraw the page
+// while the picker is open: the choice then lands on an input that is no longer on the page, and
+// it used to be lost without a word (the keyboard test below failed once this way, 2026-12-24).
+test('a file chosen while the page was redrawn still reaches the roster', async ({ page }) => {
+  await openRoster(page, 1440);
+  await page.evaluate(() => {
+    window.__pickInput = document.querySelector('#roster-file');
+  });
+  // The redraw: 새로고침 asks the server again and the page is drawn anew when it answers.
+  await page.locator('#roster-reload').click();
+  await expect(page.locator('#roster-admin')).toContainText('아직 저장된 명렬이 없어요.');
+  await expect(page.locator('#roster-file')).toBeEnabled();
+  expect(await page.evaluate(() => window.__pickInput.isConnected)).toBe(false);
+  // The picker answers on the old input, the way the browser does.
+  await page.evaluate(
+    bytes => {
+      const file = new File([new Uint8Array(bytes)], 'roster-sample.xlsx', {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      });
+      const chosen = new DataTransfer();
+      chosen.items.add(file);
+      window.__pickInput.files = chosen.files;
+      window.__pickInput.dispatchEvent(new Event('input', { bubbles: true }));
+      window.__pickInput.dispatchEvent(new Event('change', { bubbles: true }));
+    },
+    [...readFileSync(sample)],
+  );
+  await expect(page.locator('#roster-file-name')).toContainText('roster-sample.xlsx');
+  await expect(page.locator('#roster-file-name')).toBeFocused();
+  await page.locator('#roster-preview-open').click();
+  await expect(page.locator('#roster-preview')).toContainText('추가 84명');
+  await page.locator('.roster-actions [data-action="roster-cancel"]').click();
+  expect((await rosterEntries()).size).toBe(0);
+});
 
 test('the roster can be previewed and saved with the keyboard', async ({ page }) => {
   await openRoster(page, 1440);
